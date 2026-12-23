@@ -4,14 +4,12 @@
 """
 
 import threading
-import time as clock
 from decimal import Decimal
 
 import pytest
 from django.core.management import call_command
 from django.db import connection, connections, transaction
 from django.db.utils import DatabaseError, IntegrityError
-from django.test.utils import CaptureQueriesContext
 
 from accounts import fiscal_service
 from core import time
@@ -19,6 +17,7 @@ from core.invariants import check_all
 from core.roles import Role
 from ledger import balances
 from ledger.models import JournalEntry, JournalLine, Sequence
+from tests import timing
 from tests.factories import UserFactory, account, entry, plain_accounts
 
 
@@ -161,20 +160,8 @@ def test_R6_committed_entry_takes_no_more_lines_and_no_change(fm):
 # ---------- الأداء (القسم 22) ----------
 
 
-def _slowest_plan(queries: list[dict]) -> str:
-    """خطة أبطأ استعلام كما نفّذتها قاعدة البيانات: تُقرأ في رسالة الفشل، فلا يُخمَّن سببه."""
-    slowest = max(queries, key=lambda query: float(query["time"]))
-    with connection.cursor() as cursor:
-        cursor.execute("EXPLAIN (ANALYZE, BUFFERS) " + slowest["sql"])
-        return "\n".join(row[0] for row in cursor.fetchall())
-
-
 def test_trial_balance_and_ledger_take_under_two_seconds_on_100_000_lines(fm):
-    """ميزان المراجعة ودفتر الأستاذ في أقل من ثانيتين على 100,000 سطر قيد.
-
-    السطور مثبَّتة وإحصاءاتها مجموعة بدور المالك، كما يكون الجدول في التشغيل. دور التشغيل لا يملك
-    الجداول، فـ ANALYZE منه يُتخطى بتحذير، وخطة استعلام بلا إحصاءات تخمين يتبدل من جهاز إلى آخر.
-    """
+    """ميزان المراجعة ودفتر الأستاذ في أقل من ثانيتين على 100,000 سطر قيد (tests/timing.py)."""
     made = entry(fm, [("54201", 1, 0), ("11102", 0, 1)])
     bank = account("11102")
     accounts = [target.pk for target in plain_accounts() if target.pk != bank.pk][:40]
@@ -207,25 +194,15 @@ def test_trial_balance_and_ledger_take_under_two_seconds_on_100_000_lines(fm):
             [bank.pk, accounts, len(accounts)],
         )
     assert JournalLine.objects.count() == 100_002
-    with connections["owner"].cursor() as cursor:
-        cursor.execute("ANALYZE")
-        cursor.execute("SELECT reltuples FROM pg_class WHERE oid = 'ledger_journalline'::regclass")
-        assert cursor.fetchone()[0] > 90_000
+    timing.analyze()
 
     year_start, today = time.today().replace(month=1, day=1), time.today()
-    with CaptureQueriesContext(connection) as trial_queries:
-        started = clock.perf_counter()
+    with timing.under(2, "ميزان المراجعة") as trial_time:
         trial = balances.trial_balance(date_from=year_start, date_to=today, level=4)
-        trial_seconds = clock.perf_counter() - started
     assert trial.balanced
-
-    with CaptureQueriesContext(connection) as ledger_queries:
-        started = clock.perf_counter()
+    with timing.under(2, "دفتر الأستاذ") as ledger_time:
         ledger = balances.statement(
             bank, date_from=year_start, date_to=today, offset=24_000, limit=200
         )
-        ledger_seconds = clock.perf_counter() - started
     assert ledger.count == 25_001 and len(ledger.lines) == 200
-    assert trial_seconds < 2, (trial_seconds, _slowest_plan(trial_queries.captured_queries))
-    assert ledger_seconds < 2, (ledger_seconds, _slowest_plan(ledger_queries.captured_queries))
-    print(f"ميزان المراجعة {trial_seconds:.3f}s، دفتر الأستاذ {ledger_seconds:.3f}s")
+    print(f"ميزان المراجعة {trial_time.seconds:.3f}s، دفتر الأستاذ {ledger_time.seconds:.3f}s")

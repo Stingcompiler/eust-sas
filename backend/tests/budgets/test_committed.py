@@ -1,4 +1,5 @@
-"""ما لا يُرى إلا بمعاملات تُثبَّت فعلاً: موافقتان في اللحظة نفسها على بند لا يتسع إلا لواحدة (R47).
+"""ما لا يُرى إلا بمعاملات تُثبَّت فعلاً: موافقتان في اللحظة نفسها على بند لا يتسع إلا لواحدة (R47)،
+وزمن تقرير الأداء على 100,000 سطر قيد (القسم 22).
 
 في قاعدة مستقلة تُحذف بعد الاختبار (`committed_db`)، كما في `tests/ledger/test_committed.py`.
 """
@@ -9,16 +10,19 @@ from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
-from django.db import connections
+from django.db import connection, connections, transaction
 
 from accounts import fiscal_service
+from accounts.models import Account
+from budgets import reporting
 from budgets.models import Commitment, CommitmentStatus
 from core import time
 from core.errors import AppError
 from core.invariants import check_all
 from core.roles import Role
+from tests import timing
 from tests.budgets.helpers import approved_budget, available, item
-from tests.factories import UserFactory
+from tests.factories import UserFactory, account
 from tests.vouchers.flow import advance, row, submitted_payment
 from vouchers import services
 from vouchers.models import Voucher, VoucherStatus
@@ -92,3 +96,69 @@ def test_R47_two_approvals_at_the_same_instant_reserve_only_once(people):
     assert not Commitment.objects.filter(voucher=held).exists()
     assert available(PRINTS) == D("50000")
     assert check_all() == []
+
+
+# ---------- الأداء (القسم 22) ----------
+
+
+def test_budget_performance_report_takes_under_two_seconds_on_100_000_lines(people):
+    """تقرير أداء الموازنة في أقل من ثانيتين على 100,000 سطر قيد، نصفها على بنود الموازنة."""
+    budget = approved_budget(people)
+    today = time.today()
+    period = budget.fiscal_year.periods.get(month=today.month)
+    bank = account("11102")
+    spending = list(
+        Account.objects.filter(
+            is_postable=True,
+            is_active=True,
+            budget_item__isnull=False,
+            requires_payee=False,
+            currency="",
+            payroll_only=False,
+        )
+        .order_by("code")
+        .values_list("pk", "budget_item_id")
+    )
+    accounts, items = [pk for pk, _ in spending], [item_id for _, item_id in spending]
+    assert len(set(items)) > 20
+    # القيد يُختم عند تثبيته (R6): القيود وسطورها في معاملة واحدة.
+    with transaction.atomic(), connection.cursor() as cursor:
+        # 1000 قيد خام متوازن: 50 سطراً مديناً على حسابات البنود، و50 دائناً على البنك.
+        cursor.execute(
+            """
+            INSERT INTO ledger_journalentry
+                (fiscal_year_id, period_id, number, date, description, source, posted_by_id,
+                 posted_at, created_at, updated_at)
+            SELECT %s, %s, n, %s, 'قيد أداء', 'JOURNAL', %s, now(), now(), now()
+            FROM generate_series(1, 1000) AS n
+            """,
+            [budget.fiscal_year_id, period.pk, today, people.fm.pk],
+        )
+        cursor.execute(
+            """
+            INSERT INTO ledger_journalline
+                (entry_id, line_no, date, account_id, budget_item_id, debit, credit, description,
+                 created_at, updated_at)
+            SELECT e.id, k, e.date,
+                   CASE WHEN k %% 2 = 1 THEN (%s::bigint[])[1 + (e.number + k) %% %s] ELSE %s END,
+                   CASE WHEN k %% 2 = 1 THEN (%s::bigint[])[1 + (e.number + k) %% %s] END,
+                   CASE WHEN k %% 2 = 1 THEN 10 + k ELSE 0 END,
+                   CASE WHEN k %% 2 = 0 THEN 9 + k ELSE 0 END,
+                   '', now(), now()
+            FROM ledger_journalentry e CROSS JOIN generate_series(1, 100) AS k
+            """,
+            [accounts, len(accounts), bank.pk, items, len(items)],
+        )
+    timing.analyze()
+
+    with timing.under(2, "تقرير أداء الموازنة") as year_time:
+        report = reporting.performance(budget)
+    # 1000 قيد، في كل منها مدين مجموعه 3,000 على البنود.
+    assert report["items_total"]["actual"] == D("3000000")
+    assert sum(
+        1 for c in report["chapters"] for s in c["sections"] for r in s["items"] if r["actual"]
+    ) == len(set(items))
+    with timing.under(2, "تقرير أداء الموازنة لشهر") as month_time:
+        month = reporting.performance(budget, month=today.month)
+    assert month["items_total"]["actual"] == D("3000000")
+    print(f"أداء الموازنة: السنة {year_time.seconds:.3f}s، الشهر {month_time.seconds:.3f}s")
