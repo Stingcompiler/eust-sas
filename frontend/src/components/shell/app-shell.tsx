@@ -1,0 +1,480 @@
+"use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { usePathname, useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
+import {
+  BellIcon,
+  CalendarIcon,
+  ChevronLeftIcon,
+  LogOutIcon,
+  MenuIcon,
+  MoonIcon,
+  SunIcon,
+  UserIcon,
+} from "lucide-react"
+
+import { authApi, queryKeys, useMe, useNotifications, type Me, type UiTheme } from "@/api/auth"
+import { ConnectionLostError, isUnauthenticated } from "@/api/client"
+import { useInboxCount } from "@/api/vouchers"
+import { useWriteMutation } from "@/api/mutation"
+import { Code, DateText } from "@/components/amount"
+import { navIcon } from "@/components/shell/icons"
+import { OfflineState, StatusBars, useConnectionState } from "@/components/shell/connection"
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
+import { Card } from "@/components/ui/card"
+import { EmptyState, Skeleton } from "@/components/ui/feedback"
+import { PasswordForm } from "@/features/account/password-form"
+import { formatCount } from "@/lib/format"
+import { retryNow } from "@/lib/pwa/connection"
+import { activateUpdate } from "@/lib/pwa/update"
+import { applyTheme, currentTheme, subscribeTheme } from "@/lib/theme"
+import { cn } from "@/lib/utils"
+
+const MeContext = React.createContext<Me | null>(null)
+
+/** المستخدم الحالي داخل الهيكل. يُضمن وجوده لأن الهيكل لا يرسم المحتوى قبله. */
+export function useCurrentUser(): Me {
+  const me = React.useContext(MeContext)
+  if (!me) throw new Error("useCurrentUser خارج AppShell")
+  return me
+}
+
+const iconButton =
+  "relative inline-flex size-control items-center justify-center rounded-md text-text-secondary transition-colors duration-hover hover:bg-surface-alt hover:text-text disabled:cursor-not-allowed disabled:text-text-muted disabled:hover:bg-transparent"
+
+/** بند القائمة المفتوح: أطول مسار يبدأ به العنوان، فلا يُعلَّم `/budget/` مع `/budget/reserve/`. */
+function activeHref(me: Me, pathname: string): string | null {
+  return me.nav
+    .flatMap((group) => group.items.map((item) => item.href))
+    .filter((href) => (href === "/" ? pathname === "/" : pathname.startsWith(href)))
+    .reduce<string | null>((best, href) => (best && best.length >= href.length ? best : href), null)
+}
+
+/** عدد ما ينتظر المستخدم في صندوق الوارد (DESIGN_SYSTEM 6.1). صفحة الخادم الأولى خمسون. */
+function InboxCount() {
+  const online = useConnectionState() === "online"
+  const { data } = useInboxCount(online)
+  if (!data || data.count === 0) return null
+  return (
+    <span className="ms-auto rounded-pill bg-primary px-2 text-sm font-bold text-on-primary">
+      <span className="bidi-isolate">
+        {formatCount(data.count)}
+        {data.more ? "+" : ""}
+      </span>
+      <span className="sr-only"> تنتظرك</span>
+    </span>
+  )
+}
+
+function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
+  const current = activeHref(me, usePathname())
+  const queryClient = useQueryClient()
+  const logout = useWriteMutation({
+    mutationFn: authApi.logout,
+    onSettled: () => {
+      // عند الخروج تُفرَّغ ذاكرة الاستعلامات، ولا شيء آخر حُفظ (ARCHITECTURE 12.1).
+      queryClient.clear()
+      // تحميل كامل لا انتقال داخلي: لا يبقى في الصفحة شيء من الجلسة السابقة.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/login/")
+    },
+  })
+  const offline = useConnectionState() !== "online"
+
+  return (
+    <nav
+      aria-label="القائمة الرئيسية"
+      className="flex h-full w-sidebar flex-col bg-sidebar safe-bottom text-sidebar-text"
+    >
+      <div className="flex flex-col gap-1 px-5 py-5">
+        {me.org.name ? (
+          <>
+            <span className="font-display text-md font-bold">{me.org.name}</span>
+            <span className="text-sm text-sidebar-muted">النظام المالي</span>
+          </>
+        ) : (
+          <span className="font-display text-md font-bold">النظام المالي</span>
+        )}
+      </div>
+      <div className="mx-5 h-px bg-sidebar-divider" />
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        {me.nav.map((group) => (
+          <div key={group.key} className="mb-4">
+            <p className="px-3 pb-2 text-sm font-semibold text-sidebar-muted">{group.label}</p>
+            <ul className="flex flex-col gap-1">
+              {group.items.map((item) => {
+                const Icon = navIcon(item.icon)
+                const active = item.href === current
+                return (
+                  <li key={item.key}>
+                    <Link
+                      href={item.href}
+                      onClick={(event) => {
+                        onNavigate?.()
+                        // تحديث منتظر يُفعَّل عند الانتقال إن لم يكن نموذج فيه تغيير (R70).
+                        if (activateUpdate(item.href)) event.preventDefault()
+                      }}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "flex h-control items-center gap-3 rounded-md px-3 text-sm transition-colors duration-hover",
+                        active
+                          ? "bg-sidebar-active font-bold text-sidebar-active-text"
+                          : "hover:bg-sidebar-hover"
+                      )}
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className={cn("size-icon shrink-0", active && "text-primary")}
+                        strokeWidth={1.8}
+                      />
+                      <span>{item.label}</span>
+                      {item.key === "inbox" ? <InboxCount /> : null}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="m-3 flex items-center gap-3 rounded-md bg-sidebar-raised p-3">
+        <span className="inline-flex size-control shrink-0 items-center justify-center rounded-pill bg-sidebar-hover">
+          <UserIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+        </span>
+        <Link
+          href="/account/"
+          onClick={onNavigate}
+          aria-label={`حسابي: ${me.user.full_name}`}
+          className="flex min-w-0 flex-1 flex-col rounded-sm hover:underline"
+        >
+          <span className="truncate text-sm font-semibold">{me.user.full_name}</span>
+          <span className="truncate text-sm text-sidebar-muted">
+            {me.user.role_label ?? "بلا دور"}
+            {me.user.is_deputy ? " (نائب)" : ""}
+          </span>
+        </Link>
+        <button
+          type="button"
+          aria-label="تسجيل الخروج"
+          disabled={offline || logout.isPending}
+          onClick={() => logout.mutate(undefined)}
+          className="inline-flex size-control items-center justify-center rounded-md text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-text disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <LogOutIcon aria-hidden="true" className="size-icon rtl:-scale-x-100" strokeWidth={1.8} />
+        </button>
+      </div>
+    </nav>
+  )
+}
+
+function Breadcrumb({ me }: { me: Me }) {
+  const href = activeHref(me, usePathname())
+  const current = me.nav
+    .flatMap((group) => group.items.map((item) => ({ group, item })))
+    .find(({ item }) => item.href === href)
+  return (
+    <nav aria-label="مسار الموقع" className="flex min-w-0 items-center gap-2 text-sm">
+      {current ? (
+        <>
+          <span className="text-text-secondary">{current.group.label}</span>
+          <ChevronLeftIcon aria-hidden="true" className="size-icon-inline text-text-muted" />
+          <span className="truncate font-bold">{current.item.label}</span>
+        </>
+      ) : (
+        <Link href="/" className="font-bold">
+          لوحة التحكم
+        </Link>
+      )}
+    </nav>
+  )
+}
+
+const YEAR_STATUS = {
+  OPEN: { label: "مفتوحة", dot: "bg-success-strong" },
+  SOFT_CLOSED: { label: "مقفلة مبدئياً", dot: "bg-warning-strong" },
+  CLOSED: { label: "مقفلة نهائياً", dot: "bg-text-muted" },
+} as const
+
+/** السنة وحالتها (DESIGN_SYSTEM 6.2). شاشات الموازنة تختار سنتها في رأسها، وتبقى في رابطها. */
+function YearButton({ me }: { me: Me }) {
+  // سنة اليوم إن كانت مفتوحة، وإلا أقدم سنة مفتوحة.
+  const year =
+    me.open_years.find((open) => me.today.startsWith(`${open.year}-`)) ?? me.open_years[0]
+  return (
+    <span className="inline-flex h-control items-center gap-2 rounded-md border border-border px-3 text-sm text-text-secondary">
+      <CalendarIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+      {year ? (
+        <>
+          <Code>{year.year}</Code>
+          <span
+            aria-hidden="true"
+            className={cn("size-2 rounded-pill", YEAR_STATUS[year.status].dot)}
+          />
+          <span>{YEAR_STATUS[year.status].label}</span>
+        </>
+      ) : (
+        <span>لا سنة مالية مفتوحة</span>
+      )}
+    </span>
+  )
+}
+
+function ThemeButton() {
+  const queryClient = useQueryClient()
+  const theme = React.useSyncExternalStore(subscribeTheme, currentTheme, () => "light" as const)
+  const offline = useConnectionState() !== "online"
+  const save = useWriteMutation({
+    mutationFn: (value: UiTheme) => authApi.setTheme(value),
+    onSuccess: (data) => {
+      queryClient.setQueryData<Me>(queryKeys.me, (me) =>
+        me ? { ...me, ui_theme: data.ui_theme } : me
+      )
+    },
+  })
+  const next: UiTheme = theme === "dark" ? "LIGHT" : "DARK"
+  return (
+    <button
+      type="button"
+      className={iconButton}
+      aria-label={theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}
+      disabled={offline || save.isPending}
+      onClick={() => {
+        applyTheme(next)
+        save.mutate(next)
+      }}
+    >
+      {theme === "dark" ? (
+        <SunIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+      ) : (
+        <MoonIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+      )}
+    </button>
+  )
+}
+
+function NotificationsButton({ me }: { me: Me }) {
+  const online = useConnectionState() === "online"
+  const notifications = useNotifications(online)
+  const { data } = notifications
+  const unread = data?.unread ?? me.unread_notifications
+  const queryClient = useQueryClient()
+  const [open, setOpen] = React.useState(false)
+  const markRead = useWriteMutation({
+    mutationFn: (id: number) => authApi.markRead([id]),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+  })
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(open) => {
+        setOpen(open)
+        // القائمة تُقرأ من الخادم عند فتحها، لا من آخر سؤال دوري.
+        if (open) void notifications.refetch()
+      }}
+    >
+      <DialogTrigger
+        className={iconButton}
+        aria-label={unread > 0 ? `الإشعارات، ${formatCount(unread)} جديدة` : "الإشعارات"}
+      >
+        <BellIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+        {unread > 0 ? (
+          <span
+            aria-hidden="true"
+            className="absolute end-2 top-2 size-dot rounded-pill bg-danger"
+          />
+        ) : null}
+      </DialogTrigger>
+      <DialogContent title="الإشعارات">
+        {data && data.items.length > 0 ? (
+          <ul className="flex flex-col divide-y divide-border">
+            {data.items.map((item) => (
+              <li key={item.id} className="py-3">
+                {item.link?.startsWith("/") ? (
+                  <Link
+                    href={item.link}
+                    className={cn(
+                      "text-sm underline-offset-2 hover:underline",
+                      !item.read_at && "font-bold"
+                    )}
+                    onClick={() => {
+                      setOpen(false)
+                      if (online && !item.read_at) markRead.mutate(item.id)
+                    }}
+                  >
+                    {item.title}
+                  </Link>
+                ) : (
+                  <p className={cn("text-sm", !item.read_at && "font-bold")}>{item.title}</p>
+                )}
+                {item.body ? <p className="text-sm text-text-secondary">{item.body}</p> : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="لا إشعارات">
+            ستظهر هنا السندات التي تنتظرك ونتائج ما أرسلته.
+          </EmptyState>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Topbar({ me, onMenu }: { me: Me; onMenu: () => void }) {
+  return (
+    <header className="flex h-topbar shrink-0 items-center justify-between gap-4 border-b border-border bg-surface-bar px-content-x print:hidden">
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          className={cn(iconButton, "xl:hidden")}
+          aria-label="فتح القائمة"
+          onClick={onMenu}
+        >
+          <MenuIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+        </button>
+        <Breadcrumb me={me} />
+      </div>
+      <div className="flex items-center gap-2">
+        <YearButton me={me} />
+        <ThemeButton />
+        <NotificationsButton me={me} />
+      </div>
+    </header>
+  )
+}
+
+/**
+ * حالة الإنابة تحت الشريط العلوي (R34): النائب يعرف بمن ينوب وإلى متى، والأصيل يعرف أن توقيعه
+ * معطَّل وأين ينهي الإنابة، والنائب الخامل يعرف لماذا لا ينفّذ.
+ */
+function DelegationBar({ me }: { me: Me }) {
+  const bar = "flex min-h-control flex-wrap items-center gap-3 px-content-x py-1 text-sm"
+  if (me.delegation?.side === "DEPUTY") {
+    return (
+      <div role="status" className={cn(bar, "bg-info-soft text-info-strong")}>
+        <p className="flex-1">
+          تنوب عن {me.delegation.counterpart} حتى <DateText value={me.delegation.end_date} />. كل
+          إجراء تنفّذه يُسجَّل بالإنابة.
+        </p>
+      </div>
+    )
+  }
+  if (me.delegation?.side === "PRINCIPAL") {
+    return (
+      <div role="status" className={cn(bar, "bg-warning-soft text-warning-strong")}>
+        <p className="flex-1">
+          توقيعك معطَّل: ينوب عنك {me.delegation.counterpart} حتى{" "}
+          <DateText value={me.delegation.end_date} />. أنهِ الإنابة ليعود توقيعك.
+        </p>
+        <Link href="/delegations/" className="font-bold underline underline-offset-2">
+          الإنابة
+        </Link>
+      </div>
+    )
+  }
+  if (me.user.is_deputy && me.user.role && !me.acting_role) {
+    return (
+      <div role="status" className={cn(bar, "bg-neutral-soft text-neutral-strong")}>
+        <p className="flex-1">حساب نائب خامل: لا ينفّذ إجراءً إلا ضمن إنابة مفعَّلة في تاريخ اليوم.</p>
+      </div>
+    )
+  }
+  return null
+}
+
+/** كلمة مرور مؤقتة من مدير النظام: لا شيء يُفتح قبل تغييرها، والخادم يرفض ما عداه. */
+function PasswordGate() {
+  return (
+    <div className="mx-auto flex w-login max-w-full flex-col gap-4">
+      <h1 className="font-display text-xl font-bold">غيّر كلمة المرور المؤقتة</h1>
+      <p className="text-base text-text-secondary">
+        كلمة مرورك الحالية وضعها مدير النظام. اختر كلمة تعرفها وحدك للمتابعة.
+      </p>
+      <Card>
+        <PasswordForm />
+      </Card>
+    </div>
+  )
+}
+
+function ShellSkeleton() {
+  return (
+    <div className="flex min-h-dvh bg-bg" aria-busy="true">
+      <div className="hidden w-sidebar bg-sidebar xl:block" />
+      <div className="flex flex-1 flex-col">
+        <div className="h-topbar border-b border-border bg-surface-bar" />
+        <div className="flex flex-col gap-4 p-content-x">
+          <Skeleton className="h-control w-side" />
+          <Skeleton className="h-side w-full" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * الهيكل العام (DESIGN_SYSTEM 6): شريط جانبي 248 وشريط علوي 60.
+ * عند التحميل يطلب /api/auth/me/: 401 يحوّل إلى الدخول، وخطأ الشبكة يعرض صفحة الانقطاع.
+ */
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
+  const me = useMe()
+  const [drawer, setDrawer] = React.useState(false)
+
+  React.useEffect(() => {
+    if (me.error && isUnauthenticated(me.error)) router.replace("/login/")
+  }, [me.error, router])
+
+  React.useEffect(() => {
+    if (me.data) applyTheme(me.data.ui_theme)
+  }, [me.data])
+
+  if (!me.data) {
+    if (me.error instanceof ConnectionLostError) {
+      return (
+        <OfflineState
+          onRetry={() => {
+            retryNow()
+            void me.refetch()
+          }}
+        />
+      )
+    }
+    return <ShellSkeleton />
+  }
+
+  return (
+    <MeContext.Provider value={me.data}>
+      <div className="flex min-h-dvh bg-bg text-text print:block">
+        <aside className="sticky top-0 hidden h-dvh shrink-0 xl:block print:hidden">
+          <Sidebar me={me.data} />
+        </aside>
+        {drawer ? (
+          <div className="fixed inset-0 z-40 flex xl:hidden">
+            <div className="h-full animate-fade">
+              <Sidebar me={me.data} onNavigate={() => setDrawer(false)} />
+            </div>
+            <button
+              type="button"
+              aria-label="إغلاق القائمة"
+              className="flex-1 bg-inverse/40"
+              onClick={() => setDrawer(false)}
+            />
+          </div>
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar me={me.data} onMenu={() => setDrawer(true)} />
+          <div className="print:hidden">
+            <StatusBars />
+            <DelegationBar me={me.data} />
+          </div>
+          <main className="mx-auto w-full max-w-content-max flex-1 px-content-x py-content-y print:p-0">
+            {me.data.user.must_change_password ? <PasswordGate /> : children}
+          </main>
+        </div>
+      </div>
+    </MeContext.Provider>
+  )
+}

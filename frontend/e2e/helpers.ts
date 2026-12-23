@@ -1,0 +1,156 @@
+import AxeBuilder from "@axe-core/playwright"
+import { createHmac } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test"
+
+export const VIEWER = "e2e_viewer"
+export const ADMIN = "e2e_admin"
+
+export function password(): string {
+  const value = process.env.E2E_PASSWORD
+  if (!value) throw new Error("E2E_PASSWORD غير مضبوط: شغّل الاختبارات بأمر make e2e")
+  return value
+}
+
+export async function login(page: Page, username = VIEWER): Promise<void> {
+  await page.goto("/login/")
+  await page.getByLabel("اسم المستخدم").fill(username)
+  await page.getByLabel("كلمة المرور").fill(password())
+  await page.getByRole("button", { name: "دخول" }).click()
+  await expect(page.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
+}
+
+/** قيمة رمز من design/tokens.css في الوضع الفاتح. */
+export function lightToken(name: string): string {
+  const css = readFileSync(join(import.meta.dirname, "..", "..", "design", "tokens.css"), "utf8")
+  const block = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")))
+  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(block)
+  if (!match?.[1]) throw new Error(name)
+  return match[1].trim()
+}
+
+/** أصغر حجم خط محسوب لكل عنصر فيه نص ظاهر. */
+export async function minFontSize(page: Page): Promise<{ size: number; sample: string }> {
+  return page.evaluate(() => {
+    let size = Number.POSITIVE_INFINITY
+    let sample = ""
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim()
+      const element = node.parentElement
+      if (!text || !element) continue
+      const style = getComputedStyle(element)
+      const rect = element.getBoundingClientRect()
+      if (style.visibility === "hidden" || style.display === "none" || rect.width === 0) continue
+      if (element.closest(".sr-only")) continue
+      const value = Number.parseFloat(style.fontSize)
+      if (value < size) {
+        size = value
+        sample = text.slice(0, 40)
+      }
+    }
+    return { size, sample }
+  })
+}
+
+/** رمز TOTP من المفتاح (RFC 6238) لاختبار إعداد التحقق بخطوتين. */
+export function totp(secretBase32: string, at = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+  let bits = ""
+  for (const char of secretBase32.replace(/=+$/, "").toUpperCase()) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, "0")
+  }
+  const bytes = Buffer.from(bits.match(/.{8}/g)!.map((byte) => Number.parseInt(byte, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)))
+  const digest = createHmac("sha1", bytes).update(counter).digest()
+  const offset = digest[digest.length - 1]! & 0xf
+  const code = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000
+  return code.toString().padStart(6, "0")
+}
+
+function totpFromKey(key: Buffer, at = Date.now()): string {
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)))
+  const digest = createHmac("sha1", key).update(counter).digest()
+  const offset = digest[digest.length - 1]! & 0xf
+  const code = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000
+  return code.toString().padStart(6, "0")
+}
+
+/** رمز التحقق للحسابات التي جُهّز جهازها بمفتاح هذا التشغيل. */
+export function seededTotp(): string {
+  const key = process.env.E2E_TOTP_KEY
+  if (!key) throw new Error("E2E_TOTP_KEY غير مضبوط")
+  return totpFromKey(Buffer.from(key, "hex"))
+}
+
+const sessions = new Map<string, Awaited<ReturnType<BrowserContext["storageState"]>>>()
+
+/**
+ * سياق متصفح بدخول مكتمل لحساب بتحقق بخطوتين. يدخل من الشاشة مرة واحدة لكل حساب ثم يعيد جلسته:
+ * الخادم يرفض استعمال رمز التحقق نفسه مرتين، والاختبارات تدخل بالحساب نفسه مراراً في الدقيقة.
+ */
+export async function sessionFor(browser: Browser, username: string): Promise<BrowserContext> {
+  const saved = sessions.get(username)
+  if (saved) return browser.newContext({ storageState: saved })
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.goto("/login/")
+  await page.getByLabel("اسم المستخدم").fill(username)
+  await page.getByLabel("كلمة المرور").fill(password())
+  await page.getByRole("button", { name: "دخول" }).click()
+  await page.getByLabel("رمز التحقق").fill(seededTotp())
+  await page.getByRole("button", { name: /تحقق|دخول/ }).click()
+  await expect(page.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
+  sessions.set(username, await context.storageState())
+  await page.close()
+  return context
+}
+
+/** ملف PDF صغير لحقول الإرفاق. */
+export const PDF_FILE = {
+  name: "board-decision.pdf",
+  mimeType: "application/pdf",
+  buffer: Buffer.from("%PDF-1.4\n% e2e board decision\n"),
+}
+
+/** مسارات متوازية تصوّر الشاشة نفسها ببيانات مختلفة: لكل مسار مجلده. */
+const SHOTS =
+  process.env.E2E_SHOTS === "lane" ? `test-results/${process.env.E2E_LANE}` : "test-results"
+
+/** R66 و R67: لا نص دون 14، ولا مخالفة axe، ولقطة للمراجعة البصرية، بالوضعين. */
+export async function review(page: Page, name: string): Promise<void> {
+  const viewport = page.viewportSize() ?? { width: 1440, height: 900 }
+  for (const mode of ["light", "dark"] as const) {
+    await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)
+    await expect(page.locator("main [aria-busy=true]")).toHaveCount(0)
+    // حركة عنصر ظهر للتو لا تُسجَّل قبل رسم إطاره.
+    await page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      await Promise.allSettled(document.getAnimations().map((a) => a.finished))
+    })
+    const { size, sample } = await minFontSize(page)
+    expect(size, `${name}: أصغر نص: ${sample}`).toBeGreaterThanOrEqual(14)
+    // مبلغ بعشرات المليارات وبكسوره يبقى داخل مربعه.
+    const spilled = await page
+      .locator("main dl > div")
+      .evaluateAll((tiles) =>
+        tiles.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent)
+      )
+    expect(spilled, `${name}: ما خرج من مربعه`).toEqual([])
+    const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()
+    expect(
+      result.violations.map(
+        (v) => `${name} ${mode} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`
+      )
+    ).toEqual([])
+    const height = await page.evaluate(() => document.documentElement.scrollHeight)
+    await page.setViewportSize({ width: 1440, height: Math.max(900, height) })
+    await page.screenshot({ path: `${SHOTS}/${name}-${mode}.png` })
+    await page.setViewportSize(viewport)
+  }
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"))
+}

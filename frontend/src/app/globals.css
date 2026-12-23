@@ -1,0 +1,293 @@
+/*
+ * ربط رموز design/tokens.css بـ Tailwind (TOOLING 3.2، DESIGN_SYSTEM 3).
+ * لوحة Tailwind الافتراضية معطَّلة كلها: لا لون ولا مقاس ولا خط ولا زاوية إلا بأسماء الرموز.
+ * لا قيمة مكتوبة هنا: كل قيمة متغير من tokens.css.
+ */
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-surface-bar: var(--surface-bar);
+  --color-field: var(--field-bg);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-hover: var(--border-hover);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-focus-ring: var(--focus-ring);
+  --color-sidebar: var(--sidebar-bg);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-raised: var(--sidebar-raised);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-divider: var(--sidebar-divider);
+  --color-sidebar-active: var(--sidebar-active-bg);
+  --color-sidebar-active-text: var(--sidebar-active-text);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-strong: var(--success-strong);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-strong: var(--warning-strong);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-strong: var(--danger-strong);
+  --color-info-soft: var(--info-soft);
+  --color-info-strong: var(--info-strong);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-strong: var(--neutral-strong);
+  --color-inverse: var(--inverse-bg);
+  --color-inverse-text: var(--inverse-text);
+  --color-row-hover: var(--row-hover);
+  --color-row-selected: var(--row-selected);
+  --color-bar-track: var(--bar-track);
+  --color-bar-actual: var(--bar-actual);
+  --color-bar-committed: var(--bar-committed);
+  --color-bar-current: var(--bar-current);
+  --color-bar-over: var(--bar-over);
+  --color-card-border: var(--card-border);
+
+  --font-*: initial;
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+
+  --text-*: initial;
+  --text-sm: var(--text-sm);
+  --text-sm--line-height: var(--leading-table);
+  --text-base: var(--text-base);
+  --text-base--line-height: var(--leading-body);
+  --text-md: var(--text-md);
+  --text-md--line-height: var(--leading-heading);
+  --text-lg: var(--text-lg);
+  --text-lg--line-height: var(--leading-heading);
+  --text-xl: var(--text-xl);
+  --text-xl--line-height: var(--leading-display);
+  --text-figure: var(--text-figure);
+  --text-figure--line-height: var(--leading-body);
+
+  --font-weight-*: initial;
+  --font-weight-regular: var(--weight-regular);
+  --font-weight-medium: var(--weight-medium);
+  --font-weight-semibold: var(--weight-semibold);
+  --font-weight-bold: var(--weight-bold);
+
+  --leading-*: initial;
+  --leading-body: var(--leading-body);
+  --leading-table: var(--leading-table);
+  --leading-heading: var(--leading-heading);
+  --leading-display: var(--leading-display);
+
+  --tracking-*: initial;
+
+  /* سلّم المسافات وحده (DESIGN_SYSTEM 3.2): 4، 8، 12، 16، 20، 24، 32. */
+  --spacing: initial;
+  --spacing-0: 0px;
+  --spacing-px: 1px;
+  --spacing-1: var(--space-1);
+  --spacing-2: var(--space-2);
+  --spacing-3: var(--space-3);
+  --spacing-4: var(--space-4);
+  --spacing-5: var(--space-5);
+  --spacing-6: var(--space-6);
+  --spacing-8: var(--space-8);
+  --spacing-control: var(--control-height);
+  --spacing-row: var(--row-height);
+  --spacing-sidebar: var(--sidebar-width);
+  --spacing-topbar: var(--topbar-height);
+  --spacing-content-x: var(--content-padding-x);
+  --spacing-content-y: var(--content-padding-y);
+  --spacing-icon: var(--icon-size);
+  --spacing-icon-inline: var(--icon-inline);
+  --spacing-spinner: var(--spinner-size);
+  --spacing-dot: var(--status-dot);
+  --spacing-bar: var(--path-bar);
+  --spacing-position: var(--position-bar);
+  --spacing-swatch: var(--legend-swatch);
+  --spacing-amount: var(--amount-field);
+  --spacing-login: var(--login-width);
+  --spacing-side: var(--side-column);
+  --spacing-panel: var(--detail-panel);
+  --spacing-steps: var(--steps-width);
+  --spacing-dialog: var(--dialog-width);
+  --spacing-content-max: var(--content-max);
+  --spacing-full: 100%;
+
+  --container-*: initial;
+
+  --radius-*: initial;
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-pill: var(--radius-pill);
+
+  --shadow-*: initial;
+  --shadow-card: var(--shadow-card);
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 48rem;
+  --breakpoint-xl: 80rem;
+
+  --ease-*: initial;
+  --ease-standard: var(--ease-standard);
+  --ease-enter: var(--ease-enter);
+
+  --animate-*: initial;
+  --animate-spin: spin 1s linear infinite;
+  --animate-enter: enter var(--dur-enter) var(--ease-enter) both;
+  --animate-fade: fade var(--dur-enter) var(--ease-enter) both;
+  --animate-fill: fill var(--dur-fill) var(--ease-enter) both;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--enter-offset));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* شريط موقف البند يمتلئ من اليمين مرة واحدة عند ظهوره (DESIGN_SYSTEM 9.1). */
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* مدد الحركة بأسماء رموزها (DESIGN_SYSTEM 9). لا مدة رقمية في الأصناف. */
+/* لوحة جانبية تتبع التمرير بجانب جدول طويل. الحشو السالب يُبقي ظل الكرت غير مقصوص. */
+@utility panel-sticky {
+  @variant xl {
+    position: sticky;
+    top: 0;
+    max-height: 100dvh;
+    overflow-y: auto;
+    margin: calc(-1 * var(--space-5));
+    padding: var(--space-5);
+  }
+}
+
+@utility duration-hover {
+  transition-duration: var(--dur-hover);
+}
+@utility duration-state {
+  transition-duration: var(--dur-state);
+}
+@utility duration-enter {
+  transition-duration: var(--dur-enter);
+}
+@utility duration-progress {
+  transition-duration: var(--dur-progress);
+}
+@utility duration-fill {
+  transition-duration: var(--dur-fill);
+}
+@utility hover-dim {
+  filter: brightness(var(--hover-brightness));
+}
+@utility focus-ring {
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+@utility bidi-isolate {
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+/* علامة الصف المحدد عند بدايته (DESIGN_SYSTEM 7.4). الواجهة من اليمين، فالبداية يمين الخلية. */
+@utility row-marker {
+  box-shadow: inset calc(var(--path-bar) * -1) 0 0 var(--primary);
+}
+/* قائمة المنتقي: بعرض حقلها على الأقل، وسبعة صفوف ثم تُمرَّر. */
+@utility combobox-list {
+  min-width: max(var(--radix-popper-anchor-width), var(--login-width));
+  max-width: var(--dialog-width);
+  max-height: calc(var(--row-height) * 7);
+}
+/* خانة التوقيع في السند المطبوع: تتسع لختم وتوقيع باليد. */
+@utility signature-box {
+  min-height: calc(var(--row-height) * 3);
+  break-inside: avoid;
+}
+/* كروت تتقاسم الصف بالتساوي وتلتف حين يضيق. لا يضيق واحد عن محتواه، فلا يخرج مبلغ طويل منه. */
+@utility shared-row {
+  display: flex;
+  flex-wrap: wrap;
+  & > * {
+    flex: 1 1 var(--amount-field);
+  }
+}
+/* جدول بأعمدة مبالغ كثيرة: لا تنضغط أعمدته، والتمرير داخل الكرت (DESIGN_SYSTEM 7.4). */
+@utility table-wide {
+  min-width: 900px;
+}
+/* صورة المستند بجانب النموذج: كاملة العرض، ولا تدفع النموذج إلى أسفل. */
+@utility scan-image {
+  width: 100%;
+  max-height: calc(var(--row-height) * 10);
+  object-fit: contain;
+}
+/* تقرير عريض يُطبع على A4 بالعرض (DESIGN_SYSTEM 8.1). */
+@utility page-report {
+  page: report;
+}
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 100%;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-base);
+    line-height: var(--leading-body);
+    transition:
+      background-color var(--dur-state) var(--ease-standard),
+      color var(--dur-state) var(--ease-standard);
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    letter-spacing: 0;
+  }
+}

@@ -1,0 +1,425 @@
+"""شكل الكشف والسلف والهيكل كما تُعرض وتُطبع وتُصدَّر. كل رقم مشتق يُحسب هنا أو في الحسبة (R64)."""
+
+from decimal import Decimal
+
+from core import authority, time
+from core.models import OrgSettings, User
+from core.roles import Role
+from payroll import advances, compute, matching, months, sources, staff
+from payroll.extension import item_label
+from payroll.models import (
+    AbsenceRecord,
+    AdvanceInstallment,
+    ItemKind,
+    OvertimeOrder,
+    PayrollAdjustment,
+    PayrollRun,
+    SourceType,
+    StaffAdvance,
+    VarianceKind,
+    VarianceLevel,
+)
+from payroll.sources import ZERO
+from vouchers import present as vouchers
+from vouchers.models import EDITABLE, POSTED, WAITING
+
+
+def employee_ref(employee) -> dict:
+    return {
+        "id": employee.pk,
+        "payee": employee.payee_id,
+        "staff_no": employee.staff_no,
+        "name": employee.name,
+    }
+
+
+def employee_row(employee) -> dict:
+    return {
+        **employee_ref(employee),
+        "grade": employee.grade,
+        "hire_date": employee.hire_date,
+        "is_active": employee.is_active,
+        "salary_account": employee.salary_account,
+    }
+
+
+def _can_edit(user: User, run: PayrollRun) -> bool:
+    voucher = run.voucher
+    return (
+        voucher.created_by_id == user.pk
+        and voucher.status in EDITABLE
+        and authority.capacity(user).role == Role.PAYROLL_CLERK
+    )
+
+
+def _live(run: PayrollRun) -> bool:
+    return run.is_open and run.voucher.status in (*EDITABLE, *WAITING)
+
+
+def run_summary(run: PayrollRun) -> dict:
+    return {
+        "id": run.pk,
+        "year": run.year,
+        "month": run.month,
+        "label": months.label(run.period),
+        "employees": run.lines.count(),
+        "gross_total": run.voucher.gross_total,
+        "deductions_total": run.voucher.deductions_total,
+        "stale": _live(run) and sources.is_stale(run),
+        "voucher": vouchers.summary(run.voucher),
+    }
+
+
+def pay_of(run: PayrollRun) -> compute.RunPay:
+    """المسودة بقواعد اليوم، وما أُرسل بما حُفظ معه."""
+    editable = run.voucher.status in EDITABLE and run.is_open
+    return compute.pay_of(run, time.today(), stored=not editable)
+
+
+def _attachments(pay: compute.RunPay) -> dict[tuple[str, int], object]:
+    """مرفق كل سجل دخل الكشف، ليُفتح من سطره."""
+    wanted: dict[str, set[int]] = {}
+    for person in pay.employees:
+        for item in person.items:
+            wanted.setdefault(item.source_type, set()).add(item.source_id)
+    found = {}
+    models = {
+        SourceType.ABSENCE: AbsenceRecord,
+        SourceType.OVERTIME: OvertimeOrder,
+        SourceType.ADJUSTMENT: PayrollAdjustment,
+    }
+    for kind, model in models.items():
+        rows = model.objects.select_related("attachment").filter(pk__in=wanted.get(kind, ()))
+        for row in rows:
+            found[(kind, row.pk)] = row.attachment
+    return found
+
+
+def _items(person: compute.EmployeePay, files: dict) -> list[dict]:
+    rows = [
+        {
+            "id": item.pk,
+            "kind": item.kind,
+            "label": item_label(item),
+            "reason": item.reason if item.component is not None else "",
+            "account": item.account.code,
+            "amount": item.amount,
+            "base": None,
+            "source_type": item.source_type,
+            "source_label": SourceType(item.source_type).label,
+            "generated_amount": item.original_amount,
+            "edited": item.original_amount is not None,
+            "editable": item.source_type == SourceType.STRUCTURE,
+            "attachment": files.get((item.source_type, item.source_id)),
+        }
+        for item in person.items
+    ]
+    rows += [
+        {
+            "id": None,
+            "kind": row.kind,
+            "label": row.rule.name,
+            "reason": "",
+            "account": row.account.code,
+            "amount": row.amount,
+            "base": row.base,
+            "source_type": SourceType.RULE,
+            "source_label": SourceType.RULE.label,
+            "generated_amount": None,
+            "edited": False,
+            "editable": False,
+            "attachment": None,
+        }
+        for row in person.statutory
+    ]
+    return rows
+
+
+def _variance(row: matching.Variance) -> dict:
+    return {
+        "level": row.level,
+        "level_label": VarianceLevel(row.level).label,
+        "kind": row.kind,
+        "kind_label": VarianceKind(row.kind).label,
+        "amount": row.amount,
+        "source_type": row.source_type,
+        "source_label": SourceType(row.source_type).label if row.source_type else "",
+        "explained": row.explained,
+    }
+
+
+def _unexplained(rows: list[matching.Variance], level: str) -> Decimal:
+    """مجموع غير المفسَّر في المستوى. تعديلان متعادلان مجموعهما صفر، و`has_unexplained` يبقى."""
+    return sum((r.amount for r in rows if r.level == level and not r.explained), ZERO)
+
+
+def _component_totals(person: compute.EmployeePay) -> list[dict]:
+    """أعمدة الكشف المطبوع: كل مكوّن ناقصاً غيابه، ثم الإضافي والإضافات."""
+    totals: dict[str, dict] = {}
+    for item in person.items:
+        if item.kind != ItemKind.EARNING:
+            continue
+        if item.component is not None:
+            key, label = f"C{item.component_id}", item.component.name
+        elif item.source_type == SourceType.OVERTIME:
+            key, label = "OVERTIME", "عمل إضافي"
+        else:
+            key, label = "ADDITION", "إضافات"
+        row = totals.setdefault(key, {"key": key, "label": label, "amount": ZERO})
+        row["amount"] += item.amount
+    return list(totals.values())
+
+
+def _deduction_totals(person: compute.EmployeePay) -> list[dict]:
+    totals: dict[str, dict] = {}
+    for row in person.statutory:
+        if row.kind == ItemKind.DEDUCTION:
+            kept = totals.setdefault(
+                row.rule.code, {"key": row.rule.code, "label": row.rule.name, "amount": ZERO}
+            )
+            kept["amount"] += row.amount
+    for item in person.items:
+        if item.kind != ItemKind.DEDUCTION:
+            continue
+        advance = item.source_type == SourceType.INSTALLMENT
+        key, label = ("INSTALLMENT", "أقساط سلف") if advance else ("OTHER", "خصوم أخرى")
+        kept = totals.setdefault(key, {"key": key, "label": label, "amount": ZERO})
+        kept["amount"] += item.amount
+    return list(totals.values())
+
+
+def _columns(people: list[dict], field: str) -> list[dict]:
+    """اتحاد أعمدة الموظفين بترتيب ظهورها، ومجموع كل عمود."""
+    found: dict[str, dict] = {}
+    for person in people:
+        for row in person[field]:
+            kept = found.setdefault(
+                row["key"], {"key": row["key"], "label": row["label"], "amount": ZERO}
+            )
+            kept["amount"] += row["amount"]
+    return list(found.values())
+
+
+def run_detail(user: User, run: PayrollRun) -> dict:
+    pay = pay_of(run)
+    source = sources.load(run.period)
+    live = _live(run)
+    variances = matching.of_run(pay, source) if live else matching.stored(pay)
+    files = _attachments(pay)
+    people = []
+    for person in pay.employees:
+        rows = variances[person.line.pk]
+        people.append(
+            {
+                "employee": employee_ref(person.line.employee),
+                "grade": person.line.employee.grade,
+                "structure_total": person.line.structure_total,
+                "gross": person.gross,
+                "deductions": person.deductions,
+                "net": person.net,
+                "employer": person.employer,
+                "earnings_by_component": _component_totals(person),
+                "deductions_by_kind": _deduction_totals(person),
+                "items": _items(person, files),
+                "variances": [_variance(row) for row in rows],
+                "unexplained_gross": _unexplained(rows, VarianceLevel.GROSS),
+                "unexplained_net": _unexplained(rows, VarianceLevel.NET),
+                "has_unexplained": any(not row.explained for row in rows),
+            }
+        )
+    editable = _can_edit(user, run)
+    return {
+        "id": run.pk,
+        "year": run.year,
+        "month": run.month,
+        "label": months.label(run.period),
+        "generated_at": run.generated_at,
+        "computed_on": pay.on_date if pay.fresh else run.computed_on,
+        "stale": live and source.fingerprint() != run.sources_sha256,
+        "can_edit": editable,
+        "employees": people,
+        "earning_columns": _columns(people, "earnings_by_component"),
+        "deduction_columns": _columns(people, "deductions_by_kind"),
+        "totals": {
+            "structure": sum((p["structure_total"] for p in people), ZERO),
+            "gross": sum((p["gross"] for p in people), ZERO),
+            "deductions": sum((p["deductions"] for p in people), ZERO),
+            "net": sum((p["net"] for p in people), ZERO),
+            "employer": sum((p["employer"] for p in people), ZERO),
+        },
+        "unexplained_count": sum(1 for p in people if p["has_unexplained"]),
+        "left_out": [
+            {**employee_ref(row.employee), "has_records": row.has_records}
+            for row in source.left_out
+        ]
+        if live
+        else [],
+        "deferred": [installment(row) for row in advances.deferred_past(run.period)],
+        "structure_changes": [
+            structure_change(row) for row in staff.changes_since_last_run(run.period)
+        ],
+        "voucher": vouchers.detail(user, run.voucher),
+    }
+
+
+def printable(user: User, run: PayrollRun) -> dict:
+    org = OrgSettings.load()
+    return {
+        "org": {"name": org.name, "logo": org.logo},
+        "printed_at": time.now(),
+        "printed_by": user.full_name,
+        "run": run_detail(user, run),
+    }
+
+
+# ---------- كشف التأمينات ----------
+
+
+def insurance(run: PayrollRun) -> dict:
+    """وعاء كل موظف وحصته وحصة الكلية ومجموعهما: ما يُورَّد من 21103 عن الشهر."""
+    rows = []
+    for person in pay_of(run).employees:
+        own = [r for r in person.statutory if "INSURANCE_BASE" in r.rule.base_components]
+        if not own:
+            continue
+        employee = sum((r.amount for r in own if r.kind == ItemKind.DEDUCTION), ZERO)
+        college = sum((r.amount for r in own if r.kind == ItemKind.EMPLOYER), ZERO)
+        rows.append(
+            {
+                "employee": employee_ref(person.line.employee),
+                "base": own[0].base,
+                "employee_share": employee,
+                "college_share": college,
+                "total": employee + college,
+            }
+        )
+    return {
+        "run": run.pk,
+        "label": months.label(run.period),
+        "status_label": run.voucher.get_status_display(),
+        "posted": run.voucher.status in POSTED,
+        "rows": rows,
+        "totals": {
+            key: sum((row[key] for row in rows), ZERO)
+            for key in ("base", "employee_share", "college_share", "total")
+        },
+    }
+
+
+# ---------- الهيكل ----------
+
+
+def structure_line(line) -> dict:
+    return {
+        "id": line.pk,
+        "component": line.component,
+        "amount": line.amount,
+        "effective_from": line.effective_from,
+        "effective_to": line.effective_to,
+    }
+
+
+def structure_change(change) -> dict:
+    return {
+        "id": change.pk,
+        "decision_ref": change.decision_ref,
+        "effective_from": change.effective_from,
+        "note": change.note,
+        "created_by": change.created_by.full_name,
+        "created_at": change.created_at,
+        "attachment": change.attachment,
+        "lines": [
+            {**row, "employee": employee_ref(row["employee"])} for row in staff.change_rows(change)
+        ],
+    }
+
+
+def structure_table() -> dict:
+    """الهيكل الساري هذا الشهر لكل موظف نشط، وما تغيّر منذ آخر كشف."""
+    month = months.of(time.today())
+    employees = list(staff.search(active=True))
+    lines = staff.current_structure(employees, month)
+    rows = []
+    for employee in employees:
+        own = lines.get(employee.pk, [])
+        rows.append(
+            {
+                "employee": employee_ref(employee),
+                "grade": employee.grade,
+                "salary_account": employee.salary_account.code,
+                "lines": [structure_line(line) for line in own],
+                "total": sum((line.amount for line in own), ZERO),
+            }
+        )
+    last = sources.last_paid_before()
+    return {
+        "month": months.first_day(month),
+        "last_paid_month": months.first_day(last) if last is not None else None,
+        # أقرب شهر يسري فيه قرار جديد.
+        "earliest_month": months.first_day(
+            max(month, months.shift(last, 1)) if last is not None else month
+        ),
+        "rows": rows,
+        "total": sum((row["total"] for row in rows), ZERO),
+        "changes": [structure_change(row) for row in staff.changes_since_last_run()],
+    }
+
+
+# ---------- السلف ----------
+
+
+def installment(row: AdvanceInstallment) -> dict:
+    return {
+        "id": row.pk,
+        "advance": row.advance_id,
+        "employee": employee_ref(row.advance.employee),
+        "number": row.number,
+        "count": row.advance.installments,
+        "month": months.first_day((row.year, row.month)),
+        "amount": row.amount,
+        "original_amount": row.original_amount,
+        "status": row.status,
+        "status_label": row.get_status_display(),
+        "deferred_to": months.first_day(row.period) if row.deferred_year is not None else None,
+        "defer_reason": row.defer_reason,
+        "defer_attachment": row.defer_attachment,
+    }
+
+
+def advance_summary(advance: StaffAdvance, balance: Decimal) -> dict:
+    voucher = advance.voucher
+    return {
+        "id": advance.pk,
+        "employee": employee_ref(advance.employee),
+        "amount": advance.amount,
+        "balance": balance,
+        "installments": advance.installments,
+        "first_month": advance.first_month,
+        "status": advance.status,
+        "status_label": advance.get_status_display(),
+        "opening": advance.opening,
+        "voucher": voucher.pk if voucher is not None else None,
+        "voucher_number": voucher.number if voucher is not None else None,
+        "voucher_year": voucher.fiscal_year.year if voucher is not None else None,
+        "paid_on": voucher.effective_date if voucher is not None else None,
+    }
+
+
+def advance_detail(advance: StaffAdvance) -> dict:
+    rows = advance.schedule.select_related("advance__employee__payee", "defer_attachment")
+    return {
+        **advance_summary(advance, advances.outstanding(advance)),
+        "schedule": [installment(row) for row in rows],
+    }
+
+
+def record(row) -> dict:
+    return {
+        "id": row.pk,
+        "employee": employee_ref(row.employee),
+        "month": months.first_day(row.period),
+        "amount": row.amount,
+        "attachment": row.attachment,
+        "entered_by": row.entered_by.full_name,
+        "created_at": row.created_at,
+    }

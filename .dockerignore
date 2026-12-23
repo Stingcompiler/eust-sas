@@ -1,0 +1,16 @@
+# سياق صورة nginx هو الجذر. لا يدخل الصورة إلا ما تحتاجه الواجهة.
+private_fixtures/
+.env
+.env.*
+!.env.example
+.pgdata/
+.nginx-run/
+.git/
+backend/
+docs/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/test-results/
+frontend/playwright-report/
+**/__pycache__/

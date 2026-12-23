@@ -1,0 +1,29 @@
+# التطوير (make dev): nginx أمام next dev و Django، فالواجهة والـ API من أصل واحد كما في الإنتاج.
+# عامل الخدمة لا يُسجَّل في next dev (ARCHITECTURE 12.3).
+worker_processes 1;
+pid @@RUN@@/nginx-dev.pid;
+error_log @@RUN@@/error-dev.log warn;
+events { worker_connections 256; }
+http {
+    include @@MIME@@;
+    access_log off;
+    client_body_temp_path @@RUN@@/tmp/body;
+    proxy_temp_path @@RUN@@/tmp/proxy;
+    fastcgi_temp_path @@RUN@@/tmp/fastcgi;
+    uwsgi_temp_path @@RUN@@/tmp/uwsgi;
+    scgi_temp_path @@RUN@@/tmp/scgi;
+    map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+    server {
+        listen 127.0.0.1:@@PORT@@;
+        client_max_body_size 50m;
+        location /api/   { proxy_pass http://127.0.0.1:@@BACKEND_PORT@@; proxy_set_header Host $http_host; }
+        location /files/ { proxy_pass http://127.0.0.1:@@BACKEND_PORT@@; proxy_set_header Host $http_host; }
+        location / {
+            proxy_pass http://127.0.0.1:@@NEXT_PORT@@;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+        }
+    }
+}

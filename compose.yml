@@ -1,0 +1,134 @@
+# الإنتاج (docs/DEPLOY.md). الخدمات العاملة أربع (ARCHITECTURE 1): db و backend و worker و nginx.
+# خامسة لا تعمل من نفسها: maintenance، تُشغَّل بأمر لتنتهي (الترحيل، الزرع، الاستعادة) وهي وحدها
+# من يحمل دور المالك. القيم من .env. لا سرّ في هذا الملف.
+name: expense-system
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-app: &app
+  build:
+    context: ./backend
+    args:
+      BUILD_ID: ${BUILD_ID:-dev}
+  image: expense-system-backend:${BUILD_ID:-dev}
+  volumes:
+    - files:/data/files
+    - backups:/data/backups
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+# ما تحتاجه الخدمة العاملة، مسمّى واحداً واحداً: ما سواه في .env لا يصلها، ومنه دور المالك (D45، R63).
+x-runtime-env: &runtime-env
+  BUILD_ID: ${BUILD_ID:-dev}
+  DATABASE_URL: postgres://${APP_RW_USER:-app_rw}:${APP_RW_PASSWORD:?}@db:5432/${APP_DB:-expense}
+  SECRET_KEY: ${SECRET_KEY:?}
+  ALLOWED_HOSTS: ${SITE_DOMAIN:?},127.0.0.1
+  CSRF_TRUSTED_ORIGINS: https://${SITE_DOMAIN:?}
+  ORG_TIME_ZONE: ${ORG_TIME_ZONE:-Africa/Khartoum}
+  PWA_SHORT_NAME: ${PWA_SHORT_NAME:-}
+  ADMIN_PATH: ${ADMIN_PATH:-sys-panel}
+  FILES_DIR: /data/files
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+  OCR_PROVIDER: ${OCR_PROVIDER:-}
+  OCR_API_URL: ${OCR_API_URL:-}
+  OCR_API_KEY: ${OCR_API_KEY:-}
+  OCR_MODEL: ${OCR_MODEL:-}
+  # الخلفية تعرف أن النسخ مضبوط لتنبّه إن لم يكن. والعامل يأخذه.
+  BACKUP_DIR: /data/backups
+  BACKUP_KEY: ${BACKUP_KEY:-}
+  BACKUP_TARGET: ${BACKUP_TARGET:-}
+
+# مفاتيح الوجهة الخارجية: للعامل وللاستعادة وحدهما.
+x-target-env: &target-env
+  AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:-}
+  AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:-}
+  AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:-}
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      APP_DB: ${APP_DB:-expense}
+      APP_OWNER_USER: ${APP_OWNER_USER:-app_owner}
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:?}
+      APP_RW_USER: ${APP_RW_USER:-app_rw}
+      APP_RW_PASSWORD: ${APP_RW_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/db/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${APP_DB:-expense}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+    restart: unless-stopped
+
+  backend:
+    <<: *app
+    environment: *runtime-env
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    environment:
+      <<: [*runtime-env, *target-env]
+    command: ["sh", "-c", "python manage.py check_runtime_role && exec python manage.py run_worker"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        BUILD_ID: ${BUILD_ID:-dev}
+        PWA_NAME: ${PWA_NAME:-}
+        PWA_SHORT_NAME: ${PWA_SHORT_NAME:-}
+    image: expense-system-nginx:${BUILD_ID:-dev}
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?}
+      ACME_CONTACT: ${ACME_CONTACT:-}
+      ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # الشهادة ومفتاحها. تبقى بين التحديثات: جهة الإصدار تحد عدد الشهادات في الأسبوع.
+      - acme:/var/cache/nginx/acme
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+    restart: unless-stopped
+
+  maintenance:
+    <<: *app
+    profiles: ["maintenance"]
+    environment:
+      <<: [*runtime-env, *target-env]
+      DATABASE_OWNER_URL: postgres://${APP_OWNER_USER:-app_owner}:${APP_OWNER_PASSWORD:?}@db:5432/${APP_DB:-expense}
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  files:
+  backups:
+  acme:

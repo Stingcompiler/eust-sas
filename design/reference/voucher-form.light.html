@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نموذج سند الصرف</title>
+<!-- شاشة مرجعية ساكنة لنظام التصميم. الأرقام والأسماء توضيحية وليست بيانات المؤسسة. الألوان مكتوبة مباشرة هنا لأنها صورة؛ في الكود تُستعمل رموز design/tokens.css. الخطان يُحمَّلان هنا من خادم خارجي للعرض فقط. -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Kufi+Arabic:wght@700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F8FA}
+a{color:#2D64A7}a:hover{color:#1F4674}
+.n{direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{padding:9px 10px;border-bottom:1px solid #DCDFE5;font-size:14px;line-height:1.55;vertical-align:middle}
+.t thead th{background:#F7F8FA;color:#576075;font-weight:600}
+.t tfoot td,.t tfoot th{border-bottom:0;border-top:2px solid #C0C3CB;font-weight:700}
+.f{width:100%;box-sizing:border-box;height:40px;padding:0 10px;border:1px solid #C0C3CB;border-radius:12px;background:#fff;font:inherit;color:#1F2B47}
+.side a,button,.act,.f,a{transition:background-color .14s ease,border-color .16s ease,color .14s ease,box-shadow .16s ease,opacity .2s ease,filter .14s ease,transform .08s ease}
+.t tbody tr>*{transition:background-color .12s ease}
+.t tbody tr:hover>*{background-color:#F7F8FA}
+button:not(:disabled):hover,.act:hover{filter:brightness(.94)}
+button:not(:disabled):active,.act:active{transform:translateY(1px)}
+button:focus-visible,a:focus-visible{outline:2px solid #2D64A7;outline-offset:2px}
+.f:hover{border-color:#8F95A3}
+.f:focus{outline:0;border-color:#2D64A7;box-shadow:0 0 0 3px rgb(45 100 167 / .22)}
+.st{transition:border-color .4s ease}
+.in{animation:in .24s cubic-bezier(.2,0,0,1) both}
+.grow{animation:grow .55s cubic-bezier(.2,0,0,1) .12s both}
+.spin{width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-left-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@keyframes grow{from{clip-path:inset(0 0 0 100%)}}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.side a{display:flex;justify-content:space-between;align-items:center;min-height:40px;padding:0 12px;border-radius:12px;color:#E4E5E8;text-decoration:none}
+.side a:hover{background:rgb(255 255 255 / .08);color:#fff}
+</style>
+</head>
+<body>
+<div dir="rtl" style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #F7F8FA; color: #1F2B47; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums">
+
+<nav class="side" aria-label="القائمة الرئيسية" style="flex: 1 0 248px; max-width: 100%; box-sizing: border-box; background: #1F2B47; padding: 18px 14px 14px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 0 4px 16px; border-bottom: 1px solid rgb(255 255 255 / .12)">
+<div data-picture-slot="contain" style="width: 44px; height: 44px; flex: none; border-radius: 12px; background: #fff; color: #576075; display: flex; align-items: center; justify-content: center">شعار</div>
+<div style="display: flex; flex-direction: column; line-height: 1.45">
+<span style="color: #fff; font-weight: 700">كلية الإمارات للعلوم والتكنولوجيا</span>
+<span style="color: #C0C3CB">النظام المالي</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="color: #C0C3CB; padding: 0 12px 4px">العمل اليومي</span>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>لوحة التحكم</span></span></a>
+<a href="inbox.light.html"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg><span>صندوق الوارد</span></span></a>
+<a href="voucher-form.light.html" aria-current="page" style="background: #fff; color: #1F2B47; font-weight: 700"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: #2D64A7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg><span>السندات</span></span></a>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>المرتبات</span></span></a>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg><span>العهد</span></span></a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="color: #C0C3CB; padding: 0 12px 4px">المالية</span>
+<a href="budget-report.light.html"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M21.2 15.9A10 10 0 1 1 8 2.8"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg><span>الموازنة</span></span></a>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>دفتر الأستاذ</span></span></a>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M3 21h18M5 21V10M9 21V10M15 21V10M19 21V10M2 10l10-7 10 7z"/></svg><span>مطابقة البنك</span></span></a>
+<a href="#"><span style="display: flex; align-items: center; gap: 10px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; opacity: .8"><path d="M12 20V10M18 20V4M6 20v-4"/></svg><span>التقارير</span></span></a>
+</div>
+<div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 4px; border-radius: 12px; background: #151E31">
+<span style="width: 36px; height: 36px; flex: none; border-radius: 999px; background: #2D64A7; color: #fff; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+<span style="flex: 1; min-width: 0; color: #fff; font-weight: 600">موظف المصروفات</span>
+<button type="button" aria-label="تسجيل الخروج" style="width: 36px; height: 36px; flex: none; border: 0; border-radius: 12px; background: transparent; color: #E4E5E8; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; transform: scaleX(-1)"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg></button>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 10px 32px; background: #fff; border-bottom: 1px solid #DCDFE5">
+<nav aria-label="موقعك في النظام" style="display: flex; align-items: center; gap: 6px; color: #576075"><span>السندات</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: #8F95A3"><path d="M15 18l-6-6 6-6"/></svg><span style="color: #1F2B47; font-weight: 700">سند صرف جديد</span></nav>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button type="button" style="height: 40px; padding: 0 12px; border: 0; border-radius: 12px; background: #EEF0F3; font: inherit; color: #3B4459; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span style="font-weight: 600">السنة المالية 2026</span><span style="display: flex; align-items: center; gap: 6px; color: #14603A; font-weight: 600"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 999px; background: #1E7F4F"></span>مفتوحة</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M6 9l6 6 6-6"/></svg></button>
+<a class="act" href="voucher-form.dark.html" aria-label="التبديل إلى الوضع الداكن" style="width: 40px; height: 40px; border-radius: 12px; background: #EEF0F3; color: #3B4459; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></a>
+<button type="button" aria-label="الإشعارات، يوجد جديد" style="position: relative; width: 40px; height: 40px; border: 0; border-radius: 12px; background: #EEF0F3; color: #3B4459; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span aria-hidden="true" style="position: absolute; top: 8px; left: 8px; width: 8px; height: 8px; border-radius: 999px; background: #C0392B"></span></button>
+</div>
+</header>
+
+<div class="in" style="padding: 22px 32px 28px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<h1 style="margin: 0; font-family: 'Noto Kufi Arabic', 'IBM Plex Sans Arabic', sans-serif; font-size: 24px; font-weight: 700; line-height: 1.5">سند صرف جديد</h1>
+<span style="padding: 2px 12px; border-radius: 999px; background: #EEF0F3; color: #3B4459; font-weight: 600; border: 1px solid #C0C3CB">مسودة</span>
+
+</div>
+<span style="color: #576075">رقم السند يُعطى عند الصرف الفعلي، لا قبله</span>
+</div>
+
+<div style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 16px 20px; overflow-x: auto">
+<ol aria-label="مسار الاعتماد" style="list-style: none; margin: 0; padding: 0; min-width: 760px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px">
+<li class="st" style="border-top: 4px solid #2D64A7; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 700">1 المُعدّ</span><span style="color: #2D64A7; font-weight: 600">أنت · الآن</span></li>
+<li class="st" style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">2 الوكيل</span><span style="color: #576075">موافقة أولى</span></li>
+<li style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">3 العميد</span><span style="color: #576075">تصديق</span></li>
+<li style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">4 الوكيل</span><span style="color: #576075">توجيه بالصرف</span></li>
+<li style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">5 المدير المالي</span><span style="color: #576075">إذن الصرف</span></li>
+<li style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">6 المراجع الداخلي</span><span style="color: #576075">فحص الموازنة</span></li>
+<li style="border-top: 4px solid #DCDFE5; padding-top: 8px; display: flex; flex-direction: column; line-height: 1.5"><span style="font-weight: 600; color: #3B4459">7 أمين الخزينة</span><span style="color: #576075">الصرف</span></li>
+</ol>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+
+<div style="flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section aria-labelledby="s1" style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<h2 id="s1" style="margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35">بيانات السند</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<div style="flex: 1 1 140px; display: flex; flex-direction: column; gap: 4px"><label for="vt" style="font-weight: 600; color: #3B4459">نوع السند</label><select id="vt" class="f"><option>سند صرف</option><option>سلفة</option><option>صرف عهدة</option><option>تحويل</option></select></div>
+<div style="flex: 1 1 140px; display: flex; flex-direction: column; gap: 4px"><label for="vd" style="font-weight: 600; color: #3B4459">التاريخ</label><input id="vd" class="f n" type="text" inputmode="numeric" value="21/12/2026" style="text-align: right"></div>
+<div style="flex: 2 1 220px; display: flex; flex-direction: column; gap: 4px"><label for="va" style="font-weight: 600; color: #3B4459">حساب الصرف</label><input id="va" class="f" type="text" value="11104 — بنك فيصل الإسلامي"></div>
+<div style="flex: 1 1 120px; display: flex; flex-direction: column; gap: 4px"><label for="vm" style="font-weight: 600; color: #3B4459">طريقة الدفع</label><select id="vm" class="f"><option>شيك</option><option>نقداً</option><option>تحويل بنكي</option></select></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<div style="flex: 3 1 360px; display: flex; flex-direction: column; gap: 4px"><label for="vn" style="font-weight: 600; color: #3B4459">البيان</label><input id="vn" class="f" type="text" value="طباعة كراسات امتحانات الفصل الدراسي الأول"></div>
+<div style="flex: 1 1 170px; display: flex; flex-direction: column; gap: 4px"><label for="vr" style="font-weight: 600; color: #3B4459">مرجع المستند</label><input id="vr" class="f" type="text" value="فاتورة 0418"></div>
+</div>
+</section>
+
+<section aria-labelledby="s2" style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px">
+<h2 id="s2" style="margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35">السطور</h2>
+<span style="color: #576075">اكتب رمز الحساب أو اسمه · Enter لسطر جديد</span>
+</div>
+<div style="overflow-x: auto">
+<table class="t" style="min-width: 680px">
+<thead><tr>
+<th scope="col" style="width: 21%; text-align: right">الحساب</th>
+<th scope="col" style="width: 18%; text-align: right">بند الموازنة</th>
+<th scope="col" style="width: 17%; text-align: right">المستفيد</th>
+<th scope="col" style="width: 19%; text-align: left">الإجمالي</th>
+<th scope="col" style="width: 10%; text-align: left">استقطاع</th>
+<th scope="col" style="width: 15%; text-align: left">الصافي</th>
+</tr></thead>
+<tbody>
+<tr>
+<td><input class="f" type="text" aria-label="الحساب، السطر 1" value="54201 — مطبوعات"></td>
+<td><span style="display: inline-block; padding: 2px 8px; border-radius: 6px; background: #E5ECF4; color: #1F4674; white-space: nowrap"><span class="n">2-17</span> المطبوعات</span></td>
+<td><input class="f" type="text" aria-label="المستفيد، السطر 1" value="مطبعة الأمل"></td>
+<td><input class="f n" type="text" aria-label="الإجمالي، السطر 1" value="500,000.00" style="text-align: left"></td>
+<td style="text-align: left"><span class="n" style="color: #576075">0.00</span></td>
+<td style="text-align: left"><span class="n" style="font-weight: 600">500,000.00</span></td>
+</tr>
+<tr>
+<td><input class="f" type="text" aria-label="الحساب، السطر 2" placeholder="رمز الحساب أو اسمه"></td>
+<td><br></td>
+<td><input class="f" type="text" aria-label="المستفيد، السطر 2" placeholder="اسم المستفيد"></td>
+<td><input class="f n" type="text" aria-label="الإجمالي، السطر 2" placeholder="0.00" style="text-align: left"></td>
+<td><br></td>
+<td><br></td>
+</tr>
+</tbody>
+<tfoot><tr>
+<th scope="row" style="text-align: right">المجموع</th>
+<td><br></td>
+<td><br></td>
+<td style="text-align: left"><span class="n">500,000.00</span></td>
+<td style="text-align: left"><span class="n">0.00</span></td>
+<td style="text-align: left"><span class="n">500,000.00</span></td>
+</tr></tfoot>
+</table>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 10px 16px; background: #F7F8FA; border-radius: 12px">
+<span><strong>الدمغة:</strong> <span class="n">1.00</span> على الكلية لأن السند شراء · حساب 54210 · بند <span class="n">2-40</span> رسوم حكومية</span>
+<span><strong>تكلفة الكلية:</strong> <span class="n">500,001.00</span></span>
+<span><strong>صافي المستفيد:</strong> <span class="n">500,000.00</span></span>
+</div>
+</section>
+
+<section aria-labelledby="b2" style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px">
+<h2 id="b2" style="margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35">القيد عند الصرف</h2>
+<span style="padding: 2px 10px; border-radius: 999px; background: #E6F4EC; color: #14603A; font-weight: 600; white-space: nowrap">✓ متوازن</span>
+</div>
+<table class="t">
+<thead><tr>
+<th scope="col" style="width: 50%; text-align: right">الحساب</th>
+<th scope="col" style="width: 25%; text-align: left">مدين</th>
+<th scope="col" style="width: 25%; text-align: left">دائن</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: right; font-weight: 400">54201 مطبوعات</th><td style="text-align: left"><span class="n">500,000.00</span></td><td><br></td></tr>
+<tr><th scope="row" style="text-align: right; font-weight: 400">54210 مصروف رسوم دمغة</th><td style="text-align: left"><span class="n">1.00</span></td><td><br></td></tr>
+<tr><th scope="row" style="text-align: right; font-weight: 400">11104 بنك فيصل الإسلامي</th><td><br></td><td style="text-align: left"><span class="n">500,000.00</span></td></tr>
+<tr><th scope="row" style="text-align: right; font-weight: 400">21105 دمغة مستحقة</th><td><br></td><td style="text-align: left"><span class="n">1.00</span></td></tr>
+</tbody>
+<tfoot><tr><th scope="row" style="text-align: right">المجموع</th><td style="text-align: left"><span class="n">500,001.00</span></td><td style="text-align: left"><span class="n">500,001.00</span></td></tr></tfoot>
+</table>
+<p style="margin: 0; color: #576075">معاينة يحسبها الخادم. تُعاد الحسبة يوم الصرف بالقواعد السارية وقتها.</p>
+</section>
+
+</div>
+
+<aside style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section aria-labelledby="b1" style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px">
+<h2 id="b1" style="margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35">موقف البند <span class="n">2-17</span> المطبوعات</h2>
+<span style="padding: 2px 10px; border-radius: 999px; background: #E6F4EC; color: #14603A; font-weight: 600; white-space: nowrap">✓ ضمن المتاح</span>
+</div>
+<div role="img" aria-label="المنصرف 52.5 بالمئة من السقف، المحجوز 6.7 بالمئة، هذا السند 8.3 بالمئة، والباقي 32.5 بالمئة" style="display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: #DCDFE5">
+<div class="grow" style="display: flex; width: 100%; height: 100%">
+<span style="width: 52.5%; background: #1F2B47"></span>
+<span style="width: 6.7%; background: #8F95A3"></span>
+<span style="width: 8.3%; background: #2D64A7"></span>
+</div>
+</div>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="color: #576075">السقف</dt><dd class="n" style="margin: 0">6,000,000.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="color: #576075"><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #1F2B47; margin-left: 6px"></span>المنصرف</dt><dd class="n" style="margin: 0">3,150,000.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="color: #576075"><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #8F95A3; margin-left: 6px"></span>المحجوز لسندات معتمدة</dt><dd class="n" style="margin: 0">400,000.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding-top: 6px; border-top: 1px solid #DCDFE5"><dt style="font-weight: 600">المتاح الآن</dt><dd class="n" style="margin: 0; font-weight: 600">2,450,000.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="color: #576075"><span aria-hidden="true" style="display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #2D64A7; margin-left: 6px"></span>هذا السند</dt><dd class="n" style="margin: 0">500,000.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="font-weight: 600">المتاح بعده</dt><dd class="n" style="margin: 0; font-weight: 600">1,950,000.00</dd></div>
+</dl>
+<p style="margin: 0; color: #576075">الحجز الفعلي يتم عند المراجع الداخلي، لا عند الإرسال.</p>
+</section>
+
+<section aria-labelledby="s3" style="background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgb(31 43 71 / .04), 0 8px 28px -6px rgb(31 43 71 / .1); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<h2 id="s3" style="margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35">المرفقات</h2>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; border: 1px solid #C0C3CB; border-radius: 12px"><span>فاتورة المورد.pdf</span><span style="color: #576075">214 ك.ب</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px; border: 1px solid #C0C3CB; border-radius: 12px"><span>عرض السعر.pdf</span><span style="color: #576075">96 ك.ب</span></div>
+<button type="button" style="height: 40px; padding: 0 16px; border: 1px dashed #8F95A3; border-radius: 12px; background: #fff; font: inherit; color: #3B4459; cursor: pointer">إرفاق ملف</button>
+</div>
+</section>
+
+</aside>
+</div>
+</div>
+
+<footer style="margin-top: auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 32px; background: #fff; border-top: 1px solid #DCDFE5">
+<div aria-live="polite" style="display: flex">
+<span style="color: #576075">بعد الإرسال يُقفل السند عليك وينتقل إلى الوكيل.</span>
+
+
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" style="height: 40px; padding: 0 18px; border: 1px solid #C0C3CB; border-radius: 12px; background: #fff; font: inherit; color: #3B4459; cursor: pointer">إلغاء</button>
+<button type="button" style="height: 40px; padding: 0 18px; border: 1px solid #C0C3CB; border-radius: 12px; background: #fff; font: inherit; font-weight: 600; color: #1F2B47; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: 1"><span>حفظ مسودة</span><span class="n" style="font-weight: 400; color: #576075">Ctrl+S</span></button>
+<button type="button" style="height: 40px; padding: 0 22px; border: 0; border-radius: 12px; background: #2D64A7; font: inherit; font-weight: 700; color: #fff; cursor: pointer; display: flex; align-items: center; gap: 8px; opacity: 1"><span>إرسال للاعتماد</span></button>
+</div>
+</footer>
+
+</main>
+</div>
+</body>
+</html>

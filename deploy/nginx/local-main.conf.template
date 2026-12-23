@@ -1,0 +1,17 @@
+# إعداد nginx الرئيسي للتشغيل المحلي والاختبارات (scripts/e2e.sh). في الإنتاج صورة nginx تضع ما يقابله.
+worker_processes 1;
+pid @@RUN@@/nginx.pid;
+error_log @@RUN@@/error.log warn;
+events { worker_connections 256; }
+http {
+    include @@MIME@@;
+    default_type application/octet-stream;
+    access_log @@RUN@@/access.log;
+    client_body_temp_path @@RUN@@/tmp/body;
+    proxy_temp_path @@RUN@@/tmp/proxy;
+    fastcgi_temp_path @@RUN@@/tmp/fastcgi;
+    uwsgi_temp_path @@RUN@@/tmp/uwsgi;
+    scgi_temp_path @@RUN@@/tmp/scgi;
+    sendfile on;
+    include @@RUN@@/app.conf;
+}

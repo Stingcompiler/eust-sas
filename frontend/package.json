@@ -1,0 +1,53 @@
+{
+  "name": "expense-system-frontend",
+  "version": "0.0.1",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "tokens": "node scripts/sync-tokens.mjs",
+    "tokens:check": "node scripts/sync-tokens.mjs --check",
+    "schema": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts",
+    "build": "pnpm tokens:check && next build && serwist build",
+    "lint": "pnpm tokens:check && eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "../scripts/e2e.sh",
+    "format": "prettier --write \"src/**/*.{ts,tsx}\""
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "5.3.1",
+    "@fontsource/noto-kufi-arabic": "5.3.1",
+    "@hookform/resolvers": "7.0.24",
+    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-table": "9.3.3",
+    "lucide-react": "1.94.0",
+    "next": "16.5.1",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-hook-form": "7.94.0",
+    "serwist": "9.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@serwist/cli": "9.6.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "20.19.43",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "eslint-config-next": "16.5.1",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "shadcn": "4.24.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

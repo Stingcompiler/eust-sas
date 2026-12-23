@@ -1,0 +1,26 @@
+# تجربة الصور على الجهاز نفسه بلا نطاق ولا شهادة: http://localhost:8080
+#   scripts/make-env.sh docker
+#   docker compose -f compose.yml -f compose.dev.yml run --rm maintenance
+#   docker compose -f compose.yml -f compose.dev.yml up
+# الكود مركَّب من المضيف، و Django يعيد التحميل عند التغيير. التطوير اليومي بلا Docker: make dev.
+services:
+  db:
+    ports:
+      - "127.0.0.1:54329:5432"
+  backend:
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    environment: &dev-env
+      DJANGO_DEBUG: "1"
+      SECURE_COOKIES: "0"
+      CSRF_TRUSTED_ORIGINS: http://localhost:8080
+    volumes: &dev-volumes
+      - ./backend:/app
+      - /app/.venv
+  worker:
+    environment: *dev-env
+    volumes: *dev-volumes
+  nginx:
+    environment:
+      SITE_TLS: "off"
+    ports: !override
+      - "127.0.0.1:8080:80"

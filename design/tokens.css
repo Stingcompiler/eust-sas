@@ -1,0 +1,211 @@
+/*
+ * رموز نظام التصميم — المصدر الوحيد للألوان والمقاسات والمدد.
+ * القيم الافتراضية مأخوذة من هوية موقع المؤسسة الأولى، وتُستبدل لمؤسسة أخرى بتغيير هذا الملف وحده (D8).
+ * لا يُكتب لون ولا مقاس ولا مدة مباشرة في مكوّن أو شاشة (R66).
+ * الشرح في docs/DESIGN_SYSTEM.md.
+ */
+
+:root {
+  /* ---------- الخطوط ---------- */
+  --font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-display: "Noto Kufi Arabic", "IBM Plex Sans Arabic", system-ui, sans-serif;
+
+  --text-sm: 0.875rem;   /* 14px: الحد الأدنى لأي نص */
+  --text-base: 0.9375rem;/* 15px: نص القراءة */
+  --text-md: 1.0625rem;  /* 17px: عنوان قسم أو كرت */
+  --text-lg: 1.1875rem;  /* 19px: عنوان لوحة تفاصيل */
+  --text-xl: 1.5rem;     /* 24px: عنوان الصفحة */
+  --text-figure: 1.375rem; /* 22px: رقم بارز في مربع ملخص */
+
+  --leading-body: 1.6;
+  --leading-table: 1.55;
+  --leading-heading: 1.35;
+  --leading-display: 1.5;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ---------- المسافات (أساسها 4px) ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* ---------- المقاسات الثابتة ---------- */
+  --control-height: 40px;   /* حقل، زر، قائمة منسدلة */
+  --row-height: 40px;       /* صف جدول بسطر واحد */
+  --sidebar-width: 248px;
+  --topbar-height: 60px;
+  --content-padding-x: 32px;
+  --content-padding-y: 22px;
+  --content-max: 1600px;
+  /* عروض القوالب (DESIGN_SYSTEM 8) */
+  --login-width: 400px;     /* قالب ز: كرت الدخول */
+  --side-column: 360px;     /* قالب أ: العمود الجانبي */
+  --detail-panel: 400px;    /* قالب ب: لوحة التفاصيل */
+  --steps-width: 880px;     /* قالب هـ: عمود الخطوات */
+  --dialog-width: 480px;
+  --icon-size: 18px;        /* أيقونة القائمة والأزرار (DESIGN_SYSTEM 13) */
+  --icon-inline: 16px;      /* أيقونة داخل النص */
+  --spinner-size: 14px;     /* دوّار التحميل في الزر */
+  --status-dot: 8px;
+  --path-bar: 4px;          /* خط المسار وعلامة الصف المحدد */
+  --position-bar: 14px;     /* شريط موقف البند */
+  --legend-swatch: 10px;    /* مربع اللون بجانب صف الموقف */
+  --amount-field: 176px;    /* حقل مبلغ داخل جدول */
+
+  /* ---------- الزوايا ---------- */
+  --radius-sm: 6px;    /* وسم صغير داخل جدول */
+  --radius-md: 12px;   /* زر، حقل، بند قائمة، صندوق داخلي */
+  --radius-lg: 20px;   /* كرت */
+  --radius-pill: 999px;/* شارة حالة */
+
+  /* ---------- الحركة ---------- */
+  --dur-hover: 140ms;    /* مرور وضغط */
+  --dur-state: 180ms;    /* إطار حقل، تعتيم زر */
+  --dur-enter: 240ms;    /* ظهور محتوى أو رسالة */
+  --dur-progress: 400ms; /* انتقال لون محطة في المسار */
+  --dur-fill: 550ms;     /* امتلاء شريط موقف البند */
+  --ease-standard: ease;
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --enter-offset: 6px;
+
+  /* ---------- الألوان: الوضع الفاتح ---------- */
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --surface-alt: #F7F8FA;      /* رأس جدول، صندوق داخل كرت */
+  --surface-bar: #FFFFFF;      /* الشريط العلوي وشريط الإجراءات */
+  --field-bg: #FFFFFF;
+  --border: #DCDFE5;
+  --border-strong: #C0C3CB;    /* إطار حقل وزر ثانوي، خط فوق المجموع */
+  --border-hover: #8F95A3;
+
+  --text: #1F2B47;
+  --text-secondary: #3B4459;
+  --text-muted: #576075;
+
+  --primary: #2D64A7;
+  --primary-strong: #1F4674;
+  --primary-soft: #E5ECF4;
+  --on-primary: #FFFFFF;
+  --focus-ring: rgb(45 100 167 / 0.22);
+
+  --sidebar-bg: #1F2B47;
+  --sidebar-text: #E4E5E8;
+  --sidebar-muted: #C0C3CB;
+  --sidebar-raised: #151E31;         /* بطاقة المستخدم */
+  --sidebar-hover: rgb(255 255 255 / 0.08);
+  --sidebar-divider: rgb(255 255 255 / 0.12);
+  --sidebar-active-bg: #FFFFFF;
+  --sidebar-active-text: #1F2B47;
+
+  --success-soft: #E6F4EC;  --success-strong: #14603A;  --success: #1E7F4F;
+  --warning-soft: #FBF3E3;  --warning-strong: #8A5A14;
+  --danger-soft:  #FBE9E7;  --danger-strong:  #922B20;  --danger: #C0392B;
+  --info-soft:    #E5ECF4;  --info-strong:    #1F4674;
+  --neutral-soft: #EEF0F3;  --neutral-strong: #3B4459;
+  --inverse-bg:   #1F2B47;  --inverse-text:   #FFFFFF;  /* شارة "استُنفد"، مربع الاحتياط */
+
+  --row-hover: #F7F8FA;
+  --row-selected: #E5ECF4;
+
+  --bar-track: #DCDFE5;
+  --bar-actual: #1F2B47;     /* المنصرف */
+  --bar-committed: #8F95A3;  /* المحجوز */
+  --bar-current: var(--primary); /* هذا السند */
+  --bar-over: #C0392B;       /* التجاوز */
+
+  --shadow-card: 0 1px 2px rgb(31 43 71 / 0.04), 0 8px 28px -6px rgb(31 43 71 / 0.1);
+  --card-border: transparent;
+  --hover-brightness: 0.94;
+
+  color-scheme: light;
+}
+
+/* ---------- الألوان: الوضع الداكن ---------- */
+:root[data-theme="dark"] {
+  --bg: #1A2131;
+  --surface: #242D40;
+  --surface-alt: #2B3549;
+  --surface-bar: #1C2333;
+  --field-bg: #1C2333;
+  --border: #333D52;
+  --border-strong: #3C4760;
+  --border-hover: #6B7489;
+
+  --text: #E2E5EB;
+  --text-secondary: #C3C8D2;
+  --text-muted: #A9B0BE;
+
+  --primary: #9DB6D6;
+  --primary-strong: #C4D3E6;
+  --primary-soft: #22406A;
+  --on-primary: #1A2131;
+  --focus-ring: rgb(157 182 214 / 0.3);
+
+  --sidebar-bg: #161C2A;
+  --sidebar-text: #E4E5E8;
+  --sidebar-muted: #C0C3CB;
+  --sidebar-raised: #242D40;
+  --sidebar-active-bg: #22406A;
+  --sidebar-active-text: #FFFFFF;
+
+  --success-soft: #203628;  --success-strong: #98CFAE;  --success: #98CFAE;
+  --warning-soft: #3B3324;  --warning-strong: #E6C27C;
+  --danger-soft:  #42221F;  --danger-strong:  #EBA59C;  --danger: #C0392B;
+  --info-soft:    #22406A;  --info-strong:    #B0C7E4;
+  --neutral-soft: #333D52;  --neutral-strong: #C3C8D2;
+  --inverse-bg:   #E2E5EB;  --inverse-text:   #1A2131;
+
+  --row-hover: #2B3549;
+  --row-selected: #22406A;
+
+  --bar-track: #3C4760;
+  --bar-actual: #C3C8D2;
+  --bar-committed: #6B7489;
+  --bar-over: #C0392B;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25);
+  --card-border: #333D52;
+  --hover-brightness: 1.1;
+
+  color-scheme: dark;
+}
+
+/* مربع الاحتياط في الوضع الداكن يأخذ الأزرق الغامق لا الفاتح */
+:root[data-theme="dark"] .summary-tile--reserve {
+  --inverse-bg: #22406A;
+  --inverse-text: #FFFFFF;
+}
+
+/* ---------- الطباعة دائماً بالوضع الفاتح ---------- */
+@media print {
+  :root, :root[data-theme="dark"] {
+    --bg: #FFFFFF; --surface: #FFFFFF; --surface-alt: #FFFFFF; --text: #000000;
+    --text-secondary: #000000; --text-muted: #333333; --border: #999999; --border-strong: #000000;
+    --shadow-card: none; --card-border: transparent;
+    /* قيم الوضع الفاتح لما يُطبع بلون: مستخدم على الداكن لا تخرج ورقته بحبر باهت. */
+    --primary: #2D64A7; --primary-strong: #1F4674; --primary-soft: #FFFFFF;
+    --success-strong: #14603A; --warning-strong: #8A5A14; --info-strong: #1F4674;
+    --danger: #C0392B; --danger-strong: #922B20; --neutral-strong: #3B4459;
+    --success-soft: #FFFFFF; --warning-soft: #FFFFFF; --danger-soft: #FFFFFF;
+    --info-soft: #FFFFFF; --neutral-soft: #FFFFFF; --row-selected: #FFFFFF; --row-hover: #FFFFFF;
+    --inverse-bg: #FFFFFF; --inverse-text: #000000;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] .summary-tile--reserve { --inverse-bg: #FFFFFF; --inverse-text: #000000; }
+  /* ورقة A4 بهامشها. القاعدة لا تقبل متغيراً، فمقاسها هنا مع الرموز. */
+  @page { size: A4 portrait; margin: 14mm; }
+  /* تقرير بثمانية أعمدة مبالغ: الورقة نفسها بالعرض. */
+  @page report { size: A4 landscape; margin: 14mm; }
+}
+
+/* ---------- تقليل الحركة ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

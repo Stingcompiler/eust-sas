@@ -1,0 +1,53 @@
+[project]
+name = "expense-system-backend"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "django==5.2.20",
+    "djangorestframework==3.18.3",
+    "psycopg[binary]==3.3.10",
+    "drf-spectacular==0.30.0",
+    "django-otp==1.8.1",
+    "openpyxl==3.1.5",
+    "gunicorn==27.0.1",
+    "anthropic==2.25.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.8",
+    "pytest==9.2.0",
+    "pytest-django==4.14.0",
+    "factory-boy==3.3.3",
+    "hypothesis==6.177.1",
+    "freezegun==1.5.5",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["test_*.py"]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["**/migrations/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "TID"]
+ignore = ["E501", "DJ008"]
+
+# القواعد الإلزامية (TOOLING 2.1). ما لا يُعبَّر عنه هنا يفحصه tools/lint_rules.py.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.date.today".msg = "R62: تاريخ اليوم من core.time.today() وحدها."
+"datetime.datetime.now".msg = "R62: الوقت من core.time.now() وحدها."
+"datetime.datetime.today".msg = "R62: الوقت من core.time.now() وحدها."
+"datetime.datetime.utcnow".msg = "R62: الوقت من core.time.now() وحدها."
+"django.utils.timezone.localdate".msg = "R62: تاريخ اليوم من core.time.today() وحدها."
+"django.utils.timezone.now".msg = "R62: الوقت من core.time.now() وحدها."
+"django.utils.timezone.localtime".msg = "R62: الوقت المحلي من core.time وحدها."
+"time.time".msg = "R62: الوقت من core.time.now() وحدها."
+
+[tool.ruff.lint.per-file-ignores]
+"core/time.py" = ["TID251"]

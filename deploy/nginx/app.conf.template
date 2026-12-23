@@ -1,0 +1,68 @@
+# nginx للنظام (ARCHITECTURE 2.1). القيم بين @@ يملؤها render.sh محلياً، و site.sh في الإنتاج.
+# موضع فيه add_header لا يرث ترويسات المستوى الأعلى، فترويسات الأمان تُضمَّن في كل موضع.
+
+# بصمات النصوص المضمَّنة لكل صفحة، تقرؤها سياسة المحتوى في security-headers.conf.
+include @@SNIPPETS@@/csp-hashes.conf;
+
+server {
+    listen @@LISTEN@@;
+    server_name @@SERVER_NAME@@;
+    @@TLS@@
+    root @@ROOT@@;
+    charset utf-8;
+    client_max_body_size @@MAX_UPLOAD_MB@@m;
+    server_tokens off;
+
+    include @@SNIPPETS@@/security-headers.conf;
+
+    # عنوان المتصل من nginx وحده: ترويسة يرسلها المتصل لا تدخل سجل التدقيق ولا حد محاولات الدخول.
+    location /api/ {
+        proxy_pass http://@@BACKEND@@;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+        include @@SNIPPETS@@/proxy-headers.conf;
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    location /files/ {
+        proxy_pass http://@@BACKEND@@;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        include @@SNIPPETS@@/proxy-headers.conf;
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    # لا ردّ مشروط لعامل الخدمة: بناءان قد يتساويان في الحجم ويختلف تاريخ نسختهما، فيُجاب
+    # المتصفح بـ 304 ويفوته التحديث (R70). يُرسل كاملاً في كل فحص.
+    location = /sw.js {
+        etag off;
+        if_modified_since off;
+        add_header Last-Modified "";
+        add_header Cache-Control "no-cache";
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    location = /manifest.webmanifest {
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    # الملفات ذات البصمة في اسمها: تخزين طويل ثابت.
+    location /_next/static/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    # صفحات HTML وغيرها بلا تخزين مؤقت في المتصفح (عامل الخدمة يحفظها بمراجعتها).
+    location / {
+        try_files $uri $uri/ $uri/index.html =404;
+        add_header Cache-Control "no-cache";
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    error_page 404 /404.html;
+}

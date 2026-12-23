@@ -1,0 +1,273 @@
+/**
+ * اختبارات قبول المرحلة 1 في المتصفح (WORK_ORDER 21): معالج الإعداد، تأكيد العميد،
+ * الإنابة، حدود الاطلاع. تعمل بالترتيب على قاعدة بيانات فارغة: المعالج ينشئ العميد أولاً.
+ */
+import AxeBuilder from "@axe-core/playwright"
+import { expect, test, type Page } from "@playwright/test"
+
+import { PDF_FILE, VIEWER, login, minFontSize, password, sessionFor } from "./helpers"
+import { seedStaff } from "./seed"
+
+const SYSADMIN = "e2e_sysadmin"
+const DEAN = "e2e_dean"
+const FM = "e2e_fm"
+const FM_DEPUTY = "e2e_fm_deputy"
+const NEW_PASSWORD = "Changed-pass-86420"
+
+test.describe.configure({ mode: "serial" })
+
+let financialAttachment = 0
+
+/** طلب من الصفحة نفسها بجلستها ورمز CSRF، كما ترسله الواجهة. */
+async function api(page: Page, method: string, path: string, body?: unknown) {
+  return page.evaluate(
+    async ([m, p, b]) => {
+      const token = /csrftoken=([^;]+)/.exec(document.cookie)?.[1] ?? ""
+      const response = await fetch(p as string, {
+        method: m as string,
+        headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+        body: b === undefined ? undefined : JSON.stringify(b),
+      })
+      const text = await response.text()
+      return { status: response.status, body: text ? JSON.parse(text) : null }
+    },
+    [method, path, body] as const
+  )
+}
+
+const dialog = (page: Page) => page.getByRole("dialog")
+
+test("setup wizard: org data, then the first dean by board decision without confirmation", async ({
+  browser,
+}) => {
+  const context = await sessionFor(browser, SYSADMIN)
+  const page = await context.newPage()
+  await page.goto("/admin/setup/")
+  await expect(page.getByRole("heading", { name: "معالج الإعداد" })).toBeVisible()
+
+  await page.getByLabel("اسم المؤسسة").fill("كلية الاختبار")
+  await page.getByLabel("اسم العملة الأساسية").fill("جنيه")
+  await page.getByRole("button", { name: "حفظ بيانات المؤسسة" }).click()
+  await expect(page.getByText("حُفظت بيانات المؤسسة.")).toBeVisible()
+
+  // بلا قرار مرفق: الزر معطَّل بسببه.
+  await expect(page.getByRole("button", { name: "إنشاء حساب العميد" })).toBeDisabled()
+  await expect(page.getByText("أرفق قرار مجلس الأمناء أولاً.")).toBeVisible()
+  await page.getByLabel("الاسم الكامل").fill("عميد الاختبار")
+  await page.getByLabel("اسم المستخدم").fill(DEAN)
+  await page.getByLabel("كلمة مرور مؤقتة").fill(password())
+  await page.locator('input[type="file"]').setInputFiles(PDF_FILE)
+  await expect(page.getByText(PDF_FILE.name)).toBeVisible()
+  await page.getByRole("button", { name: "إنشاء حساب العميد" }).click()
+  await expect(page.getByText("أُنشئ حساب العميد.")).toBeVisible()
+
+  // الإنشاء الأول سارٍ بلا تأكيد، ومسجَّل.
+  await page.goto("/admin/access/")
+  const row = page.getByRole("row").filter({ hasText: "عميد الاختبار" })
+  await expect(row.getByText("سارٍ")).toBeVisible()
+  await expect(row.getByRole("link", { name: PDF_FILE.name })).toBeVisible()
+  await page.goto("/login/")
+  await context.close()
+
+  financialAttachment = seedStaff().financialAttachment
+})
+
+test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser }) => {
+  const admin = await (await sessionFor(browser, SYSADMIN)).newPage()
+  await admin.goto("/admin/users/")
+  await admin.getByRole("button", { name: "مستخدم جديد" }).click()
+  await dialog(admin).getByLabel("الاسم الكامل").fill("معدّ جديد")
+  await dialog(admin).getByLabel("اسم المستخدم").fill("e2e_payroll")
+  await dialog(admin).getByLabel("كلمة مرور مؤقتة").fill(password())
+  await dialog(admin).getByRole("button", { name: "إنشاء الحساب" }).click()
+  await expect(dialog(admin)).toBeHidden()
+  await expect(admin.getByRole("row").filter({ hasText: "معدّ جديد" })).toContainText("بلا دور")
+
+  await admin.goto("/admin/access/")
+  await admin.getByRole("button", { name: "طلب إسناد دور" }).click()
+  await dialog(admin).getByLabel("المستخدم").selectOption({ label: "معدّ جديد" })
+  await dialog(admin).getByLabel("الدور").selectOption({ label: "معدّ الرواتب" })
+  await dialog(admin).getByRole("button", { name: "إرسال الطلب" }).click()
+  await expect(dialog(admin)).toBeHidden()
+  await expect(admin.getByRole("row").filter({ hasText: "معدّ جديد" })).toContainText(
+    "بانتظار التأكيد"
+  )
+
+  // صاحب الحساب يدخل بكلمته المؤقتة: يغيّرها أولاً، ثم يجد نفسه بلا دور.
+  const userContext = await browser.newContext()
+  const user = await userContext.newPage()
+  await user.goto("/login/")
+  await user.getByLabel("اسم المستخدم").fill("e2e_payroll")
+  await user.getByLabel("كلمة المرور").fill(password())
+  await user.getByRole("button", { name: "دخول" }).click()
+  await expect(user.getByRole("heading", { name: "غيّر كلمة المرور المؤقتة" })).toBeVisible()
+  expect((await api(user, "GET", "/api/delegations/")).body.code).toBe("PASSWORD_CHANGE_REQUIRED")
+  await user.getByLabel("كلمة المرور الحالية").fill(password())
+  await user.getByLabel("كلمة المرور الجديدة").fill(NEW_PASSWORD)
+  await user.getByLabel("أعد كتابتها").fill(NEW_PASSWORD)
+  await user.getByRole("button", { name: "تغيير كلمة المرور" }).click()
+  await expect(user.getByRole("heading", { name: "لوحة التحكم" })).toBeVisible()
+  const sidebar = user.getByRole("navigation", { name: "القائمة الرئيسية" })
+  await expect(sidebar).toContainText("بلا دور")
+
+  // العميد يؤكد من شاشته.
+  const dean = await (await sessionFor(browser, DEAN)).newPage()
+  await dean.goto("/confirmations/")
+  const item = dean.getByRole("listitem").filter({ hasText: "معدّ جديد" })
+  await expect(item).toContainText("معدّ الرواتب")
+  await item.getByRole("button", { name: "تأكيد" }).click()
+  await dialog(dean).getByRole("button", { name: "تأكيد إسناد دور" }).click()
+  await expect(dialog(dean)).toBeHidden()
+  await expect(dean.getByText("لا شيء ينتظر تأكيدك")).toBeVisible()
+
+  await user.reload()
+  await expect(sidebar).toContainText("معدّ الرواتب")
+  await userContext.close()
+})
+
+test("test_R34_delegation_suspends_the_principal_until_he_ends_it", async ({ browser }) => {
+  const fm = await (await sessionFor(browser, FM)).newPage()
+  const deputy = await (await sessionFor(browser, FM_DEPUTY)).newPage()
+  await fm.goto("/delegations/")
+  const today = (await api(fm, "GET", "/api/auth/me/")).body.today as string
+
+  // النائب خارج إنابة مفعَّلة لا ينفّذ شيئاً.
+  await deputy.goto("/")
+  await expect(deputy.getByText("حساب نائب خامل")).toBeVisible()
+  const idle = await api(deputy, "PUT", "/api/financial-policy/", { go_live_date: today })
+  expect(idle.status).toBe(403)
+  expect(idle.body.code).toBe("DEPUTY_IDLE")
+
+  await fm.getByRole("button", { name: "طلب إنابة" }).click()
+  await expect(dialog(fm).getByLabel("النائب")).toHaveValue("نائب المدير المالي")
+  await dialog(fm).getByLabel("السبب").fill("إجازة سنوية")
+  await dialog(fm).getByRole("button", { name: "إرسال طلب الإنابة" }).click()
+  await expect(dialog(fm)).toBeHidden()
+  await expect(fm.getByRole("row").filter({ hasText: "إجازة سنوية" })).toContainText(
+    "بانتظار التأكيد"
+  )
+  // مطلوبة لم تؤكَّد: النائب ما زال خاملاً، والأصيل يوقّع.
+  expect((await api(deputy, "PUT", "/api/financial-policy/", { go_live_date: today })).status).toBe(
+    403
+  )
+
+  const dean = await (await sessionFor(browser, DEAN)).newPage()
+  await dean.goto("/confirmations/")
+  const item = dean.getByRole("listitem").filter({ hasText: "إجازة سنوية" })
+  await item.getByRole("button", { name: "تأكيد" }).click()
+  await dialog(dean).getByRole("button", { name: "تأكيد إنابة" }).click()
+  await expect(dialog(dean)).toBeHidden()
+
+  // خلالها: الأصيل لا ينفّذ، والنائب ينفّذ.
+  await fm.reload()
+  await expect(fm.getByText("توقيعك معطَّل")).toBeVisible()
+  const suspended = await api(fm, "PUT", "/api/financial-policy/", { go_live_date: today })
+  expect(suspended.status).toBe(403)
+  expect(suspended.body.code).toBe("DELEGATION_ACTIVE")
+  await deputy.reload()
+  await expect(deputy.getByText("تنوب عن المدير المالي للاختبار")).toBeVisible()
+  expect((await api(deputy, "PUT", "/api/financial-policy/", { go_live_date: today })).status).toBe(
+    200
+  )
+
+  // الأصيل ينهيها، فيعود توقيعه ويعود النائب خاملاً.
+  await fm.getByRole("button", { name: "إنهاء الإنابة" }).click()
+  await dialog(fm).getByRole("button", { name: "إنهاء الإنابة" }).click()
+  await expect(dialog(fm)).toBeHidden()
+  await expect(fm.getByText("توقيعك معطَّل")).toBeHidden()
+  await expect(fm.getByRole("row").filter({ hasText: "إجازة سنوية" })).toContainText("منتهية")
+  expect((await api(fm, "PUT", "/api/financial-policy/", { go_live_date: today })).status).toBe(200)
+  await deputy.reload()
+  await expect(deputy.getByText("حساب نائب خامل")).toBeVisible()
+  expect((await api(deputy, "PUT", "/api/financial-policy/", { go_live_date: today })).status).toBe(
+    403
+  )
+})
+
+test("test_R52_viewer_reads_aggregate_but_not_an_attachment_by_direct_link", async ({ page }) => {
+  await login(page, VIEWER)
+  expect((await api(page, "GET", "/api/reports/overview/")).status).toBe(200)
+  const file = await page.request.get(`/files/${financialAttachment}/`)
+  expect(file.status()).toBe(404)
+  expect(file.headers()["cache-control"]).toBe("no-store")
+  // لا بند إدارة في قائمته، والشاشة نفسها ترفضه لو كتب عنوانها.
+  await expect(page.getByRole("link", { name: "المستخدمون" })).toHaveCount(0)
+  await page.goto("/admin/users/")
+  await expect(page.getByText("ليست لديك صلاحية لهذه الشاشة.")).toBeVisible()
+})
+
+test("test_R31_sysadmin_writes_no_financial_table_and_sees_no_values", async ({ browser }) => {
+  const admin = await (await sessionFor(browser, SYSADMIN)).newPage()
+  await admin.goto("/audit/")
+  const today = (await api(admin, "GET", "/api/auth/me/")).body.today as string
+  const denied = await api(admin, "PUT", "/api/financial-policy/", { go_live_date: today })
+  expect(denied.status).toBe(403)
+  expect(denied.body.code).toBe("FINANCIAL_WRITE_DENIED")
+  expect((await api(admin, "GET", "/api/reports/overview/")).status).toBe(403)
+  expect((await admin.request.get(`/files/${financialAttachment}/`)).status()).toBe(404)
+
+  // الحدث المالي يظهر له بنوعه ووقته وفاعله، بلا قيم.
+  await admin.getByRole("row").filter({ hasText: "تحديد تاريخ بدء التشغيل" }).first().click()
+  await expect(admin.getByText("قيمه خارج نطاق مدير النظام")).toBeVisible()
+  await expect(admin.getByText("go_live_date")).toHaveCount(0)
+  // وأحداث نطاقه بقيمها.
+  await admin.getByRole("row").filter({ hasText: "طلب إسناد دور" }).first().click()
+  await expect(admin.getByText("قيمه خارج نطاق مدير النظام")).toBeHidden()
+  await expect(admin.getByText("بعد", { exact: true })).toBeVisible()
+
+  // العميد يرى السجل كاملاً.
+  const dean = await (await sessionFor(browser, DEAN)).newPage()
+  await dean.goto("/audit/")
+  await dean.getByRole("row").filter({ hasText: "تحديد تاريخ بدء التشغيل" }).first().click()
+  await expect(dean.getByText("go_live_date").first()).toBeVisible()
+
+  // لوحة Django admin: لمدير النظام وحده، ولا جدول مالي فيها.
+  await admin.goto("/api/sys-panel/")
+  await expect(admin.getByText("حالة النظام")).toBeVisible()
+  const html = await admin.content()
+  for (const forbidden of ["Journal", "Financial", "Audit", "Users"])
+    expect(html).not.toContain(forbidden)
+  await dean.goto("/api/sys-panel/")
+  await expect(dean).toHaveURL(/\/login\/$/)
+})
+
+test.describe("شاشات المرحلة 1 في الوضعين", () => {
+  const screens: [string, string, string][] = [
+    [SYSADMIN, "/admin/setup/", "معالج الإعداد"],
+    [SYSADMIN, "/admin/users/", "المستخدمون"],
+    [SYSADMIN, "/admin/access/", "الأدوار والصلاحيات"],
+    [SYSADMIN, "/admin/settings/", "الإعدادات"],
+    [SYSADMIN, "/delegations/", "الإنابة"],
+    [SYSADMIN, "/audit/", "سجل التدقيق"],
+    [DEAN, "/confirmations/", "طلبات تنتظر تأكيدي"],
+    [DEAN, "/account/", "حسابي"],
+  ]
+  for (const mode of ["light", "dark"] as const) {
+    test(`test_R66_R67_phase1_screens_${mode}`, async ({ browser }) => {
+      for (const [username, path, heading] of screens) {
+        const context = await sessionFor(browser, username)
+        const page = await context.newPage()
+        await page.goto(path)
+        await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible()
+        // الوضع يُضبط في الصفحة وحدها: تفضيل الحساب لا يُمس، فلا يتسرب إلى اختبار آخر.
+        await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)
+        await expect(page.locator("[aria-busy=true]")).toHaveCount(0)
+        const firstRow = page.locator("tbody tr").first()
+        if (await firstRow.count()) await firstRow.click()
+        // الألوان تنتقل بمدة الحالة عند تبديل الوضع: يُفحص التباين بعد أن تستقر.
+        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+        const { size, sample } = await minFontSize(page)
+        expect(size, `${path}: أصغر نص: ${sample}`).toBeGreaterThanOrEqual(14)
+        const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()
+        expect(
+          result.violations.map(
+            (v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`
+          )
+        ).toEqual([])
+        const name = path.replaceAll("/", "-").replace(/^-|-$/g, "")
+        await page.screenshot({ path: `test-results/phase1-${name}-${mode}.png`, fullPage: true })
+        await context.close()
+      }
+    })
+  }
+})

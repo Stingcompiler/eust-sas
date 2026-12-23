@@ -1,0 +1,1004 @@
+"""مسارات المرتبات (القسم 10): الموظفون والهيكل، الكشف، السلف، وسجلات الشهر.
+
+إرسال الكشف واعتماده وصرفه وإلغاؤه من مسارات السندات نفسها (`vouchers/<id>/...`). القراءة لمن له
+المرتبات ولأمين الخزينة وهو محطة صرفها، والكتابة لصاحب كل إجراء، والخدمة تعيد الفحص (R52).
+"""
+
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from rest_framework import serializers
+from rest_framework.generics import ListAPIView
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import Payee
+from budgets.models import BudgetItem
+from core import audit, authority
+from core.api.access import ERRORS, _valid
+from core.api.common import AttachmentRefSerializer, Cursor, MoneyField
+from core.errors import AppError
+from core.models import FinancialPolicy, OvertimeMode
+from core.permissions import FinancialWrite
+from core.roles import OVERSIGHT_ROLES, Role
+from payroll import advances, export, months, present, reading, records, runs, staff
+from payroll.extension import used_by_other_voucher
+from payroll.models import (
+    AbsenceRecord,
+    AdjustmentKind,
+    AdvanceStatus,
+    ComponentKind,
+    InstallmentStatus,
+    ItemKind,
+    OvertimeOrder,
+    OvertimeStatus,
+    PayrollAdjustment,
+    SalaryComponent,
+    SourceType,
+    StaffAdvance,
+    VarianceKind,
+    VarianceLevel,
+)
+from vouchers import rules
+from vouchers.api import (
+    AccountRefSerializer,
+    CashAccountSerializer,
+    ChoiceSerializer,
+    OrgHeaderSerializer,
+    VoucherSerializer,
+    VoucherSummarySerializer,
+)
+from vouchers.models import PaymentMethod, Voucher, VoucherType
+
+
+class _WriteView(APIView):
+    financial = True
+    permission_classes = [FinancialWrite]
+
+
+def _is(user, role: str) -> bool:
+    return authority.capacity(user).role == role
+
+
+# ---------- أشكال مشتركة ----------
+
+
+class EmployeeRefSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    payee = serializers.IntegerField()
+    staff_no = serializers.CharField()
+    name = serializers.CharField()
+
+
+class ComponentSerializer(serializers.ModelSerializer):
+    kind = serializers.ChoiceField(choices=ComponentKind.choices)
+
+    class Meta:
+        model = SalaryComponent
+        fields = ["id", "code", "name", "kind", "in_insurance_base", "in_tax_base"]
+        read_only_fields = fields
+
+
+# ---------- الموظفون ----------
+
+
+class EmployeeSerializer(EmployeeRefSerializer):
+    grade = serializers.CharField(allow_blank=True)
+    hire_date = serializers.DateField()
+    is_active = serializers.BooleanField()
+    salary_account = AccountRefSerializer()
+
+
+class EmployeeUpdateSerializer(serializers.Serializer):
+    staff_no = serializers.CharField(max_length=32)
+    grade = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+    hire_date = serializers.DateField()
+    salary_account = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    is_active = serializers.BooleanField()
+
+
+class EmployeeCreateSerializer(serializers.Serializer):
+    # مستفيد مسجَّل، أو اسم يُسجَّل مستفيداً جديداً.
+    payee = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    name = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
+    confirm_similar = serializers.BooleanField(required=False, default=False)
+    staff_no = serializers.CharField(max_length=32)
+    grade = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+    hire_date = serializers.DateField()
+    salary_account = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+
+
+class EmployeesSerializer(serializers.Serializer):
+    can_edit = serializers.BooleanField()
+    salary_accounts = AccountRefSerializer(many=True)
+    rows = EmployeeSerializer(many=True)
+
+
+class EmployeesView(_WriteView):
+    """بيانات الموظفين بلا مرتباتهم."""
+
+    @extend_schema(
+        operation_id="payroll_employees",
+        parameters=[OpenApiParameter("q", str)],
+        responses={200: EmployeesSerializer, **ERRORS},
+    )
+    def get(self, request):
+        reading.require_reader(request.user)
+        body = {
+            "can_edit": _is(request.user, Role.PAYROLL_CLERK),
+            "salary_accounts": staff.salary_accounts(),
+            "rows": [
+                present.employee_row(row) for row in staff.search(request.query_params.get("q", ""))
+            ],
+        }
+        return Response(EmployeesSerializer(body).data)
+
+    @extend_schema(
+        operation_id="payroll_employee_create",
+        request=EmployeeCreateSerializer,
+        responses={201: EmployeeSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(EmployeeCreateSerializer, request)
+        employee = staff.create_employee(request.user, ip=audit.client_ip(request), **data)
+        return Response(EmployeeSerializer(present.employee_row(employee)).data, status=201)
+
+
+class EmployeeView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_employee_update",
+        request=EmployeeUpdateSerializer,
+        responses={200: EmployeeSerializer, **ERRORS},
+    )
+    def put(self, request, pk: int):
+        data = _valid(EmployeeUpdateSerializer, request)
+        employee = staff.update_employee(request.user, pk, ip=audit.client_ip(request), **data)
+        return Response(EmployeeSerializer(present.employee_row(employee)).data)
+
+
+class StaffOptionsView(APIView):
+    """أسماء الموظفين النشطين لمن يُعدّ سنداً أو سجلاً. بلا مرتب ولا درجة."""
+
+    @extend_schema(
+        operation_id="payroll_staff", responses={200: EmployeeRefSerializer(many=True), **ERRORS}
+    )
+    def get(self, request):
+        reading.require_financial(request.user)
+        rows = [present.employee_ref(row) for row in staff.search(active=True)]
+        return Response(EmployeeRefSerializer(rows, many=True).data)
+
+
+# ---------- الهيكل الراتبي ----------
+
+
+class StructureLineSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    component = ComponentSerializer()
+    amount = MoneyField()
+    effective_from = serializers.DateField()
+    effective_to = serializers.DateField(allow_null=True)
+
+
+class StructureChangeLineSerializer(serializers.Serializer):
+    employee = EmployeeRefSerializer()
+    component = ComponentSerializer()
+    before = MoneyField()
+    after = MoneyField()
+
+
+class StructureChangeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    decision_ref = serializers.CharField()
+    effective_from = serializers.DateField()
+    note = serializers.CharField(allow_blank=True)
+    created_by = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    attachment = AttachmentRefSerializer()
+    lines = StructureChangeLineSerializer(many=True)
+
+
+class StructureRowSerializer(serializers.Serializer):
+    employee = EmployeeRefSerializer()
+    grade = serializers.CharField(allow_blank=True)
+    salary_account = serializers.CharField()
+    lines = StructureLineSerializer(many=True)
+    total = MoneyField()
+
+
+class StructureSerializer(serializers.Serializer):
+    # أول يوم في الشهر الجاري: الهيكل المعروض هو الساري فيه.
+    month = serializers.DateField()
+    last_paid_month = serializers.DateField(allow_null=True)
+    earliest_month = serializers.DateField()
+    can_change = serializers.BooleanField()
+    components = ComponentSerializer(many=True)
+    rows = StructureRowSerializer(many=True)
+    total = MoneyField()
+    # منذ آخر كشف صُرف.
+    changes = StructureChangeSerializer(many=True)
+
+
+class StructureChangeLineWriteSerializer(serializers.Serializer):
+    employee = serializers.IntegerField(min_value=1)
+    component = serializers.IntegerField(min_value=1)
+    # الصفر يُنهي المكوّن.
+    amount = MoneyField()
+
+
+class StructureChangeWriteSerializer(serializers.Serializer):
+    decision_ref = serializers.CharField(max_length=200)
+    effective_from = serializers.DateField()
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
+    lines = StructureChangeLineWriteSerializer(many=True, max_length=500)
+
+
+def _structure_body(user) -> dict:
+    return {
+        **present.structure_table(),
+        "can_change": _is(user, Role.VICE_DEAN),
+        "components": SalaryComponent.objects.all(),
+    }
+
+
+class StructureView(_WriteView):
+    @extend_schema(operation_id="payroll_structure", responses={200: StructureSerializer, **ERRORS})
+    def get(self, request):
+        reading.require_reader(request.user)
+        return Response(StructureSerializer(_structure_body(request.user)).data)
+
+    @extend_schema(
+        operation_id="payroll_structure_change",
+        request=StructureChangeWriteSerializer,
+        responses={201: StructureSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(StructureChangeWriteSerializer, request)
+        staff.change_structure(
+            request.user,
+            decision_ref=data["decision_ref"],
+            effective_from=data["effective_from"],
+            lines=data["lines"],
+            attachment_id=data["attachment"],
+            note=data["note"],
+            ip=audit.client_ip(request),
+        )
+        return Response(StructureSerializer(_structure_body(request.user)).data, status=201)
+
+
+class StructureHistoryCursor(Cursor):
+    ordering = ("-effective_from", "-id")
+
+
+class StructureHistoryView(ListAPIView):
+    serializer_class = StructureChangeSerializer
+    pagination_class = StructureHistoryCursor
+
+    def get_queryset(self):
+        reading.require_reader(self.request.user)
+        return staff.changes()
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        return [present.structure_change(row) for row in page] if page is not None else None
+
+    @extend_schema(operation_id="payroll_structure_history")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+class StructureAnnualItemSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    code = serializers.CharField()
+    name = serializers.CharField()
+
+
+class StructureAnnualSerializer(serializers.Serializer):
+    item = StructureAnnualItemSerializer()
+    amount = MoneyField()
+
+
+class StructureAnnualView(APIView):
+    """القسم 10.1: مجموع الهيكل السنوي على بنود المرتبات، بجانب سقوفها عند إدخال الموازنة."""
+
+    @extend_schema(
+        operation_id="payroll_structure_annual",
+        parameters=[OpenApiParameter("year", int, required=True)],
+        responses={200: StructureAnnualSerializer(many=True), **ERRORS},
+    )
+    def get(self, request):
+        if not authority.can_read_payroll(request.user):
+            raise AppError("PERMISSION_DENIED", "ليست لديك صلاحية لهذه الشاشة.", status_code=403)
+        year = serializers.IntegerField(min_value=2000, max_value=2200).run_validation(
+            request.query_params.get("year")
+        )
+        rows = staff.annual_totals(year)
+        items = BudgetItem.objects.in_bulk([row["item"] for row in rows])
+        body = [{"item": items[row["item"]], "amount": row["amount"]} for row in rows]
+        body.sort(key=lambda row: row["item"].code)
+        return Response(StructureAnnualSerializer(body, many=True).data)
+
+
+# ---------- الكشف ----------
+
+
+class PayrollRunSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    year = serializers.IntegerField()
+    month = serializers.IntegerField()
+    label = serializers.CharField()
+    employees = serializers.IntegerField()
+    gross_total = MoneyField()
+    deductions_total = MoneyField()
+    # تغيّرت مصادره بعد توليده: لا يُعتمد ولا يُصرف حتى يُعاد توليده.
+    stale = serializers.BooleanField()
+    voucher = VoucherSummarySerializer()
+
+
+class PayrollMonthSerializer(serializers.Serializer):
+    year = serializers.IntegerField()
+    month = serializers.IntegerField()
+    label = serializers.CharField()
+
+
+class PayrollRunsSerializer(serializers.Serializer):
+    can_create = serializers.BooleanField()
+    # شهور بدأت وبلا كشف قائم، الأحدث أولاً.
+    open_months = PayrollMonthSerializer(many=True)
+    rows = PayrollRunSummarySerializer(many=True)
+
+
+class PayrollRunCreateSerializer(serializers.Serializer):
+    year = serializers.IntegerField(min_value=2000, max_value=2200)
+    month = serializers.IntegerField(min_value=1, max_value=12)
+
+
+class PayrollItemSerializer(serializers.Serializer):
+    # فارغ للاستقطاع النظامي: يُحسب ولا يُعدَّل.
+    id = serializers.IntegerField(allow_null=True)
+    kind = serializers.ChoiceField(choices=ItemKind.choices)
+    label = serializers.CharField()
+    reason = serializers.CharField(allow_blank=True)
+    account = serializers.CharField()
+    amount = MoneyField()
+    base = MoneyField(allow_null=True)
+    source_type = serializers.ChoiceField(choices=SourceType.choices)
+    source_label = serializers.CharField()
+    # المبلغ المولَّد قبل تعديله بيد.
+    generated_amount = MoneyField(allow_null=True)
+    edited = serializers.BooleanField()
+    editable = serializers.BooleanField()
+    attachment = AttachmentRefSerializer(allow_null=True)
+
+
+class PayrollVarianceSerializer(serializers.Serializer):
+    level = serializers.ChoiceField(choices=VarianceLevel.choices)
+    level_label = serializers.CharField()
+    kind = serializers.ChoiceField(choices=VarianceKind.choices)
+    kind_label = serializers.CharField()
+    amount = MoneyField()
+    source_type = serializers.CharField(allow_blank=True)
+    source_label = serializers.CharField(allow_blank=True)
+    explained = serializers.BooleanField()
+
+
+class PayrollColumnSerializer(serializers.Serializer):
+    key = serializers.CharField()
+    label = serializers.CharField()
+    amount = MoneyField()
+
+
+class PayrollPersonSerializer(serializers.Serializer):
+    employee = EmployeeRefSerializer()
+    grade = serializers.CharField(allow_blank=True)
+    structure_total = MoneyField()
+    gross = MoneyField()
+    deductions = MoneyField()
+    net = MoneyField()
+    employer = MoneyField()
+    earnings_by_component = PayrollColumnSerializer(many=True)
+    deductions_by_kind = PayrollColumnSerializer(many=True)
+    items = PayrollItemSerializer(many=True)
+    variances = PayrollVarianceSerializer(many=True)
+    unexplained_gross = MoneyField()
+    unexplained_net = MoneyField()
+    has_unexplained = serializers.BooleanField()
+
+
+class PayrollTotalsSerializer(serializers.Serializer):
+    structure = MoneyField()
+    gross = MoneyField()
+    deductions = MoneyField()
+    net = MoneyField()
+    employer = MoneyField()
+
+
+class PayrollLeftOutSerializer(EmployeeRefSerializer):
+    # له غياب أو خصم أو قسط في الشهر ولم يدخل الكشف.
+    has_records = serializers.BooleanField()
+
+
+class InstallmentSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    advance = serializers.IntegerField()
+    employee = EmployeeRefSerializer()
+    number = serializers.IntegerField()
+    count = serializers.IntegerField()
+    month = serializers.DateField()
+    amount = MoneyField()
+    original_amount = MoneyField()
+    status = serializers.ChoiceField(choices=InstallmentStatus.choices)
+    status_label = serializers.CharField()
+    deferred_to = serializers.DateField(allow_null=True)
+    defer_reason = serializers.CharField(allow_blank=True)
+    defer_attachment = AttachmentRefSerializer(allow_null=True)
+
+
+class PayrollRunSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    year = serializers.IntegerField()
+    month = serializers.IntegerField()
+    label = serializers.CharField()
+    generated_at = serializers.DateTimeField()
+    computed_on = serializers.DateField()
+    stale = serializers.BooleanField()
+    can_edit = serializers.BooleanField()
+    employees = PayrollPersonSerializer(many=True)
+    # أعمدة الكشف ومجاميعها: مكوّنات الاستحقاق، ثم أنواع الخصوم.
+    earning_columns = PayrollColumnSerializer(many=True)
+    deduction_columns = PayrollColumnSerializer(many=True)
+    totals = PayrollTotalsSerializer()
+    unexplained_count = serializers.IntegerField()
+    # موظفون نشطون بلا هيكل في هذا الشهر.
+    left_out = PayrollLeftOutSerializer(many=True)
+    # أقساط أُجّلت من هذا الشهر أو قبله إلى ما بعده.
+    deferred = InstallmentSerializer(many=True)
+    # تغييرات الهيكل التي دخلت هذا الكشف منذ سابقه.
+    structure_changes = StructureChangeSerializer(many=True)
+    voucher = VoucherSerializer()
+
+
+class PayrollRunUpdateSerializer(serializers.Serializer):
+    description = serializers.CharField(max_length=500)
+    cash_account = serializers.IntegerField(min_value=1, allow_null=True)
+    payment_method = serializers.ChoiceField(choices=PaymentMethod.choices, allow_blank=True)
+    reference_no = serializers.CharField(
+        max_length=64, allow_blank=True, required=False, default=""
+    )
+
+
+class PayrollItemWriteSerializer(serializers.Serializer):
+    amount = MoneyField()
+
+
+class PayrollPrintSerializer(serializers.Serializer):
+    org = OrgHeaderSerializer()
+    printed_at = serializers.DateTimeField()
+    printed_by = serializers.CharField()
+    run = PayrollRunSerializer()
+
+
+class PayrollOptionsSerializer(serializers.Serializer):
+    cash_accounts = CashAccountSerializer(many=True)
+    payment_methods = ChoiceSerializer(many=True)
+
+
+def _run(request, run_id: int, status: int = 200) -> Response:
+    run = reading.run_for(request.user, run_id)
+    return Response(PayrollRunSerializer(present.run_detail(request.user, run)).data, status=status)
+
+
+class PayrollRunsView(_WriteView):
+    @extend_schema(operation_id="payroll_runs", responses={200: PayrollRunsSerializer, **ERRORS})
+    def get(self, request):
+        rows = reading.runs(request.user)
+        body = {
+            "can_create": _is(request.user, Role.PAYROLL_CLERK),
+            "open_months": [
+                {"year": month[0], "month": month[1], "label": months.label(month)}
+                for month in runs.open_months()
+            ],
+            "rows": [present.run_summary(run) for run in rows],
+        }
+        return Response(PayrollRunsSerializer(body).data)
+
+    @extend_schema(
+        operation_id="payroll_run_create",
+        request=PayrollRunCreateSerializer,
+        responses={201: PayrollRunSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(PayrollRunCreateSerializer, request)
+        run = runs.create_run(request.user, ip=audit.client_ip(request), **data)
+        return _run(request, run.pk, 201)
+
+
+class PayrollOptionsView(APIView):
+    @extend_schema(
+        operation_id="payroll_options", responses={200: PayrollOptionsSerializer, **ERRORS}
+    )
+    def get(self, request):
+        reading.require_reader(request.user)
+        body = {
+            "cash_accounts": rules.cash_accounts(VoucherType.PAYROLL),
+            "payment_methods": [
+                {"value": value, "label": label} for value, label in PaymentMethod.choices
+            ],
+        }
+        return Response(PayrollOptionsSerializer(body).data)
+
+
+class PayrollRunView(_WriteView):
+    @extend_schema(operation_id="payroll_run", responses={200: PayrollRunSerializer, **ERRORS})
+    def get(self, request, pk: int):
+        return _run(request, pk)
+
+    @extend_schema(
+        operation_id="payroll_run_update",
+        request=PayrollRunUpdateSerializer,
+        responses={200: PayrollRunSerializer, **ERRORS},
+    )
+    def put(self, request, pk: int):
+        data = _valid(PayrollRunUpdateSerializer, request)
+        runs.update_run(request.user, pk, ip=audit.client_ip(request), **data)
+        return _run(request, pk)
+
+
+class PayrollRegenerateView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_run_regenerate",
+        request=None,
+        responses={200: PayrollRunSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        runs.regenerate(request.user, pk, ip=audit.client_ip(request))
+        return _run(request, pk)
+
+
+class PayrollItemView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_item_update",
+        request=PayrollItemWriteSerializer,
+        responses={200: PayrollRunSerializer, **ERRORS},
+    )
+    def put(self, request, pk: int, item: int):
+        data = _valid(PayrollItemWriteSerializer, request)
+        runs.edit_item(request.user, pk, item, data["amount"], ip=audit.client_ip(request))
+        return _run(request, pk)
+
+
+class PayrollPrintView(APIView):
+    @extend_schema(
+        operation_id="payroll_run_print", responses={200: PayrollPrintSerializer, **ERRORS}
+    )
+    def get(self, request, pk: int):
+        run = reading.run_for(request.user, pk)
+        return Response(PayrollPrintSerializer(present.printable(request.user, run)).data)
+
+
+_FILE = {(200, export.MIME): OpenApiResponse(OpenApiTypes.BINARY), **ERRORS}
+
+
+def _download(content: bytes, name: str) -> HttpResponse:
+    response = HttpResponse(content, content_type=export.MIME)
+    response["Content-Disposition"] = f'attachment; filename="{name}.xlsx"'
+    return response
+
+
+class PayrollExportView(APIView):
+    @extend_schema(operation_id="payroll_run_export", responses=_FILE)
+    def get(self, request, pk: int):
+        run = reading.run_for(request.user, pk)
+        content = export.payroll_book(request.user, run, ip=audit.client_ip(request))
+        return _download(content, f"payroll-{run.year}-{run.month:02d}")
+
+
+class InsuranceRowSerializer(serializers.Serializer):
+    employee = EmployeeRefSerializer()
+    base = MoneyField()
+    employee_share = MoneyField()
+    college_share = MoneyField()
+    total = MoneyField()
+
+
+class InsuranceTotalsSerializer(serializers.Serializer):
+    base = MoneyField()
+    employee_share = MoneyField()
+    college_share = MoneyField()
+    total = MoneyField()
+
+
+class InsuranceSerializer(serializers.Serializer):
+    run = serializers.IntegerField()
+    label = serializers.CharField()
+    status_label = serializers.CharField()
+    # صُرف كشفه، فأرقامه نهائية ومستحقة التوريد.
+    posted = serializers.BooleanField()
+    rows = InsuranceRowSerializer(many=True)
+    totals = InsuranceTotalsSerializer()
+
+
+class PayrollInsuranceView(APIView):
+    @extend_schema(
+        operation_id="payroll_run_insurance", responses={200: InsuranceSerializer, **ERRORS}
+    )
+    def get(self, request, pk: int):
+        run = reading.run_for(request.user, pk)
+        return Response(InsuranceSerializer(present.insurance(run)).data)
+
+
+class PayrollInsuranceExportView(APIView):
+    @extend_schema(operation_id="payroll_run_insurance_export", responses=_FILE)
+    def get(self, request, pk: int):
+        run = reading.run_for(request.user, pk)
+        content = export.insurance_book(request.user, run, ip=audit.client_ip(request))
+        return _download(content, f"insurance-{run.year}-{run.month:02d}")
+
+
+# ---------- السلف ----------
+
+
+class AdvanceSummarySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    employee = EmployeeRefSerializer()
+    amount = MoneyField()
+    # ما لم يُخصم من أقساطها بعد.
+    balance = MoneyField()
+    installments = serializers.IntegerField()
+    first_month = serializers.DateField()
+    status = serializers.ChoiceField(choices=AdvanceStatus.choices)
+    status_label = serializers.CharField()
+    opening = serializers.BooleanField()
+    voucher = serializers.IntegerField(allow_null=True)
+    voucher_number = serializers.IntegerField(allow_null=True)
+    voucher_year = serializers.IntegerField(allow_null=True)
+    paid_on = serializers.DateField(allow_null=True)
+
+
+class AdvancesSerializer(serializers.Serializer):
+    can_defer = serializers.BooleanField()
+    rows = AdvanceSummarySerializer(many=True)
+    total_balance = MoneyField()
+
+
+class AdvanceSerializer(AdvanceSummarySerializer):
+    schedule = InstallmentSerializer(many=True)
+
+
+class DeferSerializer(serializers.Serializer):
+    to_month = serializers.DateField()
+    reason = serializers.CharField(max_length=300)
+    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
+class ScheduleRequestSerializer(serializers.Serializer):
+    amount = MoneyField()
+    installments = serializers.IntegerField(min_value=1, max_value=advances.MAX_INSTALLMENTS)
+    first_month = serializers.DateField()
+
+
+class ScheduleRowSerializer(serializers.Serializer):
+    month = serializers.DateField()
+    amount = MoneyField()
+
+
+def _advances_reader(user) -> None:
+    """السلف أسماء ومبالغ: أدوار الإشراف ومعدّ الرواتب، و`VIEWER` بصلاحية المرتبات."""
+    if not authority.can_read_payroll(user):
+        raise AppError("PERMISSION_DENIED", "ليست لديك صلاحية لهذه الشاشة.", status_code=403)
+
+
+_ADVANCE = ("employee__payee", "voucher__fiscal_year")
+
+
+class AdvancesView(APIView):
+    @extend_schema(
+        operation_id="payroll_advances",
+        parameters=[OpenApiParameter("status", str, enum=AdvanceStatus.values)],
+        responses={200: AdvancesSerializer, **ERRORS},
+    )
+    def get(self, request):
+        _advances_reader(request.user)
+        rows = StaffAdvance.objects.select_related(*_ADVANCE)
+        status = request.query_params.get("status", "")
+        if status in AdvanceStatus.values:
+            rows = rows.filter(status=status)
+        rows = list(rows)
+        balances = advances.balances_of(rows)
+        body = {
+            "can_defer": _is(request.user, Role.PAYROLL_CLERK),
+            "rows": [
+                present.advance_summary(row, balances.get(row.pk, advances.ZERO)) for row in rows
+            ],
+            "total_balance": sum(balances.values(), advances.ZERO),
+        }
+        return Response(AdvancesSerializer(body).data)
+
+
+class AdvanceView(APIView):
+    @extend_schema(operation_id="payroll_advance", responses={200: AdvanceSerializer, **ERRORS})
+    def get(self, request, pk: int):
+        _advances_reader(request.user)
+        advance = StaffAdvance.objects.select_related(*_ADVANCE).filter(pk=pk).first()
+        if advance is None:
+            raise AppError("NOT_FOUND", "السلفة غير موجودة.", status_code=404)
+        return Response(AdvanceSerializer(present.advance_detail(advance)).data)
+
+
+class InstallmentDeferView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_installment_defer",
+        request=DeferSerializer,
+        responses={200: AdvanceSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        data = _valid(DeferSerializer, request)
+        row = advances.defer(
+            request.user,
+            pk,
+            to_month=data["to_month"],
+            reason=data["reason"],
+            attachment_id=data["attachment"],
+            ip=audit.client_ip(request),
+        )
+        advance = StaffAdvance.objects.select_related(*_ADVANCE).get(pk=row.advance_id)
+        return Response(AdvanceSerializer(present.advance_detail(advance)).data)
+
+
+class AdvanceScheduleView(APIView):
+    """جدول أقساط مبلغ، كما سيُنشأ عند الصرف. يحسب ولا يكتب."""
+
+    @extend_schema(
+        operation_id="payroll_advance_schedule",
+        request=ScheduleRequestSerializer,
+        responses={200: ScheduleRowSerializer(many=True), **ERRORS},
+    )
+    def post(self, request):
+        reading.require_financial(request.user)
+        data = _valid(ScheduleRequestSerializer, request)
+        slots = advances.split(data["amount"], data["installments"], months.of(data["first_month"]))
+        rows = [{"month": months.first_day(slot.month), "amount": slot.amount} for slot in slots]
+        return Response(ScheduleRowSerializer(rows, many=True).data)
+
+
+class OpenAdvancesView(APIView):
+    """السلف القائمة لمستفيد، ليُربط بها سطر سند القبض (D42)."""
+
+    @extend_schema(
+        operation_id="payroll_advances_open",
+        parameters=[OpenApiParameter("payee", int, required=True)],
+        responses={200: AdvanceSummarySerializer(many=True), **ERRORS},
+    )
+    def get(self, request):
+        role = authority.reading_role(request.user)
+        if role not in OVERSIGHT_ROLES and role not in (Role.REVENUE_CLERK, Role.PAYROLL_CLERK):
+            raise AppError("PERMISSION_DENIED", "ليست لديك صلاحية لهذه الشاشة.", status_code=403)
+        payee_id = serializers.IntegerField(min_value=1).run_validation(
+            request.query_params.get("payee")
+        )
+        payee = Payee.objects.select_related("merged_into").filter(pk=payee_id).first()
+        rows = StaffAdvance.objects.none()
+        if payee is not None:
+            rows = StaffAdvance.objects.select_related(*_ADVANCE).filter(
+                employee__payee=payee.root, status=AdvanceStatus.ACTIVE
+            )
+        balances = advances.balances_of(rows)
+        body = [present.advance_summary(row, balances.get(row.pk, advances.ZERO)) for row in rows]
+        return Response(AdvanceSummarySerializer(body, many=True).data)
+
+
+# ---------- سجلات الشهر ----------
+
+
+class RecordSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    employee = EmployeeRefSerializer()
+    month = serializers.DateField()
+    amount = MoneyField()
+    attachment = AttachmentRefSerializer()
+    entered_by = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    # شهره لم يُصرف كشفه، والمستخدم معدّ الرواتب.
+    can_delete = serializers.BooleanField()
+
+
+class AbsenceSerializer(RecordSerializer):
+    days = serializers.IntegerField()
+
+
+class OvertimeSerializer(RecordSerializer):
+    order_ref = serializers.CharField()
+    status = serializers.ChoiceField(choices=OvertimeStatus.choices)
+    status_label = serializers.CharField()
+
+
+class AdjustmentSerializer(RecordSerializer):
+    kind = serializers.ChoiceField(choices=AdjustmentKind.choices)
+    kind_label = serializers.CharField()
+    reason = serializers.CharField()
+
+
+class RecordWriteSerializer(serializers.Serializer):
+    employee = serializers.IntegerField(min_value=1)
+    month = serializers.DateField()
+    amount = MoneyField()
+    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
+class AbsenceWriteSerializer(RecordWriteSerializer):
+    days = serializers.IntegerField(min_value=1, max_value=31)
+
+
+class OvertimeWriteSerializer(RecordWriteSerializer):
+    order_ref = serializers.CharField(max_length=200)
+
+
+class AdjustmentWriteSerializer(RecordWriteSerializer):
+    kind = serializers.ChoiceField(choices=AdjustmentKind.choices)
+    reason = serializers.CharField(max_length=300)
+
+
+class RecordsSerializer(serializers.Serializer):
+    """سجلات شهر واحد."""
+
+    month = serializers.DateField()
+    label = serializers.CharField()
+    can_record = serializers.BooleanField()
+    # صُرف كشف الشهر، فأُقفلت سجلاته.
+    closed = serializers.BooleanField()
+    overtime_mode = serializers.ChoiceField(choices=OvertimeMode.choices)
+    absences = AbsenceSerializer(many=True)
+    overtime = OvertimeSerializer(many=True)
+    adjustments = AdjustmentSerializer(many=True)
+
+
+def _record_row(row, can_delete: bool) -> dict:
+    body = {**present.record(row), "can_delete": can_delete}
+    if isinstance(row, AbsenceRecord):
+        body["days"] = row.days
+    elif isinstance(row, OvertimeOrder):
+        body.update(
+            order_ref=row.order_ref,
+            status=row.status,
+            status_label=row.get_status_display(),
+            can_delete=can_delete
+            and row.status == OvertimeStatus.OPEN
+            and not used_by_other_voucher(row, None),
+        )
+    else:
+        body.update(kind=row.kind, kind_label=row.get_kind_display(), reason=row.reason)
+    return body
+
+
+def _records_body(user, month: months.Month) -> dict:
+    closed = records.month_closed(month)
+    clerk = _is(user, Role.PAYROLL_CLERK)
+
+    def rows(model):
+        found = model.objects.filter(year=month[0], month=month[1]).select_related(
+            "employee__payee", "attachment", "entered_by"
+        )
+        return [_record_row(row, clerk and not closed) for row in found]
+
+    return {
+        "month": months.first_day(month),
+        "label": months.label(month),
+        "can_record": clerk and not closed,
+        "closed": closed,
+        "overtime_mode": FinancialPolicy.load().overtime_mode,
+        "absences": rows(AbsenceRecord),
+        "overtime": rows(OvertimeOrder),
+        "adjustments": rows(PayrollAdjustment),
+    }
+
+
+class RecordsView(APIView):
+    @extend_schema(
+        operation_id="payroll_records",
+        parameters=[OpenApiParameter("month", str, description="أول يوم في الشهر")],
+        responses={200: RecordsSerializer, **ERRORS},
+    )
+    def get(self, request):
+        reading.require_reader(request.user)
+        asked = request.query_params.get("month")
+        month = (
+            months.of(serializers.DateField().run_validation(asked))
+            if asked
+            else records.default_month()
+        )
+        return Response(RecordsSerializer(_records_body(request.user, month)).data)
+
+
+class _RecordCreateView(_WriteView):
+    serializer = None
+    service = None
+
+    def _create(self, request) -> Response:
+        data = _valid(self.serializer, request)
+        row = type(self).service(request.user, ip=audit.client_ip(request), **data)
+        return Response(RecordsSerializer(_records_body(request.user, row.period)).data, status=201)
+
+
+class AbsencesView(_RecordCreateView):
+    serializer = AbsenceWriteSerializer
+    service = staticmethod(records.record_absence)
+
+    @extend_schema(
+        operation_id="payroll_absence_create",
+        request=AbsenceWriteSerializer,
+        responses={201: RecordsSerializer, **ERRORS},
+    )
+    def post(self, request):
+        return self._create(request)
+
+
+class OvertimeView(_RecordCreateView):
+    serializer = OvertimeWriteSerializer
+    service = staticmethod(records.record_overtime)
+
+    @extend_schema(
+        operation_id="payroll_overtime_create",
+        request=OvertimeWriteSerializer,
+        responses={201: RecordsSerializer, **ERRORS},
+    )
+    def post(self, request):
+        return self._create(request)
+
+
+class AdjustmentsView(_RecordCreateView):
+    serializer = AdjustmentWriteSerializer
+    service = staticmethod(records.record_adjustment)
+
+    @extend_schema(
+        operation_id="payroll_adjustment_create",
+        request=AdjustmentWriteSerializer,
+        responses={201: RecordsSerializer, **ERRORS},
+    )
+    def post(self, request):
+        return self._create(request)
+
+
+_RECORDS = {
+    "absences": AbsenceRecord,
+    "overtime": OvertimeOrder,
+    "adjustments": PayrollAdjustment,
+}
+
+
+class RecordView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_record_delete",
+        parameters=[OpenApiParameter("kind", str, OpenApiParameter.PATH, enum=list(_RECORDS))],
+        responses={204: None, **ERRORS},
+    )
+    def delete(self, request, kind: str, pk: int):
+        model = _RECORDS.get(kind)
+        if model is None:
+            raise AppError("NOT_FOUND", "المطلوب غير موجود.", status_code=404)
+        records.remove(model, request.user, pk, ip=audit.client_ip(request))
+        return Response(status=204)
+
+
+class PayableOvertimeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    employee = EmployeeRefSerializer()
+    month = serializers.DateField()
+    amount = MoneyField()
+    order_ref = serializers.CharField()
+
+
+class PayableOvertimeView(APIView):
+    """أوامر العمل الإضافي التي تنتظر سند صرف، حين تكون السياسة بسند مستقل (القسم 10.2)."""
+
+    @extend_schema(
+        operation_id="payroll_overtime_payable",
+        # سند يُعدَّل: أوامره المربوطة به تبقى في القائمة ليُعرف أيها اختير.
+        parameters=[OpenApiParameter("voucher", int)],
+        responses={200: PayableOvertimeSerializer(many=True), **ERRORS},
+    )
+    def get(self, request):
+        reading.require_financial(request.user)
+        pk = request.query_params.get("voucher", "")
+        voucher = Voucher.objects.filter(pk=int(pk)).first() if pk.isdecimal() else None
+        rows = records.payable_overtime(voucher)
+        return Response(PayableOvertimeSerializer(rows, many=True).data)

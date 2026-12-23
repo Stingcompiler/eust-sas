@@ -1,0 +1,56 @@
+# إعداد nginx في الإنتاج: HTTPS بشهادة يصدرها nginx ويجددها بنفسه (وحدة ACME الرسمية في صورته)، فلا
+# خدمة خامسة ولا جدولة خارجية (WORK_ORDER 3.2، ARCHITECTURE 1). القيم بين @@ يملؤها site.sh عند البدء.
+load_module modules/ngx_http_acme_module.so;
+user nginx;
+worker_processes auto;
+pid /var/run/nginx.pid;
+error_log /dev/stderr warn;
+events { worker_connections 1024; }
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    # المسار بلا معاملاته: قد تحمل اسماً أو نص بحث، والسجل ليس مكانه.
+    log_format main '$remote_addr [$time_iso8601] "$request_method $uri" $status $body_bytes_sent';
+    access_log /dev/stdout main;
+    server_tokens off;
+    sendfile on;
+    keepalive_timeout 65;
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/manifest+json image/svg+xml;
+
+    # على مستوى http: الاتصال يُفاوَض قبل أن يُعرف اسم النظام.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:tls:5m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # مرشد الأسماء داخل شبكة Docker. الخلفية تأخذ عنواناً جديداً بعد كل تحديث، فيُسأل عنه دورياً.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    upstream app_backend {
+        zone app_backend 256k;
+        server backend:8000 resolve;
+    }
+
+    acme_issuer main {
+        uri @@ACME_DIRECTORY@@;
+        contact @@ACME_CONTACT@@;
+        state_path /var/cache/nginx/acme;
+        accept_terms_of_service;
+    }
+    acme_shared_zone zone=ngx_acme_shared:1M;
+
+    # HTTP: تحدي إصدار الشهادة تجيبه الوحدة، وكل ما سواه يُحوَّل.
+    server {
+        listen 80 default_server;
+        server_name _;
+        location / { return 308 https://@@SITE_DOMAIN@@$request_uri; }
+    }
+    # اسم غير اسم النظام، أو عنوان IP مباشرة: لا يُجاب.
+    server {
+        listen 443 ssl default_server;
+        ssl_reject_handshake on;
+    }
+    include /etc/nginx/app.conf;
+}
