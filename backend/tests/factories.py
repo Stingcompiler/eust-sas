@@ -9,7 +9,14 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from accounts.models import Account, AccountType, FiscalYear, NormalBalance, Period
+from accounts.models import (
+    Account,
+    AccountKind,
+    AccountType,
+    FiscalYear,
+    NormalBalance,
+    Period,
+)
 from core import time
 from core.models import PermissionGrant, RequestStatus, RoleAssignment, User
 from ledger import services
@@ -106,6 +113,22 @@ def entry(by: User, lines, *, date=None, source="JOURNAL", description="قيد �
         lines=rows,
         posted_by=by,
         **options,
+    )
+
+
+def plain_accounts() -> list[Account]:
+    """حسابات ترحيل نشطة لا يلزمها مستفيد ولا عملة ولا هي للمرتبات وحدها.
+
+    حساب الاحتياطي 31103 خارجها: لا يتحرك إلا بقيود الاحتياط، ورصيده يطابق متاحه (I4).
+    وحسابات الأصول الثابتة كذلك: رصيدها يطابق بطاقاتها (I7)، والقيد المباشر بلا بطاقات.
+    """
+    return list(
+        Account.objects.filter(
+            is_postable=True, is_active=True, requires_payee=False, currency="", payroll_only=False
+        )
+        .exclude(code="31103")
+        .exclude(kind=AccountKind.FIXED_ASSET)
+        .order_by("code")
     )
 
 

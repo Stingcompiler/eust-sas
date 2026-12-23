@@ -2,19 +2,18 @@
 
 import datetime
 import random
-import time as clock
 from decimal import Decimal
 
 import pytest
-from django.db import connection, transaction
+from django.db import transaction
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from accounts.models import Account, AccountKind, Payee
+from accounts.models import Account, Payee
 from core import time
 from ledger import balances
 from ledger.models import JournalEntry, JournalLine, Sequence
-from tests.factories import account, entry, line
+from tests.factories import account, entry, line, plain_accounts
 
 pytestmark = pytest.mark.django_db
 
@@ -34,22 +33,6 @@ def random_entry(rng: random.Random, accounts: list[Account]) -> list[tuple]:
     lines = [(rng.choice(accounts), amount, 0) for amount in debits]
     lines += [(rng.choice(accounts), 0, amount) for amount in credits]
     return lines
-
-
-def plain_accounts() -> list[Account]:
-    """حسابات ترحيل نشطة لا يلزمها مستفيد ولا عملة ولا هي للمرتبات وحدها.
-
-    حساب الاحتياطي 31103 خارجها: لا يتحرك إلا بقيود الاحتياط، ورصيده يطابق متاحه (I4).
-    وحسابات الأصول الثابتة كذلك: رصيدها يطابق بطاقاتها (I7)، والقيد المباشر بلا بطاقات.
-    """
-    return list(
-        Account.objects.filter(
-            is_postable=True, is_active=True, requires_payee=False, currency="", payroll_only=False
-        )
-        .exclude(code="31103")
-        .exclude(kind=AccountKind.FIXED_ASSET)
-        .order_by("code")
-    )
 
 
 # ---------- R8 ----------
@@ -285,57 +268,3 @@ def test_R1_property_any_balanced_entries_give_a_balanced_trial_balance(books, s
             assert balances.trial_balance(level=level).balanced
         assert entries_and_trial_balance_balanced("default") == []
         transaction.set_rollback(True)
-
-
-# ---------- الأداء (القسم 22) ----------
-
-
-def test_trial_balance_and_ledger_take_under_two_seconds_on_100_000_lines(books):
-    """ميزان المراجعة ودفتر الأستاذ في أقل من ثانيتين على 100,000 سطر قيد."""
-    made = entry(books.fm, [("54201", 1, 0), ("11102", 0, 1)])
-    fiscal_year, period = made.fiscal_year, made.period
-    bank = account("11102")
-    accounts = [target.pk for target in plain_accounts() if target.pk != bank.pk][:40]
-    with connection.cursor() as cursor:
-        # 1000 قيد خام متوازن، في كل منها 50 سطراً مديناً و50 دائناً: ربعها على البنك.
-        cursor.execute(
-            """
-            INSERT INTO ledger_journalentry
-                (fiscal_year_id, period_id, number, date, description, source, posted_by_id,
-                 posted_at, created_at, updated_at)
-            SELECT %s, %s, n + 1, %s, 'قيد أداء', 'JOURNAL', %s, now(), now(), now()
-            FROM generate_series(1, 1000) AS n
-            """,
-            [fiscal_year.pk, period.pk, made.date, books.fm.pk],
-        )
-        cursor.execute(
-            """
-            INSERT INTO ledger_journalline
-                (entry_id, line_no, date, account_id, debit, credit, description,
-                 created_at, updated_at)
-            SELECT e.id, k, e.date,
-                   CASE WHEN k %% 4 = 0 THEN %s ELSE (%s::bigint[])[1 + (e.number + k) %% %s] END,
-                   CASE WHEN k %% 2 = 1 THEN 10 + k ELSE 0 END,
-                   CASE WHEN k %% 2 = 0 THEN 9 + k ELSE 0 END,
-                   '', now(), now()
-            FROM ledger_journalentry e CROSS JOIN generate_series(1, 100) AS k
-            WHERE e.number > 1
-            """,
-            [bank.pk, accounts, len(accounts)],
-        )
-        cursor.execute("ANALYZE ledger_journalline")
-    assert JournalLine.objects.count() == 100_002
-
-    started = clock.perf_counter()
-    trial = balances.trial_balance(date_from=year_start(), date_to=time.today(), level=4)
-    trial_seconds = clock.perf_counter() - started
-    assert trial.balanced
-
-    started = clock.perf_counter()
-    ledger = balances.statement(
-        bank, date_from=year_start(), date_to=time.today(), offset=24_000, limit=200
-    )
-    ledger_seconds = clock.perf_counter() - started
-    assert ledger.count == 25_001 and len(ledger.lines) == 200
-    assert trial_seconds < 2 and ledger_seconds < 2, (trial_seconds, ledger_seconds)
-    print(f"ميزان المراجعة {trial_seconds:.3f}s، دفتر الأستاذ {ledger_seconds:.3f}s")
