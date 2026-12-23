@@ -7,6 +7,7 @@ from accounts import fiscal_service
 from core import authority, time
 from core.models import Notification, OrgSettings
 from core.nav import nav_for
+from core.totp import has_confirmed_device
 
 
 def _delegation(user, cap) -> dict | None:
@@ -52,6 +53,7 @@ def build_me(request) -> dict:
         ],
         "ui_theme": user.ui_theme,
         "ui_weight": user.ui_weight,
+        "totp_enabled": has_confirmed_device(user),
         "today": time.today(),
         "unread_notifications": Notification.objects.filter(
             user=user, read_at__isnull=True

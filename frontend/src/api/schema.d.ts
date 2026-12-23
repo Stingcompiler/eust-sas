@@ -348,6 +348,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/totp/change/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description ربط تطبيق مصادقة أو تغييره من "حسابي". يُؤكَّد بمسار التأكيد نفسه. */
+        post: operations["auth_totp_change_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/totp/confirm/": {
         parameters: {
             query?: never;
@@ -4642,6 +4659,7 @@ export interface components {
             permissions: string[];
             /** Format: date */
             today: string;
+            totp_enabled: boolean;
             ui_theme: components["schemas"]["UiThemeEnum"];
             ui_weight: components["schemas"]["UiWeightEnum"];
             unread_notifications: number;
@@ -6578,6 +6596,10 @@ export interface components {
          * @enum {string}
          */
         ToneEnum: "danger" | "warning" | "success";
+        TotpChangeRequest: {
+            current_password: string;
+            token?: string;
+        };
         TotpSetupResponse: {
             otpauth_url: string;
             secret: string;
@@ -8074,6 +8096,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    auth_totp_change_begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpChangeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetupResponse"];
                 };
             };
             400: {

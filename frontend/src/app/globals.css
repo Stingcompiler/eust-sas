@@ -50,6 +50,8 @@
   --color-info-strong: var(--info-strong);
   --color-neutral-soft: var(--neutral-soft);
   --color-neutral-strong: var(--neutral-strong);
+  --color-qr-ink: var(--qr-ink);
+  --color-qr-paper: var(--qr-paper);
   --color-inverse: var(--inverse-bg);
   --color-inverse-text: var(--inverse-text);
   --color-row-hover: var(--row-hover);
@@ -123,6 +125,7 @@
   --spacing-panel: var(--detail-panel);
   --spacing-steps: var(--steps-width);
   --spacing-dialog: var(--dialog-width);
+  --spacing-qr: var(--qr-size);
   --spacing-content-max: var(--content-max);
   --spacing-full: 100%;
 

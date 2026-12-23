@@ -22,6 +22,7 @@ urlpatterns = [
     path("auth/login/", auth.LoginView.as_view()),
     path("auth/totp/verify/", auth.TotpVerifyView.as_view()),
     path("auth/totp/setup/", auth.TotpSetupView.as_view()),
+    path("auth/totp/change/", auth.TotpChangeView.as_view()),
     path("auth/totp/confirm/", auth.TotpConfirmView.as_view()),
     path("auth/logout/", auth.LogoutView.as_view()),
     path("auth/me/", auth.MeView.as_view()),

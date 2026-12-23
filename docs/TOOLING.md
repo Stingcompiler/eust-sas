@@ -66,6 +66,8 @@
 | `openapi-typescript` | توليد الأنواع من المخطط |
 | `@fontsource/ibm-plex-sans-arabic` و `@fontsource/noto-kufi-arabic` | الخطان من داخل الحزمة |
 | `serwist` و `@serwist/cli` | بناء عامل الخدمة وقائمة ملفاته بعد بناء الواجهة (3.5) |
+| `qrcode.react` | رمز QR لربط تطبيق المصادقة، يُرسم في الصفحة (السؤال 266) |
+| `jsqr` | للاختبارات وحدها: يقرأ الرمز من صورته على الشاشة |
 | ESLint | الفحص، مع القواعد الخاصة أدناه |
 | Playwright و `@axe-core/playwright` | اختبارات المسارات والتباين |
 | Vitest | اختبارات دوال التنسيق |

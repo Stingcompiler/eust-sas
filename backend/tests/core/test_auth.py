@@ -121,6 +121,89 @@ def test_totp_is_mandatory_for_signing_roles(client, role):
         assert other.get("/api/auth/me/").status_code == 200
 
 
+def _change(client, **body):
+    return client.post("/api/auth/totp/change/", body, content_type="application/json")
+
+
+def _confirm(client, device):
+    return client.post(
+        "/api/auth/totp/confirm/", {"token": _token(device)}, content_type="application/json"
+    )
+
+
+def test_optional_role_links_an_app_from_the_account_with_the_password(client):
+    """السؤال 266: كلمة المرور شرط، والدخول التالي يطلب رمز التطبيق."""
+    user = UserFactory(username="clerk", role=Role.EXPENSE_CLERK)
+    _login(client, "clerk")
+    assert client.get("/api/auth/me/").json()["totp_enabled"] is False
+    # مسار خطوة الدخول لا يفتح ربطاً بلا كلمة مرور.
+    assert client.post("/api/auth/totp/setup/").json()["code"] == "TOTP_NOT_REQUIRED"
+    wrong = _change(client, current_password="wrong-1234")
+    assert wrong.status_code == 400 and "current_password" in wrong.json()["fields"]
+    assert pending_device(user) is None
+
+    setup = _change(client, current_password=PASSWORD).json()
+    assert f"secret={setup['secret']}" in setup["otpauth_url"]
+    # قبل التأكيد لا يتغير شيء.
+    assert client.get("/api/auth/me/").json()["totp_enabled"] is False
+    done = _confirm(client, pending_device(user))
+    assert done.status_code == 200 and done.json()["totp_enabled"] is True
+    assert client.get("/api/auth/me/").status_code == 200
+    assert _login(Client(), "clerk").json() == {"next": "TOTP"}
+    assert AuditLog.objects.filter(action="TOTP_ENABLED", object_id=str(user.pk)).count() == 1
+
+
+def test_changing_the_app_needs_the_current_code_and_retires_the_old_app(client):
+    """السؤال 266: القديم يعمل حتى يُؤكَّد الجديد، ثم يتوقف وتتوقف معه الجلسات الأخرى."""
+    user = UserFactory(username="signer", role=Role.TREASURER)
+    _login(client, "signer")
+    client.post("/api/auth/totp/setup/")
+    old = pending_device(user)
+    assert _confirm(client, old).status_code == 200
+
+    # جلسة أخرى تحققت بالتطبيق القديم، وثالثة عرفت كلمة المرور وحدها.
+    elsewhere, thief = Client(), Client()
+    start = time.now()
+    with freeze_time(start + datetime.timedelta(seconds=60)):
+        _login(elsewhere, "signer")
+        old.refresh_from_db()
+        elsewhere.post(
+            "/api/auth/totp/verify/", {"token": _token(old)}, content_type="application/json"
+        )
+        assert elsewhere.get("/api/auth/me/").status_code == 200
+        _login(thief, "signer")
+        assert _change(thief, current_password=PASSWORD).status_code == 401
+        assert thief.post("/api/auth/totp/setup/").json()["code"] == "TOTP_ALREADY_SET"
+
+    with freeze_time(start + datetime.timedelta(seconds=120)):
+        missing = _change(client, current_password=PASSWORD)
+        assert missing.status_code == 400 and "token" in missing.json()["fields"]
+        assert pending_device(user) is None
+    with freeze_time(start + datetime.timedelta(seconds=180)):
+        old.refresh_from_db()
+        assert _change(client, current_password=PASSWORD, token=_token(old)).status_code == 200
+        new = pending_device(user)
+        assert new.key != old.key
+        assert elsewhere.get("/api/auth/me/").status_code == 200
+        assert _confirm(client, new).status_code == 200
+        assert client.get("/api/auth/me/").status_code == 200
+        assert elsewhere.get("/api/auth/me/").json()["code"] == "OTP_REQUIRED"
+        note = client.get("/api/notifications/").json()["items"][0]
+        assert note["title"] == "تغيّر تطبيق المصادقة لحسابك"
+    with freeze_time(start + datetime.timedelta(seconds=240)):
+        refused = elsewhere.post(
+            "/api/auth/totp/verify/", {"token": _token(old)}, content_type="application/json"
+        )
+        assert refused.status_code == 400
+    with freeze_time(start + datetime.timedelta(seconds=300)):
+        new.refresh_from_db()
+        accepted = elsewhere.post(
+            "/api/auth/totp/verify/", {"token": _token(new)}, content_type="application/json"
+        )
+        assert accepted.status_code == 200
+    assert AuditLog.objects.filter(action="TOTP_CHANGED", object_id=str(user.pk)).count() == 1
+
+
 def test_deputy_needs_totp_too(client):
     UserFactory(username="deputy", role=Role.TREASURER, is_deputy=True)
     assert _login(client, "deputy").json() == {"next": "TOTP_SETUP"}

@@ -4,7 +4,17 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-import { ADMIN, lightToken, login, minFontSize, password, totp, VIEWER } from "./helpers"
+import {
+  ADMIN,
+  lightToken,
+  login,
+  minFontSize,
+  password,
+  review,
+  scanQr,
+  totp,
+  VIEWER,
+} from "./helpers"
 
 async function setMode(page: Page, mode: "light" | "dark") {
   const current = await page.locator("html").getAttribute("data-theme")
@@ -95,16 +105,91 @@ test("theme choice is saved to the account and returns after a new login", async
   await second.close()
 })
 
-test("mandatory TOTP role is taken through setup before entering", async ({ page }) => {
+/** ما يقرؤه تطبيق المصادقة من الرمز: عنوانه واسم الحساب والمفتاح. */
+function readLink(link: string) {
+  const url = new URL(link)
+  expect(url.protocol + "//" + url.host).toBe("otpauth://totp")
+  expect(url.searchParams.get("issuer")).toBeTruthy()
+  // القيم التي تفترضها كل التطبيقات، وبعضها يتجاهل غيرها.
+  expect(url.searchParams.get("algorithm")).toBe("SHA1")
+  expect(url.searchParams.get("digits")).toBe("6")
+  expect(url.searchParams.get("period")).toBe("30")
+  return { account: decodeURIComponent(url.pathname), secret: url.searchParams.get("secret")! }
+}
+
+const qr = (page: Page) => page.getByRole("img", { name: "رمز ربط تطبيق المصادقة" })
+
+test("an authenticator app is linked by scanning, then changed from the account", async ({
+  browser,
+}) => {
+  test.slow()
+  const context = await browser.newContext()
+  const page = await context.newPage()
   await page.goto("/login/")
   await page.getByLabel("اسم المستخدم").fill(ADMIN)
   await page.getByLabel("كلمة المرور").fill(password())
   await page.getByRole("button", { name: "دخول" }).click()
   await expect(page.getByText("دورك يتطلب التحقق بخطوتين")).toBeVisible()
-  const secret = (await page.locator("section .bidi-isolate").first().textContent())?.trim() ?? ""
-  await page.getByLabel("رمز التحقق").fill(totp(secret))
+  const first = readLink(await scanQr(qr(page)))
+  expect(first.account).toContain(ADMIN)
+  await page.getByText("لا يمكنك مسح الرمز").click()
+  await expect(page.getByText(first.secret, { exact: true })).toBeVisible()
+  await review(page, "authenticator-login")
+  await page.getByLabel("رمز التحقق").fill(totp(first.secret))
   await page.getByRole("button", { name: "تفعيل التحقق والدخول" }).click()
   await expect(page.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
+
+  // من "حسابي": كلمة المرور ورمز التطبيق الحالي، ثم مسح الرمز بالتطبيق الجديد.
+  await page.goto("/account/")
+  await page.getByRole("button", { name: "تغيير التطبيق أو الهاتف" }).click()
+  const box = page.getByRole("dialog")
+  await box.getByLabel("كلمة المرور الحالية").fill(password())
+  // الرمز لا يُقبل مرتين: التالي في نافذته المسموحة.
+  await box.getByLabel("رمز التطبيق الحالي").fill(totp(first.secret, Date.now() + 30_000))
+  await box.getByRole("button", { name: "متابعة" }).click()
+  await expect(qr(page)).toBeVisible()
+  const next = readLink(await scanQr(qr(page)))
+  expect(next.secret).not.toBe(first.secret)
+  await box.getByLabel("رمز التحقق").fill(totp(next.secret))
+  await box.getByRole("button", { name: "تأكيد الربط" }).click()
+  await expect(box).toBeHidden()
+  await expect(page.getByText("رُبط التطبيق")).toBeVisible()
+  await context.close()
+
+  // الدخول التالي بالتطبيق الجديد وحده.
+  const later = await browser.newContext()
+  const again = await later.newPage()
+  await again.goto("/login/")
+  await again.getByLabel("اسم المستخدم").fill(ADMIN)
+  await again.getByLabel("كلمة المرور").fill(password())
+  await again.getByRole("button", { name: "دخول" }).click()
+  await again.getByLabel("رمز التحقق").fill(totp(next.secret, Date.now() + 30_000))
+  await again.getByRole("button", { name: "تحقق ودخول" }).click()
+  await expect(again.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
+  await later.close()
+})
+
+test("an optional role can link an app, and the code scans in both modes and on a phone", async ({
+  page,
+}) => {
+  await login(page)
+  await page.goto("/account/")
+  await page.getByRole("button", { name: "ربط تطبيق" }).click()
+  const box = page.getByRole("dialog")
+  await box.getByLabel("كلمة المرور الحالية").fill("not-the-password")
+  await box.getByRole("button", { name: "متابعة" }).click()
+  await expect(box.getByText("كلمة المرور الحالية غير صحيحة.")).toBeVisible()
+  await box.getByLabel("كلمة المرور الحالية").fill(password())
+  await box.getByRole("button", { name: "متابعة" }).click()
+  await expect(qr(page)).toBeVisible()
+  await review(page, "authenticator-account")
+  for (const mode of ["light", "dark"]) {
+    await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)
+    expect(readLink(await scanQr(qr(page))).account).toContain("e2e_viewer")
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(readLink(await scanQr(qr(page))).account).toContain("e2e_viewer")
+  await page.screenshot({ path: "test-results/authenticator-phone.png" })
 })
 
 test("unauthenticated shell redirects to login", async ({ page }) => {

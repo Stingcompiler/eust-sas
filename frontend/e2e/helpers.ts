@@ -1,9 +1,16 @@
 import AxeBuilder from "@axe-core/playwright"
+import jsQR from "jsqr"
 import { createHmac } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test"
+import {
+  expect,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test"
 
 export const VIEWER = "e2e_viewer"
 export const ADMIN = "e2e_admin"
@@ -71,6 +78,29 @@ export function totp(secretBase32: string, at = Date.now()): string {
   return code.toString().padStart(6, "0")
 }
 
+/** يقرأ رمز QR من صورته على الشاشة كما تقرؤه كاميرا الهاتف. */
+export async function scanQr(target: Locator): Promise<string> {
+  await target.scrollIntoViewIfNeeded()
+  const image = (await target.screenshot()).toString("base64")
+  const reader = await target.page().context().newPage()
+  const { data, width, height } = await reader.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const drawing = canvas.getContext("2d")!
+    drawing.drawImage(bitmap, 0, 0)
+    const pixels = drawing.getImageData(0, 0, bitmap.width, bitmap.height)
+    return { data: Array.from(pixels.data), width: bitmap.width, height: bitmap.height }
+  }, image)
+  await reader.close()
+  // الرمز المعكوس يُرفض هنا: ليست كل التطبيقات تقرؤه.
+  const found = jsQR(Uint8ClampedArray.from(data), width, height, {
+    inversionAttempts: "dontInvert",
+  })
+  if (!found) throw new Error("لم يُقرأ رمز QR")
+  return found.data
+}
+
 function totpFromKey(key: Buffer, at = Date.now()): string {
   const counter = Buffer.alloc(8)
   counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)))
@@ -130,7 +160,11 @@ export async function review(page: Page, name: string): Promise<void> {
     // حركة عنصر ظهر للتو لا تُسجَّل قبل رسم إطاره.
     await page.evaluate(async () => {
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-      await Promise.allSettled(document.getAnimations().map((a) => a.finished))
+      // المتصفح يوقف حركة ما داخل قسم مطوي، فلا تنتهي أبداً.
+      const visible = document
+        .getAnimations()
+        .filter((a) => (a.effect as KeyframeEffect | null)?.target?.checkVisibility())
+      await Promise.allSettled(visible.map((a) => a.finished))
     })
     const { size, sample } = await minFontSize(page)
     expect(size, `${name}: أصغر نص: ${sample}`).toBeGreaterThanOrEqual(14)

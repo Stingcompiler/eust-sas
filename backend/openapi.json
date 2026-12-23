@@ -6990,6 +6990,9 @@
             "format": "date",
             "type": "string"
           },
+          "totp_enabled": {
+            "type": "boolean"
+          },
           "ui_theme": {
             "$ref": "#/components/schemas/UiThemeEnum"
           },
@@ -7011,6 +7014,7 @@
           "org",
           "permissions",
           "today",
+          "totp_enabled",
           "ui_theme",
           "ui_weight",
           "unread_notifications",
@@ -13843,6 +13847,32 @@
         ],
         "type": "string"
       },
+      "TotpChangeRequest": {
+        "properties": {
+          "current_password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "token": {
+            "oneOf": [
+              {
+                "default": "",
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current_password"
+        ],
+        "type": "object"
+      },
       "TotpSetupResponse": {
         "properties": {
           "otpauth_url": {
@@ -16854,6 +16884,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/auth/totp/change/": {
+      "post": {
+        "description": "ربط تطبيق مصادقة أو تغييره من \"حسابي\". يُؤكَّد بمسار التأكيد نفسه.",
+        "operationId": "auth_totp_change_begin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSetupResponse"
                 }
               }
             },

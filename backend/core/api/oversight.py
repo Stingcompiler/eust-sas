@@ -50,6 +50,7 @@ ACTION_LABELS = {
     "LOGOUT": "خروج",
     "TOTP_ENABLED": "تفعيل التحقق بخطوتين",
     "TOTP_RESET": "إعادة ضبط التحقق بخطوتين",
+    "TOTP_CHANGED": "تغيير تطبيق المصادقة",
     "PASSWORD_CHANGED": "تغيير كلمة المرور",
     "PASSWORD_RESET": "إعادة ضبط كلمة المرور",
     "USER_CREATED": "إنشاء حساب",

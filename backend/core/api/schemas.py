@@ -65,6 +65,7 @@ class MeSerializer(serializers.Serializer):
     open_years = OpenYearSerializer(many=True)
     ui_theme = serializers.ChoiceField(choices=["SYSTEM", "LIGHT", "DARK"])
     ui_weight = serializers.ChoiceField(choices=["NORMAL", "MEDIUM", "HEAVY"])
+    totp_enabled = serializers.BooleanField()
     today = serializers.DateField()
     unread_notifications = serializers.IntegerField()
     org = OrgPublicSerializer()

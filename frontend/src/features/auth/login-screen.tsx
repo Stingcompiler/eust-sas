@@ -3,24 +3,18 @@
 import * as React from "react"
 
 import { authApi, useOrgPublic, type LoginResponse, type TotpSetup } from "@/api/auth"
-import { ApiError, ConnectionLostError } from "@/api/client"
+import { ApiError, errorMessage as errorText } from "@/api/client"
 import { useWriteMutation } from "@/api/mutation"
-import { Code } from "@/components/amount"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
 import { Field, Input } from "@/components/ui/field"
+import { LinkSteps, TokenForm } from "@/features/auth/totp-link"
 import { useInstall } from "@/lib/pwa/install"
 import { activateUpdate, subscribeUpdate, updateAvailable } from "@/lib/pwa/update"
 
 type Step = "password" | "totp" | "totp_setup"
-
-function errorText(error: unknown): string | null {
-  if (!error) return null
-  if (error instanceof ApiError || error instanceof ConnectionLostError) return error.message
-  return "تعذّر تنفيذ الطلب."
-}
 
 function finish(): void {
   // تحميل كامل: يبدأ الهيكل بجلسة جديدة، ويُفعَّل أي تحديث منتظر.
@@ -90,50 +84,6 @@ function PasswordStep({ onNext }: { onNext: (result: LoginResponse) => void }) {
   )
 }
 
-function TokenForm({
-  submitLabel,
-  submit,
-}: {
-  submitLabel: string
-  submit: (token: string) => Promise<LoginResponse>
-}) {
-  const offline = useOfflineReason()
-  const [token, setToken] = React.useState("")
-  const verify = useWriteMutation({ mutationFn: () => submit(token.trim()), onSuccess: finish })
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        verify.mutate(undefined)
-      }}
-    >
-      <Field label="رمز التحقق" hint="ستة أرقام من تطبيق المصادقة في هاتفك.">
-        {(props) => (
-          <Input
-            {...props}
-            name="token"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-            dir="ltr"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
-        )}
-      </Field>
-      {verify.error ? <InlineMessage tone="danger">{errorText(verify.error)}</InlineMessage> : null}
-      <DisabledReason reason={offline}>
-        <Button type="submit" loading={verify.isPending} className="w-full">
-          {submitLabel}
-        </Button>
-      </DisabledReason>
-    </form>
-  )
-}
-
 function TotpSetupStep() {
   const [setup, setSetup] = React.useState<TotpSetup | null>(null)
   const begin = useWriteMutation({ mutationFn: authApi.beginTotpSetup, onSuccess: setSetup })
@@ -144,23 +94,20 @@ function TotpSetupStep() {
     return begin.error ? (
       <InlineMessage tone="danger">{errorText(begin.error)}</InlineMessage>
     ) : (
-      <p className="text-sm text-text-secondary">يُجهَّز مفتاح التحقق…</p>
+      <p className="text-sm text-text-secondary">يُجهَّز رمز الربط…</p>
     )
   }
   return (
     <div className="flex flex-col gap-4">
       <p className="text-base text-text-secondary">
-        دورك يتطلب التحقق بخطوتين. أضف هذا المفتاح إلى تطبيق المصادقة في هاتفك، ثم اكتب الرمز الذي
-        يظهر فيه.
+        دورك يتطلب التحقق بخطوتين. اربط حسابك بتطبيق مصادقة في هاتفك مرة واحدة.
       </p>
-      <div className="flex flex-col gap-1 rounded-md bg-surface-alt p-3">
-        <span className="text-sm font-semibold text-text-secondary">مفتاح الإعداد</span>
-        <Code className="text-base font-semibold break-all whitespace-normal">{setup.secret}</Code>
-        <a href={setup.otpauth_url} className="text-sm text-primary underline">
-          فتح في تطبيق المصادقة على هذا الجهاز
-        </a>
-      </div>
-      <TokenForm submitLabel="تفعيل التحقق والدخول" submit={authApi.confirmTotpSetup} />
+      <LinkSteps setup={setup} />
+      <TokenForm
+        submitLabel="تفعيل التحقق والدخول"
+        submit={authApi.confirmTotpSetup}
+        onDone={finish}
+      />
     </div>
   )
 }
@@ -222,7 +169,7 @@ export function LoginScreen() {
           />
         ) : null}
         {step === "totp" ? (
-          <TokenForm submitLabel="تحقق ودخول" submit={authApi.verifyTotp} />
+          <TokenForm submitLabel="تحقق ودخول" submit={authApi.verifyTotp} onDone={finish} />
         ) : null}
         {step === "totp_setup" ? <TotpSetupStep /> : null}
       </section>

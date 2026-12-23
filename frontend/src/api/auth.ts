@@ -55,10 +55,13 @@ export const authApi = {
       body: { username, password },
     }),
   verifyTotp: (token: string) =>
-    apiRequest<LoginResponse>("/api/auth/totp/verify/", { method: "POST", body: { token } }),
+    apiRequest<Me>("/api/auth/totp/verify/", { method: "POST", body: { token } }),
   beginTotpSetup: () => apiRequest<TotpSetup>("/api/auth/totp/setup/", { method: "POST" }),
+  /** ربط تطبيق من "حسابي" أو تغييره. */
+  beginTotpChange: (body: components["schemas"]["TotpChangeRequest"]) =>
+    apiRequest<TotpSetup>("/api/auth/totp/change/", { method: "POST", body }),
   confirmTotpSetup: (token: string) =>
-    apiRequest<LoginResponse>("/api/auth/totp/confirm/", { method: "POST", body: { token } }),
+    apiRequest<Me>("/api/auth/totp/confirm/", { method: "POST", body: { token } }),
   logout: () => apiRequest<void>("/api/auth/logout/", { method: "POST" }),
   setTheme: (ui_theme: UiTheme) =>
     apiRequest<components["schemas"]["Preferences"]>("/api/auth/me/preferences/", {

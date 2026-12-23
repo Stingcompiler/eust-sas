@@ -111,6 +111,39 @@ class TotpSetupView(APIView):
         return Response(auth_service.begin_totp_setup(request))
 
 
+class TotpChangeSerializer(serializers.Serializer):
+    current_password = serializers.CharField(max_length=256, trim_whitespace=False)
+    token = serializers.RegexField(
+        r"^\d{6}$",
+        required=False,
+        allow_blank=True,
+        default="",
+        error_messages={"invalid": "الرمز ستة أرقام."},
+    )
+
+
+class TotpChangeView(APIView):
+    """ربط تطبيق مصادقة أو تغييره من "حسابي". يُؤكَّد بمسار التأكيد نفسه."""
+
+    authentication_classes = [SessionAuth]
+    throttle_classes = [LoginThrottle]
+    throttle_scope = "login"
+
+    @extend_schema(
+        operation_id="auth_totp_change_begin",
+        request=TotpChangeSerializer,
+        responses={200: TotpSetupResponse, 400: ErrorSerializer},
+    )
+    def post(self, request):
+        data = TotpChangeSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        return Response(
+            auth_service.begin_totp_change(
+                request, data.validated_data["current_password"], data.validated_data["token"]
+            )
+        )
+
+
 class TotpConfirmView(APIView):
     authentication_classes = [SessionAuth]
     permission_classes = [IsPasswordAuthenticated]

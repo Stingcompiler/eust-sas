@@ -6,8 +6,9 @@ from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.db import transaction
 from django_otp import login as otp_login
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from core import audit, time, totp
+from core import audit, notify, time, totp
 from core.errors import AppError
 from core.models import UiTheme, UiWeight, User
 from core.roles import totp_required
@@ -99,8 +100,38 @@ def begin_totp_setup(request) -> dict:
     user = request.user
     if totp.has_confirmed_device(user):
         raise AppError("TOTP_ALREADY_SET", "التحقق بخطوتين مفعَّل لهذا الحساب.")
+    if not totp_required(user):
+        # هذا المسار خطوة من الدخول لمن يلزمه التحقق. غيره يربط من "حسابي" بكلمة مروره.
+        raise AppError("TOTP_NOT_REQUIRED", "اربط تطبيق المصادقة من صفحة حسابي.")
+    return _enrollment(user)
+
+
+def _enrollment(user: User) -> dict:
     device = totp.start_enrollment(user)
     return {"secret": totp.secret_base32(device), "otpauth_url": device.config_url}
+
+
+def begin_totp_change(request, current_password: str, token: str) -> dict:
+    """ربط تطبيق مصادقة من "حسابي" (السؤال 266): أول مرة، أو بدل التطبيق أو الهاتف السابق.
+
+    جلسة مفتوحة على جهاز متروك لا تكفي: تُطلب كلمة المرور، ومعها رمز التطبيق الحالي إن وُجد.
+    التطبيق السابق يبقى يعمل حتى يُؤكَّد الجديد.
+    """
+    user = request.user
+    if not user.check_password(current_password):
+        raise AppError(
+            "INVALID_CREDENTIALS",
+            "كلمة المرور الحالية غير صحيحة.",
+            fields={"current_password": ["غير صحيحة."]},
+        )
+    device = totp.confirmed_device(user)
+    if device is not None and not device.verify_token(token):
+        raise AppError(
+            "INVALID_TOTP",
+            "رمز التطبيق الحالي غير صحيح. إن فقدت هاتفك فاطلب من مدير النظام إعادة ضبط التحقق.",
+            fields={"token": ["رمز غير صحيح."]},
+        )
+    return _enrollment(user)
 
 
 def confirm_totp_setup(request, token: str) -> None:
@@ -115,10 +146,20 @@ def confirm_totp_setup(request, token: str) -> None:
             fields={"token": ["رمز غير صحيح."]},
         )
     with transaction.atomic():
+        # التطبيق السابق يتوقف مع تأكيد الجديد، وتتوقف معه كل جلسة أخرى تحققت به.
+        replaced, _ = TOTPDevice.objects.filter(user=user, confirmed=True).delete()
         device.confirmed = True
         device.save(update_fields=["confirmed"])
+        if replaced:
+            notify.send(
+                [user],
+                kind="TOTP_CHANGED",
+                title="تغيّر تطبيق المصادقة لحسابك",
+                body="إن لم تكن أنت فأبلغ مدير النظام فوراً.",
+                link="/account/",
+            )
         audit.record(
-            action="TOTP_ENABLED",
+            action="TOTP_CHANGED" if replaced else "TOTP_ENABLED",
             object_type="User",
             object_id=user.pk,
             user=user,
