@@ -25,6 +25,9 @@ export CSRF_TRUSTED_ORIGINS="http://localhost:$PORT"
 # قراءة المستندات: خدمة مُعَدّة بعنوان لا يرد، فلا يخرج من الاختبار مستند. والاختبار يضع مزوّداً وهمياً.
 export OCR_PROVIDER=manual OCR_API_URL="http://127.0.0.1:9" OCR_API_KEY=e2e OCR_MODEL=e2e
 
+# إشعارات الجهاز: مفتاح لا يُستعمل في غير الاختبار، ولا عامل يرسل فلا يخرج منه شيء.
+export PUSH_KEY=ZTJlLW9ubHktZTJlLW9ubHktZTJlLW9ubHktZTJlLTA
+
 # النسخ الاحتياطي: مخزن ووجهة داخل مجلد هذا التشغيل، ومفتاح لا يُستعمل في غيره.
 export BACKUP_KEY=e2e BACKUP_DIR="$RUN/backups" BACKUP_TARGET="$RUN/backups-outside"
 rm -rf "$BACKUP_DIR" "$BACKUP_TARGET"

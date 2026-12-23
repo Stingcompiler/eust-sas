@@ -5,7 +5,7 @@ from banking import api as banking
 from budgets import api as budgets
 from budgets import budget_api
 from closing import api as closing
-from core.api import access, auth, backups, delegations, oversight, system
+from core.api import access, auth, backups, delegations, oversight, push, system
 from custody import api as custody
 from deductions import api as deductions
 from importer import api as importer
@@ -30,6 +30,9 @@ urlpatterns = [
     path("org/public/", system.OrgPublicView.as_view()),
     path("notifications/", system.NotificationsView.as_view()),
     path("notifications/read/", system.NotificationsReadView.as_view()),
+    path("push/", push.PushView.as_view()),
+    path("push/forget/", push.PushForgetView.as_view()),
+    path("push/test/", push.PushTestView.as_view()),
     path("healthz/", system.HealthView.as_view()),
     # المرحلة 1: الأدوار والصلاحيات والإنابة.
     path("access/catalog/", access.AccessCatalogView.as_view()),

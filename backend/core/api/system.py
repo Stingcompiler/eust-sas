@@ -1,4 +1,5 @@
 from django.db import connection
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
@@ -70,11 +71,13 @@ class NotificationListSerializer(serializers.Serializer):
 
 
 class MarkReadSerializer(serializers.Serializer):
-    ids = serializers.ListField(child=serializers.IntegerField(), max_length=200)
+    ids = serializers.ListField(child=serializers.IntegerField(), max_length=200, required=False)
+    # تعليم الكل: كل ما وصل حتى أحدث إشعار رآه المستخدم، لا ما وصل بعده.
+    up_to = serializers.IntegerField(required=False)
 
 
 class NotificationsView(APIView):
-    """الإشعارات داخل النظام وحده، تُستعلم كل 60 ثانية (ARCHITECTURE 1)."""
+    """الإشعارات داخل النظام، تُستعلم كل 60 ثانية (ARCHITECTURE 1)."""
 
     authentication_classes = [SessionAuth]
     allow_temporary_password = True
@@ -99,7 +102,10 @@ class NotificationsReadView(APIView):
     def post(self, request):
         data = MarkReadSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        Notification.objects.filter(
-            user=request.user, id__in=data.validated_data["ids"], read_at__isnull=True
-        ).update(read_at=time.now())
+        read = Q(id__in=data.validated_data.get("ids", []))
+        if "up_to" in data.validated_data:
+            read |= Q(id__lte=data.validated_data["up_to"])
+        Notification.objects.filter(read, user=request.user, read_at__isnull=True).update(
+            read_at=time.now()
+        )
         return Response(status=204)

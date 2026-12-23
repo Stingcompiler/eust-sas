@@ -1018,6 +1018,19 @@
 - الاختبارات: `tests/reports/test_admin_board.py`، وفي المتصفح `test_R31_dashboard_of_a_new_system_leads_the_admin_to_the_wizard`. رُوجعت بالعين في الوضعين وعلى عرض الهاتف.
 - نُشرت على الخادم في اليوم نفسه (البناء `2cb09ed`): أول تحديث بـ`scripts/deploy.sh` فوق نسخة عاملة. أُخذت نسخة احتياطية قبله، والخدمات الأربع عادت، والثوابت سليمة، والحسابات الثلاثة باقية.
 
+### التنبيهات الداخلية وتنبيه الجهاز (23/12/2026)
+
+طلبها المالك (السؤالان 263 و264)، ونفّذها Opus 5.6 (`claude-opus-5-6`).
+
+- **داخل النظام:** العدد على الجرس وفي عنوان اللسان وبجانب "طلبات تنتظر تأكيدي"، وزر يعلّم الكل مقروءاً حتى أحدث ما رآه المستخدم.
+- **على الجهاز:** `core/push.py` وجدول `PushSubscription` والاعتمادية `pywebpush`. زر التفعيل والتجربة في نافذة الإشعارات، ويشرح المانع إن منع المتصفح أو كان iPhone بلا تثبيت.
+- **استبدال العميد** له زر وحده، ويُرفض حين لا يوجد من يؤكده.
+- الاختبارات: `tests/core/test_push.py` (تُفك الرسالة فيه بمفتاح الجهاز ويُتحقق من التوقيع)، و`test_D38_dean_replacement_refused_while_a_confirmer_is_missing`، و`e2e/push.spec.ts`. خدمة المتصفح وهمية في الاختبارات كلها.
+- وجُرّب مرة خارج الاختبارات إرسال حقيقي ببيانات وهمية عبر خدمة Google من جهاز التطوير إلى متصفح Chromium: وصل وعُرض. **لم يُجرَّب على هاتف**، ولا من الخادم، ولا مع Apple وMozilla وMicrosoft.
+- رُوجعت الشاشات بالعين في الوضعين.
+- **النتيجة محلياً:** 856 اختبار pytest، و47 Vitest، والفحوص والمخطط سليمة، ومجموعات المتصفح الست ناجحة (49، 39، 37، 26، 38، 31). تجاوز اختبار شاشات المرحلة 1 مهلة 30 ثانية في مجموعتين والجهاز مزدحم بالمجموعات كلها، وأُعيدت المجموعتان فنجحتا.
+- **على الخادم القائم** يُضاف `PUSH_KEY` مرة قبل التحديث (`docs/DEPLOY.md`، القسم 6).
+
 ### معايير قبول المرحلة 14
 
 | المعيار | الاختبار | النتيجة |
@@ -1070,6 +1083,6 @@
 
 **الأدوات:** Python 3.14.7، uv 0.12.15، Node 26.8.2، pnpm 12.4.2، PostgreSQL 16، nginx 1.31، restic (المرحلة 14، برنامج لا اعتمادية).
 
-**الخلفية:** django 5.2.20، djangorestframework 3.18.3، psycopg[binary] 3.3.10، drf-spectacular 0.30.0، django-otp 1.8.1، openpyxl 3.1.5، anthropic 2.25.0 (المرحلة 13)، gunicorn 27.0.1. للتطوير: ruff 0.17.8، pytest 9.2.0، pytest-django 4.14.0، factory-boy 3.3.3، hypothesis 6.177.1، freezegun 1.5.5.
+**الخلفية:** django 5.2.20، djangorestframework 3.18.3، psycopg[binary] 3.3.10، drf-spectacular 0.30.0، django-otp 1.8.1، openpyxl 3.1.5، anthropic 2.25.0 (المرحلة 13)، gunicorn 27.0.1، pywebpush 2.5.0 (تنبيه الجهاز). للتطوير: ruff 0.17.8، pytest 9.2.0، pytest-django 4.14.0، factory-boy 3.3.3، hypothesis 6.177.1، freezegun 1.5.5.
 
 **الواجهة:** next 16.5.1، react و react-dom 19.3.1، radix-ui 1.9.1، lucide-react 1.94.0، @tanstack/react-query 5.108.9، @tanstack/react-table 9.3.3، react-hook-form 7.94.0، @hookform/resolvers 7.0.24، zod 4.6.7، serwist 9.6.0، @fontsource/ibm-plex-sans-arabic 5.3.1، @fontsource/noto-kufi-arabic 5.3.1. للتطوير: tailwindcss و @tailwindcss/postcss 4.3.5، typescript 5.9.3، eslint 10.17.0، eslint-config-next 16.5.1، typescript-eslint 8.76.0، shadcn 4.24.1، @serwist/cli 9.6.0، esbuild 0.28.2، openapi-typescript 7.13.0، vitest 5.1.2، @playwright/test 1.66.1، @axe-core/playwright 4.14.1، prettier 3.10.3، prettier-plugin-tailwindcss 0.8.1.

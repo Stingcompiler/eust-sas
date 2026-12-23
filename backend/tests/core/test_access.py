@@ -324,6 +324,23 @@ def test_D38_dean_replacement_needs_attachment(staff):
     assert response.status_code == 400 and response.json()["code"] == "ATTACHMENT_REQUIRED"
 
 
+@pytest.mark.parametrize("vacant", ["vice", "fm"])
+def test_D38_dean_replacement_refused_while_a_confirmer_is_missing(staff, vacant):
+    """طلب لا يستطيع أحد إتمامه يبقى معلّقاً بلا تنبيه، فلا يُقبل من أصله."""
+    holder = getattr(staff, vacant)
+    label = holder.get_role_display()
+    User.objects.filter(role=holder.role).update(is_active=False)
+    client = client_for(staff.admin)
+    body = {"user": UserFactory().pk, "role": Role.DEAN, "attachment": upload(client)}
+    before = Notification.objects.count()
+    response = post(client, "/api/role-assignments/", body)
+    assert response.status_code == 400
+    assert response.json()["code"] == "DEAN_REPLACEMENT_NO_CONFIRMER"
+    assert label in response.json()["message"]
+    assert not RoleAssignment.objects.filter(status=RequestStatus.PENDING_DEAN).exists()
+    assert Notification.objects.count() == before
+
+
 def test_D38_dean_replacement_not_effective_with_one_confirmation(staff):
     candidate, assignment_id = _request_replacement(staff)
     url = f"/api/role-assignments/{assignment_id}/confirm/"

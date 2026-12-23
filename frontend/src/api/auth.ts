@@ -42,6 +42,8 @@ export function useNotifications(enabled: boolean) {
       apiRequest<NotificationList>("/api/notifications/", { signal, passive: true }),
     enabled,
     refetchInterval: 60_000,
+    // العدد في عنوان اللسان، فيبقى حديثاً ولسان آخر مفتوح.
+    refetchIntervalInBackground: true,
   })
 }
 
@@ -64,4 +66,6 @@ export const authApi = {
     }),
   markRead: (ids: number[]) =>
     apiRequest<void>("/api/notifications/read/", { method: "POST", body: { ids } }),
+  markAllRead: (upTo: number) =>
+    apiRequest<void>("/api/notifications/read/", { method: "POST", body: { up_to: upTo } }),
 }

@@ -6937,11 +6937,11 @@
             },
             "maxItems": 200,
             "type": "array"
+          },
+          "up_to": {
+            "type": "integer"
           }
         },
-        "required": [
-          "ids"
-        ],
         "type": "object"
       },
       "Me": {
@@ -10285,6 +10285,78 @@
         "required": [
           "description",
           "type"
+        ],
+        "type": "object"
+      },
+      "PushEndpointRequest": {
+        "properties": {
+          "endpoint": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "type": "object"
+      },
+      "PushState": {
+        "properties": {
+          "devices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "devices",
+          "enabled",
+          "public_key"
+        ],
+        "type": "object"
+      },
+      "PushSubscribeRequest": {
+        "properties": {
+          "auth": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]{22}(==)?$",
+            "type": "string"
+          },
+          "endpoint": {
+            "format": "uri",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "p256dh": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]{87}=?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "auth",
+          "endpoint",
+          "p256dh"
+        ],
+        "type": "object"
+      },
+      "PushTest": {
+        "properties": {
+          "devices": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "devices"
         ],
         "type": "object"
       },
@@ -22754,7 +22826,7 @@
     },
     "/api/notifications/": {
       "get": {
-        "description": "الإشعارات داخل النظام وحده، تُستعلم كل 60 ثانية (ARCHITECTURE 1).",
+        "description": "الإشعارات داخل النظام، تُستعلم كل 60 ثانية (ARCHITECTURE 1).",
         "operationId": "notifications_list",
         "responses": {
           "200": {
@@ -22788,8 +22860,7 @@
                 "$ref": "#/components/schemas/MarkReadRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "204": {
@@ -25920,6 +25991,170 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/push/": {
+      "get": {
+        "operationId": "push_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushState"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      },
+      "post": {
+        "operationId": "push_subscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscribeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No response body"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/push/forget/": {
+      "post": {
+        "operationId": "push_unsubscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushEndpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No response body"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/push/test/": {
+      "post": {
+        "operationId": "push_test",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTest"
                 }
               }
             },

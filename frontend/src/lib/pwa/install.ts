@@ -9,12 +9,12 @@ type InstallPromptEvent = Event & { prompt: () => Promise<void> }
 
 export type InstallMode = "none" | "prompt" | "apple"
 
-function isStandalone(): boolean {
+export function isStandalone(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean }
   return window.matchMedia("(display-mode: standalone)").matches || nav.standalone === true
 }
 
-function isAppleMobile(): boolean {
+export function isAppleMobile(): boolean {
   const ua = navigator.userAgent
   const touchMac = ua.includes("Macintosh") && navigator.maxTouchPoints > 1
   return /iPhone|iPad|iPod/.test(ua) || touchMac

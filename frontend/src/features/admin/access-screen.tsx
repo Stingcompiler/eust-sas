@@ -28,68 +28,92 @@ import { RequestBadge } from "@/features/access-shared"
 
 const LIVE = new Set(["PENDING_DEAN", "ACTIVE"])
 
+type Users = ReturnType<typeof useUsers>
+
+/** من يُطلب له دور: حساب نشط بلا دور ولا طلب معلّق. */
+const withoutRole = (users: Users) =>
+  rowsOf(users).filter((u) => u.is_active && !u.role && !u.pending_role)
+
+function UserField({
+  candidates,
+  value,
+  onChange,
+}: {
+  candidates: ReturnType<typeof withoutRole>
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field
+      label="المستخدم"
+      hint={candidates.length === 0 ? "لا حساب نشطاً بلا دور. أنشئ الحساب أولاً." : undefined}
+    >
+      {(props) => (
+        <Select {...props} required value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">اختر مستخدماً</option>
+          {candidates.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.full_name}
+              {u.is_deputy ? " (نائب)" : ""}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  )
+}
+
+function NoteField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <Field label="ملاحظة (اختيارية)">
+      {(props) => <Textarea {...props} value={value} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+  )
+}
+
 function RequestRole() {
   const users = useUsers()
   const catalog = useCatalog()
   const [user, setUser] = React.useState("")
   const [role, setRole] = React.useState<Role | "">("")
   const [note, setNote] = React.useState("")
-  const [attachment, setAttachment] = React.useState<AttachmentRef | null>(null)
-  const candidates = rowsOf(users).filter((u) => u.is_active && !u.role && !u.pending_role)
+  const candidates = withoutRole(users)
   const chosen = candidates.find((u) => String(u.id) === user)
-  const roles = (catalog.data?.roles ?? []).filter((r) => !chosen?.is_deputy || r.single)
-  const needsDecision = role === "DEAN" && !chosen?.is_deputy
+  // العميد نفسه لا يُعيَّن من هنا: له إجراء الاستبدال. ونائبه يُعيَّن كغيره.
+  const roles = (catalog.data?.roles ?? []).filter((r) =>
+    chosen?.is_deputy ? r.single : r.value !== "DEAN"
+  )
+  const picked = roles.some((r) => r.value === role) ? role : ""
   const request = useAccessMutation(() =>
     accessApi.requestRole({
       user: chosen?.id ?? 0,
-      role: role as Role,
+      role: picked as Role,
       note,
-      attachment: attachment?.id ?? null,
+      attachment: null,
     })
   )
-  const errors = fieldErrors(request.error)
   return (
     <ActionDialog
       trigger="طلب إسناد دور"
       triggerVariant="primary"
       title="طلب إسناد دور"
-      description={
-        needsDecision
-          ? "تغيير العميد استبدال: بقرار مرفق من مجلس الأمناء، ويسري بتأكيد الوكيل والمدير المالي معاً."
-          : "الطلب ينتظر تأكيد العميد، ولا يسري الدور قبله."
-      }
+      description="الطلب يصل العميد تنبيهاً وينتظر تأكيده، ولا يسري الدور قبله. لا يحتاج قرار مجلس الأمناء."
       confirmLabel="إرسال الطلب"
       mutation={request}
-      canSubmit={Boolean(chosen && role)}
+      canSubmit={Boolean(chosen && picked)}
       onDone={() => {
         setUser("")
         setRole("")
         setNote("")
-        setAttachment(null)
       }}
     >
-      <Field
-        label="المستخدم"
-        hint={candidates.length === 0 ? "لا حساب نشطاً بلا دور. أنشئ الحساب أولاً." : undefined}
-      >
-        {(props) => (
-          <Select {...props} required value={user} onChange={(e) => setUser(e.target.value)}>
-            <option value="">اختر مستخدماً</option>
-            {candidates.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.full_name}
-                {u.is_deputy ? " (نائب)" : ""}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
+      <UserField candidates={candidates} value={user} onChange={setUser} />
       <Field label="الدور">
         {(props) => (
           <Select
             {...props}
             required
-            value={role}
+            value={picked}
             onChange={(e) => setRole(e.target.value as Role | "")}
           >
             <option value="">اختر دوراً</option>
@@ -101,17 +125,50 @@ function RequestRole() {
           </Select>
         )}
       </Field>
-      {needsDecision ? (
-        <AttachmentInput
-          label="قرار مجلس الأمناء"
-          value={attachment}
-          onChange={setAttachment}
-          error={errors.attachment?.[0]}
-        />
-      ) : null}
-      <Field label="ملاحظة (اختيارية)">
-        {(props) => <Textarea {...props} value={note} onChange={(e) => setNote(e.target.value)} />}
-      </Field>
+      <NoteField value={note} onChange={setNote} />
+    </ActionDialog>
+  )
+}
+
+/** تغيير العميد نفسه (D38): لا يؤكده العميد القائم، فله إجراؤه وحده ولا يختلط بتعيين الموظفين. */
+function ReplaceDean() {
+  const users = useUsers()
+  const [user, setUser] = React.useState("")
+  const [note, setNote] = React.useState("")
+  const [attachment, setAttachment] = React.useState<AttachmentRef | null>(null)
+  const candidates = withoutRole(users).filter((u) => !u.is_deputy)
+  const chosen = candidates.find((u) => String(u.id) === user)
+  const request = useAccessMutation(() =>
+    accessApi.requestRole({
+      user: chosen?.id ?? 0,
+      role: "DEAN",
+      note,
+      attachment: attachment?.id ?? null,
+    })
+  )
+  const errors = fieldErrors(request.error)
+  return (
+    <ActionDialog
+      trigger="استبدال العميد"
+      title="استبدال العميد"
+      description="للعميد وحده لا لبقية الموظفين: بقرار مرفق من مجلس الأمناء، ويسري بتأكيد الوكيل والمدير المالي معاً. عندها يُعطَّل حساب العميد القائم."
+      confirmLabel="طلب الاستبدال"
+      mutation={request}
+      canSubmit={Boolean(chosen && attachment)}
+      onDone={() => {
+        setUser("")
+        setNote("")
+        setAttachment(null)
+      }}
+    >
+      <UserField candidates={candidates} value={user} onChange={setUser} />
+      <AttachmentInput
+        label="قرار مجلس الأمناء"
+        value={attachment}
+        onChange={setAttachment}
+        error={errors.attachment?.[0]}
+      />
+      <NoteField value={note} onChange={setNote} />
     </ActionDialog>
   )
 }
@@ -313,7 +370,17 @@ export function AccessScreen() {
         description="إسناد الدور ومنح الصلاحية لا يسريان إلا بتأكيد العميد. السحب يسري فوراً."
       />
       <div className="flex flex-col gap-5">
-        <Card title="إسناد الأدوار" actions={isAdmin ? <RequestRole /> : null}>
+        <Card
+          title="إسناد الأدوار"
+          actions={
+            isAdmin ? (
+              <div className="flex flex-wrap gap-2">
+                <ReplaceDean />
+                <RequestRole />
+              </div>
+            ) : null
+          }
+        >
           <DataTable
             caption="طلبات إسناد الأدوار"
             columns={roleColumns}

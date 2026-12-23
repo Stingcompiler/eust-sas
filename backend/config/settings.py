@@ -32,6 +32,13 @@ BACKUP_DIR = Path(env.get("BACKUP_DIR", str(BASE_DIR / ".backups")))
 BACKUP_KEY = env.get("BACKUP_KEY", "").strip()
 BACKUP_TARGET = env.get("BACKUP_TARGET", "").strip()
 
+# إشعارات الجهاز (core/push.py): مفتاح خاص 32 بايت بصيغة base64url. بلا مفتاح لا إشعارات خارج النظام.
+# خدمات الدفع تطلب عنواناً يعرّف المرسل: عنوان الموقع نفسه، لا بريد أحد.
+PUSH_KEY = env.get("PUSH_KEY", "").strip()
+PUSH_CONTACT = next(
+    (o for o in CSRF_TRUSTED_ORIGINS if o.startswith("https://")), "https://localhost"
+)
+
 # لوحة Django admin: مسار غير افتراضي تحت /api/ (القسم 3.2، R31).
 ADMIN_PATH = env.get("ADMIN_PATH", "sys-panel").strip("/") + "/"
 

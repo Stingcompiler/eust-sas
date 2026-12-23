@@ -121,6 +121,16 @@ def request_role(
     replacement = role == Role.DEAN and not user.is_deputy and not first_dean
     if not first_dean and not ever_had_dean():
         raise _reject("NO_DEAN_YET", "أنشئ حساب العميد أولاً: هو من يؤكد إسناد الأدوار.")
+    if replacement:
+        # طلب لا يستطيع أحد تأكيده يبقى معلّقاً ولا يصل أحداً تنبيهه.
+        absent = [r for r in DEAN_REPLACEMENT_CONFIRMERS if not authority.holders(r)]
+        if absent:
+            raise _reject(
+                "DEAN_REPLACEMENT_NO_CONFIRMER",
+                "للنظام عميد، واستبداله يؤكده الوكيل والمدير المالي معاً. لا أحد الآن في منصب: "
+                + "، ".join(r.label for r in absent)
+                + ". إن أردت تعيين موظف فاختر دوره هو.",
+            )
     attachment = attachments.claim(
         attachment_id,
         actor,

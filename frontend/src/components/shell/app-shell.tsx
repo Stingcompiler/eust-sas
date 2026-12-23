@@ -17,17 +17,21 @@ import {
 
 import { authApi, queryKeys, useMe, useNotifications, type Me, type UiTheme } from "@/api/auth"
 import { ConnectionLostError, isUnauthenticated } from "@/api/client"
+import { useConfirmationsCount } from "@/api/access"
 import { useInboxCount } from "@/api/vouchers"
 import { useWriteMutation } from "@/api/mutation"
 import { Code, DateText } from "@/components/amount"
 import { navIcon } from "@/components/shell/icons"
+import { PushControl } from "@/components/shell/push-control"
 import { OfflineState, StatusBars, useConnectionState } from "@/components/shell/connection"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { Card } from "@/components/ui/card"
 import { EmptyState, Skeleton } from "@/components/ui/feedback"
 import { PasswordForm } from "@/features/account/password-form"
 import { formatCount } from "@/lib/format"
 import { retryNow } from "@/lib/pwa/connection"
+import { dropForeignPush } from "@/lib/pwa/push"
 import { activateUpdate } from "@/lib/pwa/update"
 import { applyTheme, currentTheme, subscribeTheme } from "@/lib/theme"
 import { cn } from "@/lib/utils"
@@ -52,20 +56,30 @@ function activeHref(me: Me, pathname: string): string | null {
     .reduce<string | null>((best, href) => (best && best.length >= href.length ? best : href), null)
 }
 
-/** عدد ما ينتظر المستخدم في صندوق الوارد (DESIGN_SYSTEM 6.1). صفحة الخادم الأولى خمسون. */
-function InboxCount() {
-  const online = useConnectionState() === "online"
-  const { data } = useInboxCount(online)
-  if (!data || data.count === 0) return null
+/** عدد بجانب بند القائمة (DESIGN_SYSTEM 6.1). */
+function NavCount({ count, more = false }: { count: number | undefined; more?: boolean }) {
+  if (!count) return null
   return (
     <span className="ms-auto rounded-pill bg-primary px-2 text-sm font-bold text-on-primary">
       <span className="bidi-isolate">
-        {formatCount(data.count)}
-        {data.more ? "+" : ""}
+        {formatCount(count)}
+        {more ? "+" : ""}
       </span>
       <span className="sr-only"> تنتظرك</span>
     </span>
   )
+}
+
+/** ما ينتظر المستخدم في صندوق الوارد. صفحة الخادم الأولى خمسون. */
+function InboxCount() {
+  const { data } = useInboxCount(useConnectionState() === "online")
+  return <NavCount count={data?.count} more={data?.more} />
+}
+
+/** ما ينتظر تأكيد المستخدم. */
+function ConfirmationsCount() {
+  const { data } = useConfirmationsCount(useConnectionState() === "online")
+  return <NavCount count={data} />
 }
 
 function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
@@ -131,6 +145,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
                       />
                       <span>{item.label}</span>
                       {item.key === "inbox" ? <InboxCount /> : null}
+                      {item.key === "confirmations" ? <ConfirmationsCount /> : null}
                     </Link>
                   </li>
                 )
@@ -254,6 +269,18 @@ function ThemeButton() {
   )
 }
 
+/** عدد غير المقروء في عنوان اللسان: يُرى والمستخدم في لسان آخر. */
+function useTitleCount(unread: number) {
+  const pathname = usePathname()
+  React.useEffect(() => {
+    const plain = document.title.replace(/^\(\d+\) /, "")
+    document.title = unread > 0 ? `(${unread}) ${plain}` : plain
+    return () => {
+      document.title = plain
+    }
+  }, [unread, pathname])
+}
+
 function NotificationsButton({ me }: { me: Me }) {
   const online = useConnectionState() === "online"
   const notifications = useNotifications(online)
@@ -261,10 +288,19 @@ function NotificationsButton({ me }: { me: Me }) {
   const unread = data?.unread ?? me.unread_notifications
   const queryClient = useQueryClient()
   const [open, setOpen] = React.useState(false)
+  useTitleCount(unread)
+  React.useEffect(() => {
+    void dropForeignPush().catch(() => undefined)
+  }, [])
   const markRead = useWriteMutation({
     mutationFn: (id: number) => authApi.markRead([id]),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
   })
+  const markAll = useWriteMutation({
+    mutationFn: (upTo: number) => authApi.markAllRead(upTo),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+  })
+  const newest = data?.items[0]?.id
   return (
     <Dialog
       open={open}
@@ -282,11 +318,25 @@ function NotificationsButton({ me }: { me: Me }) {
         {unread > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute end-2 top-2 size-dot rounded-pill bg-danger"
-          />
+            className="absolute end-0 top-0 inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-danger-strong px-1 text-sm font-bold text-on-primary"
+          >
+            {unread > 99 ? "99+" : formatCount(unread)}
+          </span>
         ) : null}
       </DialogTrigger>
       <DialogContent title="الإشعارات">
+        <PushControl />
+        {unread > 0 && newest !== undefined ? (
+          <Button
+            variant="quiet"
+            className="self-start"
+            disabled={!online}
+            loading={markAll.isPending}
+            onClick={() => markAll.mutate(newest)}
+          >
+            تعليم الكل مقروءاً
+          </Button>
+        ) : null}
         {data && data.items.length > 0 ? (
           <ul className="flex flex-col divide-y divide-border">
             {data.items.map((item) => (

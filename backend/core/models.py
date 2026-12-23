@@ -412,6 +412,15 @@ class Notification(Timestamped):
         indexes = [models.Index(fields=["user", "read_at"])]
 
 
+class PushSubscription(Timestamped):
+    """جهاز فعّل صاحبه إشعاراته: عنوان خدمة الدفع ومفتاحا التشفير كما أعطاها المتصفح."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="push_subscriptions")
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=100)
+    auth = models.CharField(max_length=40)
+
+
 class JobStatus(models.TextChoices):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"

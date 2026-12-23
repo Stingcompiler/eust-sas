@@ -35,6 +35,8 @@ x-runtime-env: &runtime-env
   OCR_API_URL: ${OCR_API_URL:-}
   OCR_API_KEY: ${OCR_API_KEY:-}
   OCR_MODEL: ${OCR_MODEL:-}
+  # الخلفية تعطي المتصفح المفتاح العام، والعامل يرسل.
+  PUSH_KEY: ${PUSH_KEY:-}
   # الخلفية تعرف أن النسخ مضبوط لتنبّه إن لم يكن. والعامل يأخذه.
   BACKUP_DIR: /data/backups
   BACKUP_KEY: ${BACKUP_KEY:-}

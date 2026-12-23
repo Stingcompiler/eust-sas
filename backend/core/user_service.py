@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from core import access_service, audit, authority, notify, time
+from core import access_service, audit, authority, notify, push, time
 from core.errors import AppError
 from core.models import OrgSettings, User
 from core.roles import Role
@@ -25,10 +25,11 @@ def _check_password(password: str, user: User, field: str = "password") -> None:
 
 
 def _end_sessions(user: User) -> None:
-    """يُخرج الحساب من كل جلساته. الجلسات قليلة (عشرات المستخدمين)، فالمرور عليها مقبول."""
+    """يُخرج الحساب من كل جلساته، وتتوقف إشعارات أجهزته. الجلسات قليلة (عشرات المستخدمين)، فالمرور عليها مقبول."""
     for session in Session.objects.filter(expire_date__gte=time.now()).iterator():
         if session.get_decoded().get("_auth_user_id") == str(user.pk):
             session.delete()
+    push.forget(user)
 
 
 def _user_state(user: User) -> dict:

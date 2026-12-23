@@ -14,6 +14,7 @@ from time import sleep
 
 import pytest
 import yaml
+from py_vapid import Vapid02, b64urldecode
 
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = yaml.safe_load((ROOT / "compose.yml").read_text(encoding="utf-8"))
@@ -88,6 +89,10 @@ def test_production_env_is_complete_random_and_private(tmp_path):
     assert values["BACKUP_KEY"] and "DJANGO_DEBUG" not in values and "SECURE_COOKIES" not in values
     # السر لا يُطبع على الشاشة.
     assert values["BACKUP_KEY"] not in done.stdout + done.stderr
+    # مفتاح إشعارات الجهاز يقبله الموقِّع كما كتبه السكربت.
+    assert values["PUSH_KEY"] not in done.stdout + done.stderr
+    assert len(b64urldecode(values["PUSH_KEY"].encode())) == 32
+    Vapid02.from_string(values["PUSH_KEY"])
 
 
 def test_env_behind_a_front_server_names_the_local_port_and_no_certificate(tmp_path):

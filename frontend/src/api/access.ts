@@ -94,6 +94,25 @@ export function useConfirmations() {
   })
 }
 
+/**
+ * عدّاد القائمة الجانبية: ما يقف عند منصبي ولم أبتّ فيه، والموازنات المنتظِرة. عدد طلبات لا مبلغ.
+ * سؤال دوري لا يمدّ الجلسة. مفتاحه تحت مفتاح الطلبات، فيُعاد مع كل تأكيد.
+ */
+export function useConfirmationsCount(enabled: boolean) {
+  return useQuery({
+    queryKey: [...keys.confirmations, "count"],
+    queryFn: async ({ signal }) => {
+      const [requests, budgets] = await Promise.all([
+        apiRequest<Confirmations>("/api/confirmations/", { signal, passive: true }),
+        apiRequest<Schemas["BudgetPending"][]>("/api/budgets/pending/", { signal, passive: true }),
+      ])
+      return requests.items.filter((item) => !item.awaiting_other).length + budgets.length
+    },
+    enabled,
+    refetchInterval: 60_000,
+  })
+}
+
 export function useDelegationOptions(enabled: boolean) {
   return useQuery({
     queryKey: keys.delegationOptions,
