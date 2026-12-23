@@ -366,6 +366,8 @@ def restore(repository: Repository, snapshot: str, files_dir: Path) -> Restored:
     _extract(repository, chosen["id"], stored_files, files_dir)
 
     with _connect("owner") as connection:
+        # pg_restore لا يستعيد إحصاءات الجداول، وبدونها تبطؤ التقارير حتى يجمعها PostgreSQL وحده.
+        connection.execute("ANALYZE")
         now = facts(connection)
         if now != manifest["facts"]:
             differing = "، ".join(

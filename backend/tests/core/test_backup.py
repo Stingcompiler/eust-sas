@@ -133,6 +133,12 @@ def test_backup_restores_to_an_empty_database_with_the_same_balances(
             assert _trial("default") == before
             assert audit.verify_chain() == []
             assert attachments.path_for(stored.sha256).read_bytes() == PDF_BYTES
+            # الإحصاءات جُمعت مع الاستعادة (-1: لم تُجمع قط)، فلا تبطؤ التقارير بعدها.
+            with connections["owner"].cursor() as cursor:
+                cursor.execute(
+                    "SELECT reltuples FROM pg_class WHERE oid = 'ledger_journalline'::regclass"
+                )
+                assert cursor.fetchone()[0] > 0
             # الحماية عادت مع البيانات: دور التشغيل محدود، والمحفّز يوقف المالك (R63).
             call_command("check_runtime_role", stdout=StringIO())
             for alias in ("default", "owner"):
