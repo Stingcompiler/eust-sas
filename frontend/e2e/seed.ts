@@ -581,8 +581,8 @@ export function shiftAssetCost(by: string): void {
     `
 import os
 from decimal import Decimal
-from registers.models import FixedAsset
-card = FixedAsset.objects.exclude(status="PENDING").order_by("pk").first()
+from registers.models import OUT_OF_BOOKS, FixedAsset
+card = FixedAsset.objects.exclude(status__in=OUT_OF_BOOKS).order_by("pk").first()
 extra = Decimal(os.environ["E2E_COST"])
 FixedAsset.objects.filter(pk=card.pk).update(cost=card.cost + extra)
 `,

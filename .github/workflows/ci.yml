@@ -1,13 +1,13 @@
-# الفحص المستمر (TOOLING 5): make ci بترتيبه، وأي فشل يوقف ما بعده.
+# الفحص المستمر (TOOLING 5): خطوات make ci نفسها، موزعة على مهام متوازية ليقصر وقتها.
 name: ci
 on:
   push:
   pull_request:
 
 jobs:
-  ci:
+  checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -23,27 +23,46 @@ jobs:
       PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.12.15"
-      - uses: pnpm/action-setup@v4
-        with:
-          version: "12.4.2"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26"
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: nginx
-        run: sudo apt-get update && sudo apt-get install -y nginx-light restic && sudo systemctl stop nginx || true
-      - name: env and database roles
-        run: |
-          scripts/make-env.sh local
+      - uses: ./.github/actions/setup
+      - run: make lint
+      - run: make schema-check
+      - run: make test
+      - run: |
           set -a; . ./.env; set +a
-          sh deploy/db/init-roles.sh
-      - run: make install
+          cd backend && uv run python manage.py migrate --noinput
+      - run: make invariants
+
+  # اختبارات المتصفح: كل مجموعة بقاعدتها (scripts/e2e-groups.sh).
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [vouchers, spending, payables, banking, reports, update]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["54329:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "54329"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
       - run: cd frontend && pnpm exec playwright install --with-deps chromium
-      - run: make ci
+      - run: |
+          set -a; . ./.env; set +a
+          make build-frontend
+      - run: |
+          set -a; . ./.env; set +a
+          scripts/e2e-groups.sh ${{ matrix.group }}
 
   # صور الإنتاج نفسها: تُبنى (وبناء صورة nginx يفحص إعدادها)، ثم تؤخذ نسخة وتُجرَّب استعادتها.
   images:
@@ -58,6 +77,11 @@ jobs:
       - run: docker compose build
       - run: docker compose run --rm maintenance
       - run: docker compose up -d --wait backend worker
+      # بلا شهادة، لأنها تحتاج نطاقاً: الواجهة والـ API من حاوية nginx نفسها.
+      - run: |
+          docker compose run -d --no-deps --name site -e SITE_TLS=off -p 127.0.0.1:8080:80 nginx
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -H 'Host: example.test' http://127.0.0.1:8080/api/healthz/
+          curl -fsS -H 'Host: example.test' http://127.0.0.1:8080/ | grep -q '<html'
       - run: docker compose exec -T worker python manage.py backup_now
       - run: docker compose run --rm maintenance python manage.py restore_backup --rehearse
       - if: failure()

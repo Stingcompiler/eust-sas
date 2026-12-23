@@ -40,8 +40,8 @@ test-backend:
 test-frontend:
 	cd frontend && pnpm test
 
-e2e: ## اختبارات الواجهة على ناتج البناء خلف nginx
-	$(LOAD_ENV) $(ROOT)/scripts/e2e.sh
+e2e: ## اختبارات الواجهة على ناتج البناء خلف nginx، مجموعات (E2E_JOBS=3 لثلاث معاً)
+	$(LOAD_ENV) $(ROOT)/scripts/e2e-groups.sh
 
 lint: ## ruff وقواعد الخلفية الخاصة و ESLint وفحص الأنواع
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run python -m tools.lint_rules
