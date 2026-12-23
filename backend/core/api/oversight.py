@@ -61,6 +61,8 @@ ACTION_LABELS = {
     "BACKUP_REQUESTED": "طلب نسخة احتياطية",
     "BACKUP_DONE": "نسخة احتياطية ناجحة",
     "BACKUP_FAILED": "فشل نسخة احتياطية",
+    "RESTORE_REHEARSED": "تجربة استعادة ناجحة",
+    "SYSTEM_UPDATED": "تشغيل بناء جديد",
     "ROLE_REQUESTED": "طلب إسناد دور",
     "ROLE_CONFIRMED": "تأكيد إسناد دور",
     "ROLE_REJECTED": "رفض إسناد دور",
@@ -181,6 +183,7 @@ ACTION_LABELS = {
 
 # نوع السجل باسمه عند القارئ. ما لا اسم له يظهر برمزه.
 OBJECT_LABELS = {
+    "System": "النظام",
     "Account": "حساب في الشجرة",
     "AdvanceInstallment": "قسط سلفة",
     "Attachment": "مرفق",

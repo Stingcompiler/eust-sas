@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-import { PDF_FILE, VIEWER, login, minFontSize, password, sessionFor } from "./helpers"
+import { PDF_FILE, VIEWER, login, minFontSize, password, review, sessionFor } from "./helpers"
 import { seedStaff } from "./seed"
 
 const SYSADMIN = "e2e_sysadmin"
@@ -36,6 +36,39 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
 }
 
 const dialog = (page: Page) => page.getByRole("dialog")
+
+test("test_R31_dashboard_of_a_new_system_leads_the_admin_to_the_wizard", async ({ browser }) => {
+  const context = await sessionFor(browser, SYSADMIN)
+  const page = await context.newPage()
+  await page.goto("/")
+  const main = page.getByRole("main")
+  await expect(main.getByRole("heading", { name: "تقدّم الإعداد" })).toBeVisible()
+  await expect(main.getByText("الخطوة التالية")).toHaveCount(1)
+  await expect(main.getByRole("listitem").filter({ hasText: "المستخدمون وأدوارهم" })).toContainText(
+    "لم تبدأ"
+  )
+  await expect(main.getByRole("listitem").filter({ hasText: "أدوار توقيع شاغرة" })).toContainText(
+    "المدير المالي"
+  )
+  await expect(main.getByRole("listitem").filter({ hasText: "عامل المهام" })).toContainText("متوقف")
+  await review(page, "phase1-admin-dashboard-new")
+
+  // الهاتف: البطاقات تحت بعضها ولا تمرير أفقياً.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const spill = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  )
+  expect(spill).toBeLessThanOrEqual(0)
+  await page.screenshot({
+    path: `test-results/${process.env.E2E_LANE ?? "run"}-admin-dashboard-phone.png`,
+    fullPage: true,
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await main.getByRole("link", { name: "بيانات المؤسسة" }).click()
+  await expect(page.getByRole("heading", { name: "معالج الإعداد" })).toBeVisible()
+  await context.close()
+})
 
 test("setup wizard: org data, then the first dean by board decision without confirmation", async ({
   browser,

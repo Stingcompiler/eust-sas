@@ -13,6 +13,7 @@ from core import (
     authority,
     delegation_service,
     policy_service,
+    system_status,
     time,
     user_service,
 )
@@ -270,6 +271,7 @@ class SetupStatusSerializer(serializers.Serializer):
     users = serializers.IntegerField()
     roles_requested = serializers.IntegerField()
     roles_pending = serializers.IntegerField()
+    roles_done = serializers.BooleanField()
 
 
 class SetupStatusView(APIView):
@@ -278,17 +280,7 @@ class SetupStatusView(APIView):
     @extend_schema(operation_id="setup_status", responses={200: SetupStatusSerializer})
     def get(self, request):
         require_admin(request.user)
-        org = OrgSettings.load()
-        assignments = RoleAssignment.objects.exclude(role__in=[Role.SYS_ADMIN, Role.DEAN])
-        return Response(
-            {
-                "org_named": bool(org.name),
-                "dean_created": access_service.ever_had_dean(),
-                "users": User.objects.count(),
-                "roles_requested": assignments.count(),
-                "roles_pending": assignments.filter(status=RequestStatus.PENDING_DEAN).count(),
-            }
-        )
+        return Response(SetupStatusSerializer(system_status.admin_setup()).data)
 
 
 class FirstDeanSerializer(serializers.Serializer):

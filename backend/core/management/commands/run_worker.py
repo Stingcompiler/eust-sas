@@ -4,7 +4,7 @@ import time as clock
 
 from django.core.management.base import BaseCommand
 
-from core import jobs
+from core import jobs, system_status
 
 
 class Command(BaseCommand):
@@ -23,6 +23,7 @@ class Command(BaseCommand):
         if options["once"]:
             jobs.run_once(name)
             return
+        system_status.note_build()
         while not self._stop:
             worked = jobs.run_once(name)
             if not worked:

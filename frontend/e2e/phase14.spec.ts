@@ -66,6 +66,11 @@ test("test_backup_alert_after_48_hours_then_a_real_backup_clears_it", async ({ b
   await expect(page.getByRole("heading", { name: "لوحة التحكم" })).toBeVisible()
   await expect(page.locator("main [aria-busy=true]")).toHaveCount(0)
   await expect(page.getByRole("main").getByText("النسخ الاحتياطي")).toHaveCount(0)
+  // بطاقات الحالة تبقى حين لا تنبيه: النسخة التي أُخذت الآن ظاهرة على الخادم وخارجه.
+  const health = page.getByRole("listitem").filter({ hasText: "آخر نسخة" })
+  await expect(health).toHaveCount(2)
+  await expect(page.getByRole("heading", { name: "المستخدمون والأدوار" })).toBeVisible()
+  await review(page, "phase14-admin-dashboard")
   await context.close()
 })
 

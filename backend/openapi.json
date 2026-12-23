@@ -11205,7 +11205,7 @@
         "type": "object"
       },
       "ReportValueKindEnum": {
-        "description": "* `text` - نص\n* `code` - رمز\n* `money` - مبلغ\n* `count` - عدد\n* `rate` - سعر صرف\n* `percent` - نسبة\n* `date` - تاريخ\n* `month` - شهر\n* `datetime` - وقت",
+        "description": "* `text` - نص\n* `code` - رمز\n* `money` - مبلغ\n* `count` - عدد\n* `rate` - سعر صرف\n* `percent` - نسبة\n* `date` - تاريخ\n* `month` - شهر\n* `datetime` - وقت\n* `status` - حالة",
         "enum": [
           "text",
           "code",
@@ -11215,7 +11215,8 @@
           "percent",
           "date",
           "month",
-          "datetime"
+          "datetime",
+          "status"
         ],
         "type": "string"
       },
@@ -12660,6 +12661,9 @@
           "org_named": {
             "type": "boolean"
           },
+          "roles_done": {
+            "type": "boolean"
+          },
           "roles_pending": {
             "type": "integer"
           },
@@ -12673,6 +12677,7 @@
         "required": [
           "dean_created",
           "org_named",
+          "roles_done",
           "roles_pending",
           "roles_requested",
           "users"
@@ -13747,10 +13752,11 @@
         "type": "object"
       },
       "ToneEnum": {
-        "description": "* `` - عادي\n* `danger` - خطأ\n* `warning` - تنبيه",
+        "description": "* `` - عادي\n* `danger` - خطأ\n* `warning` - تنبيه\n* `success` - سليم",
         "enum": [
           "danger",
-          "warning"
+          "warning",
+          "success"
         ],
         "type": "string"
       },

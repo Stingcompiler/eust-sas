@@ -14,7 +14,7 @@ from django.db import connection, connections, transaction
 from django.db.utils import DatabaseError
 from freezegun import freeze_time
 
-from core import attachments, audit, backup, backup_service, jobs, time
+from core import attachments, audit, backup, backup_service, jobs, system_status, time
 from core.models import AuditLog, BackupRun, BackupStatus, Job, JobStatus, Notification
 from core.roles import Role
 from ledger import balances
@@ -113,6 +113,7 @@ def test_backup_restores_to_an_empty_database_with_the_same_balances(
         call_command("restore_backup", rehearse=True, stdout=out)
         assert "نجحت تجربة الاستعادة" in out.getvalue()
         assert _trial("default") == before
+        assert system_status.last_rehearsal() is not None
         with _maintenance() as admin:
             assert not admin.execute(
                 "SELECT 1 FROM pg_database WHERE datname LIKE '%\\_rehearsal'"

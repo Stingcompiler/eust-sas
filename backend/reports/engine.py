@@ -37,6 +37,7 @@ class Kind:
     DATE = "date"
     MONTH = "month"
     DATETIME = "datetime"
+    STATUS = "status"
 
     choices = [
         (TEXT, "نص"),
@@ -48,6 +49,7 @@ class Kind:
         (DATE, "تاريخ"),
         (MONTH, "شهر"),
         (DATETIME, "وقت"),
+        (STATUS, "حالة"),
     ]
 
 
@@ -66,8 +68,9 @@ class Tone:
     NONE = ""
     DANGER = "danger"
     WARNING = "warning"
+    SUCCESS = "success"
 
-    choices = [(NONE, "عادي"), (DANGER, "خطأ"), (WARNING, "تنبيه")]
+    choices = [(NONE, "عادي"), (DANGER, "خطأ"), (WARNING, "تنبيه"), (SUCCESS, "سليم")]
 
 
 @dataclass(frozen=True)

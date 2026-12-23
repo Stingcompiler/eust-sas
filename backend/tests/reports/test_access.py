@@ -88,13 +88,16 @@ def test_every_listed_report_opens_exports_and_the_rest_are_refused(office, role
             assert download(user, key).status_code == 200, key
 
 
-def test_system_admin_reads_no_report_and_no_dashboard_figure(office, settings):
+def test_R31_system_admin_reads_no_report_and_no_dashboard_figure(office, settings):
     settings.BACKUP_KEY, settings.BACKUP_TARGET = "key", "elsewhere"  # النسخ يعمل: لا تنبيه.
     flow.paid_payment(office)
     for key in REPORTS:
         assert get(office.admin, key).status_code == 403, key
     board = client_for(office.admin).get("/api/dashboard/").json()
-    assert board == {"tiles": [], "cards": []}
+    assert board["tiles"] == []
+    assert [card["key"] for card in board["cards"]] == ["setup", "health", "people"]
+    kinds = {row["kind"] for card in board["cards"] for row in card["rows"]}
+    assert kinds <= {"count", "status", "datetime", "code"}
 
 
 # ---------- التتبع من الرقم إلى السند ----------

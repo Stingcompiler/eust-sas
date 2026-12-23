@@ -5789,9 +5789,10 @@ export interface components {
          *     * `date` - تاريخ
          *     * `month` - شهر
          *     * `datetime` - وقت
+         *     * `status` - حالة
          * @enum {string}
          */
-        ReportValueKindEnum: "text" | "code" | "money" | "count" | "rate" | "percent" | "date" | "month" | "datetime";
+        ReportValueKindEnum: "text" | "code" | "money" | "count" | "rate" | "percent" | "date" | "month" | "datetime" | "status";
         /**
          * @description * `PENDING_DEAN` - بانتظار التأكيد
          *     * `ACTIVE` - سارٍ
@@ -6180,6 +6181,7 @@ export interface components {
         SetupStatus: {
             dean_created: boolean;
             org_named: boolean;
+            roles_done: boolean;
             roles_pending: number;
             roles_requested: number;
             users: number;
@@ -6503,9 +6505,10 @@ export interface components {
          * @description * `` - عادي
          *     * `danger` - خطأ
          *     * `warning` - تنبيه
+         *     * `success` - سليم
          * @enum {string}
          */
-        ToneEnum: "danger" | "warning";
+        ToneEnum: "danger" | "warning" | "success";
         TotpSetupResponse: {
             otpauth_url: string;
             secret: string;

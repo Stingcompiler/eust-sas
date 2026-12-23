@@ -121,8 +121,7 @@ export function SetupScreen() {
       </>
     )
   }
-  const rolesDone = data.roles_requested > 0 && data.roles_pending === 0
-  const order: boolean[] = [data.org_named, data.dean_created, rolesDone]
+  const order: boolean[] = [data.org_named, data.dean_created, data.roles_done]
   const firstOpen = order.indexOf(false)
   const state = (index: number): StepState =>
     order[index] ? "done" : index === firstOpen ? "current" : "pending"
@@ -137,7 +136,7 @@ export function SetupScreen() {
         steps={[
           { label: "1. بيانات المؤسسة", hint: "الاسم والعملة", state: state(0) },
           { label: "2. حساب العميد", hint: "بقرار مجلس الأمناء", state: state(1) },
-          { label: "3. المستخدمون وأدوارهم", hint: "تنتظر تأكيد العميد", state: state(2) },
+          { label: "3. المستخدمون وأدوارهم", hint: "لكل دور توقيع صاحبه", state: state(2) },
         ]}
       />
       <div className="flex flex-col gap-5">

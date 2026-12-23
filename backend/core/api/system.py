@@ -5,10 +5,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core import backup_service, time
+from core import backup_service, system_status, time
 from core.api.schemas import OrgPublicSerializer
 from core.authentication import SessionAuth
-from core.models import Notification, OrgSettings, WorkerHeartbeat
+from core.models import Notification, OrgSettings
 
 
 class HealthSerializer(serializers.Serializer):
@@ -32,12 +32,8 @@ class HealthView(APIView):
             db_ok = True
         except Exception:  # noqa: BLE001
             db_ok = False
-        beat = (
-            (WorkerHeartbeat.objects.order_by("-beat_at").values_list("beat_at", flat=True).first())
-            if db_ok
-            else None
-        )
-        worker_ok = beat is not None and (time.now() - beat).total_seconds() < 120
+        beat = system_status.worker_beat() if db_ok else None
+        worker_ok = system_status.is_alive(beat)
         last_backup = backup_service.last_success() if db_ok else None
         overdue = db_ok and backup_service.overdue()
         return Response(

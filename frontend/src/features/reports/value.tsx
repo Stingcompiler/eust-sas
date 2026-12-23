@@ -4,6 +4,7 @@ import Link from "next/link"
 import type { ReportTile, ValueKind } from "@/api/reports"
 import { Amount, Code, DateText, DateTimeText, MonthText } from "@/components/amount"
 import { SummaryTile, SummaryTiles } from "@/components/summary-tile"
+import { StatusBadge } from "@/components/ui/feedback"
 import { formatPercent, formatRate, isZero } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -46,6 +47,8 @@ export function Value({
       return <Code className={color}>{formatPercent(value)}</Code>
     case "rate":
       return <Code className={color}>{formatRate(value)}</Code>
+    case "status":
+      return <StatusBadge tone={tone || "neutral"}>{value}</StatusBadge>
     case "count":
     case "code":
       return <Code className={color}>{value}</Code>

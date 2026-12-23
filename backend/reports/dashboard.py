@@ -7,13 +7,24 @@
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from django.conf import settings
+from django.db.models import Q
+
+from accounts.models import FiscalYear
 from banking import reading as bank_reading
 from banking import services as banking
 from budgets import reporting
 from budgets.models import Budget, BudgetStatus
-from core import authority, backup_service, time
-from core.models import InvariantRun, User
-from core.roles import OVERSIGHT_ROLES, Role
+from core import authority, backup_service, system_status, time
+from core.models import (
+    BackupRun,
+    InvariantRun,
+    PermissionGrant,
+    RequestStatus,
+    RoleAssignment,
+    User,
+)
+from core.roles import OVERSIGHT_ROLES, TOTP_REQUIRED_ROLES, Role
 from custody import services as custody
 from custody import standing
 from ledger import balances
@@ -58,6 +69,10 @@ class Board:
         if rows:
             shown, more = rows[:CARD_ROWS], max(len(rows) - CARD_ROWS, 0)
             self.cards.append(Card(key, title, href, shown, more))
+
+    def status(self, key: str, title: str, href: str, rows: list[CardRow]) -> None:
+        """بطاقة حالة لمدير النظام: تظهر دائماً وبكل صفوفها، والسليم فيها سطر هادئ."""
+        self.cards.append(Card(key, title, href, rows))
 
 
 def _month_start(today):
@@ -250,8 +265,160 @@ def _backup(user: User, board: Board) -> None:
     board.card("backup", "النسخ الاحتياطي", "/admin/backups/", rows)
 
 
+def _state(
+    label: str, done: bool, yes: str, no: str, *, otherwise: str = Tone.NONE, **extra
+) -> CardRow:
+    tone = Tone.SUCCESS if done else otherwise
+    return CardRow(label, yes if done else no, kind=Kind.STATUS, tone=tone, **extra)
+
+
+def _setup(board: Board) -> None:
+    """القسم 19.1: خطوات مدير النظام الثلاث، ثم هل بدأ المدير المالي قسمه. لا تاريخ ولا رقم منه."""
+    setup, href = system_status.admin_setup(), "/admin/setup/"
+    steps = [
+        ("بيانات المؤسسة", setup.org_named, "الاسم والعملة."),
+        ("حساب العميد", setup.dean_created, "بقرار مرفق من مجلس الأمناء."),
+        (
+            "المستخدمون وأدوارهم",
+            setup.roles_done,
+            "أدوار تنتظر تأكيد العميد."
+            if setup.roles_pending
+            else "أدوار توقيع بلا صاحب: أنشئ الحسابات ثم اطلب أدوارها.",
+        ),
+    ]
+    financial = FiscalYear.objects.exists()
+    if financial and all(done for _, done, _ in steps):
+        rows = [_state("خطوات الإعداد", True, "اكتملت", "")]
+    else:
+        following = next((label for label, done, _ in steps if not done), None)
+        rows = [
+            _state(
+                label,
+                done,
+                "تمت",
+                "الخطوة التالية" if label == following else "لم تبدأ",
+                otherwise=Tone.WARNING if label == following else Tone.NONE,
+                hint="" if done else hint,
+                href=None if done else href,
+            )
+            for label, done, hint in steps
+        ]
+        rows.append(
+            _state(
+                "القسم المالي",
+                financial,
+                "بدأ",
+                "لم يبدأ",
+                hint="" if financial else "يفتحه المدير المالي من حسابه بعد تأكيد دوره.",
+            )
+        )
+    board.status("setup", "تقدّم الإعداد", href, rows)
+
+
+def _people(board: Board) -> None:
+    """الحسابات وأدوارها: عمل مدير النظام (القسم 17.1). ما عدده صفر لا يُذكر."""
+    active = User.objects.filter(is_active=True)
+    vacant = system_status.vacant_signing_roles()
+    pending = RoleAssignment.objects.filter(status=RequestStatus.PENDING_DEAN)
+    # استبدال العميد لا يؤكده العميد (D38).
+    replacing = pending.filter(replaces_dean=True).count()
+    waiting = pending.filter(replaces_dean=False).count()
+    waiting += PermissionGrant.objects.filter(status=RequestStatus.PENDING_DEAN).count()
+    # من لم يدخل قط يُطلب منه التحقق عند أول دخول، فلا يُعد مرتين.
+    unverified = (
+        active.filter(Q(is_deputy=True) | Q(role__in=TOTP_REQUIRED_ROLES), last_login__isnull=False)
+        .exclude(totpdevice__confirmed=True)
+        .count()
+    )
+    users, access = "/admin/users/", "/admin/access/"
+    counted = [
+        ("أدوار توقيع شاغرة", len(vacant), "، ".join(r.label for r in vacant), access),
+        ("طلبات تنتظر تأكيد العميد", waiting, "إسناد أدوار ومنح صلاحيات.", access),
+        (
+            "طلب استبدال العميد",
+            replacing,
+            "يؤكده الوكيل والمدير المالي معاً، لا العميد. إن لم تقصده فاسحبه.",
+            access,
+        ),
+        ("حسابات لم تدخل قط", active.filter(last_login__isnull=True).count(), "", users),
+        ("حسابات بلا تحقق بخطوتين", unverified, "وهو إلزامي لأدوارها.", users),
+        (
+            "حسابات مقفلة الآن",
+            active.filter(locked_until__gt=time.now()).count(),
+            "بعد محاولات دخول فاشلة.",
+            users,
+        ),
+    ]
+    rows = [CardRow("الحسابات الفاعلة", active.count(), kind=Kind.COUNT)]
+    found = [
+        CardRow(label, count, kind=Kind.COUNT, hint=hint, tone=Tone.WARNING, href=href)
+        for label, count, hint, href in counted
+        if count
+    ]
+    rows += found or [_state("الأدوار والدخول", True, "لا شيء يستدعي النظر", "")]
+    if acting := authority.effective_delegations().count():
+        rows.append(CardRow("إنابات سارية", acting, kind=Kind.COUNT, href="/delegations/"))
+    board.status("people", "المستخدمون والأدوار", users, rows)
+
+
+def _moment(label: str, at, missing: str, **extra) -> CardRow:
+    if at is None:
+        return CardRow(label, missing, kind=Kind.STATUS, **extra)
+    return CardRow(label, at, kind=Kind.DATETIME, **extra)
+
+
+def _health(board: Board) -> None:
+    """هل يعمل النظام وحده. الثابت المكسور يُذكر عدده: رسالته قد تحمل مبلغاً (R31)."""
+    beat, run = system_status.worker_beat(), InvariantRun.objects.first()
+    backups = "/admin/backups/"
+    rows = [_moment("آخر نسخة ناجحة", backup_service.last_success(), "لم تُؤخذ بعد", href=backups)]
+    if settings.BACKUP_TARGET:
+        sent = BackupRun.objects.filter(external_at__isnull=False).order_by("-external_at").first()
+        rows.append(
+            _moment("آخر نسخة خارج الخادم", sent and sent.external_at, "لم تصل بعد", href=backups)
+        )
+    rows += [
+        _moment("آخر تجربة استعادة", system_status.last_rehearsal(), "لم تُجرَ بعد"),
+        _state(
+            "عامل المهام",
+            system_status.is_alive(beat),
+            "يعمل",
+            "متوقف",
+            otherwise=Tone.DANGER,
+            hint=""
+            if system_status.is_alive(beat)
+            else "النسخ والفحص الليلي لا يعملان حتى يعود. راجع الخادم.",
+        ),
+    ]
+    if run is None:
+        rows.append(_moment("الفحص الليلي", None, "لم يُجرَ بعد"))
+    else:
+        rows.append(
+            _state(
+                "الفحص الليلي",
+                not run.broken,
+                "سليم",
+                f"مكسور: {len(run.broken)}",
+                otherwise=Tone.DANGER,
+                hint="تفصيله عند المدير المالي والمراجع الداخلي." if run.broken else "",
+            )
+        )
+    since = system_status.updated_at()
+    rows.append(CardRow("البناء العامل", settings.BUILD_ID, kind=Kind.CODE))
+    if since:
+        rows.append(CardRow("يعمل منذ", since, kind=Kind.DATETIME))
+    board.status("health", "صحة النظام", backups, rows)
+
+
+def _admin(user: User, board: Board) -> None:
+    if authority.reading_role(user) == Role.SYS_ADMIN:
+        _setup(board)
+        _health(board)
+        _people(board)
+
+
 def board_for(user: User) -> Board:
     board = Board()
-    for part in (_backup, _invariants, _cash, _custody, _budget, _dues, _banks, _leases):
+    for part in (_backup, _admin, _invariants, _cash, _custody, _budget, _dues, _banks, _leases):
         part(user, board)
     return board

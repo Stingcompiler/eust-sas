@@ -23,6 +23,7 @@ def test_setup_wizard_admin_section_in_order(db):
         "users": 1,
         "roles_requested": 0,
         "roles_pending": 0,
+        "roles_done": False,
     }
     # 1. بيانات المؤسسة.
     saved = client.put(

@@ -3,7 +3,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from core import backup
+from core import backup, system_status
 
 
 class Command(BaseCommand):
@@ -36,6 +36,7 @@ class Command(BaseCommand):
             if options["rehearse"]:
                 with backup.rehearsal() as folder:
                     done = self._restore(repository, options["snapshot"], folder)
+                system_status.note_rehearsal(done.snapshot, external=options["external"])
             else:
                 done = self._restore(repository, options["snapshot"], Path(settings.FILES_DIR))
         except backup.BackupError as error:
