@@ -4,4 +4,5 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   msw: false
-  esbuild: set this to true or false
+  # يعمل ببرنامجه الجاهز من الاعتمادية الاختيارية، فلا حاجة إلى سكربت تنصيبه.
+  esbuild: false
