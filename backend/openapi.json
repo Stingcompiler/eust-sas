@@ -6993,6 +6993,9 @@
           "ui_theme": {
             "$ref": "#/components/schemas/UiThemeEnum"
           },
+          "ui_weight": {
+            "$ref": "#/components/schemas/UiWeightEnum"
+          },
           "unread_notifications": {
             "type": "integer"
           },
@@ -7009,6 +7012,7 @@
           "permissions",
           "today",
           "ui_theme",
+          "ui_weight",
           "unread_notifications",
           "user"
         ],
@@ -8470,6 +8474,9 @@
         "properties": {
           "ui_theme": {
             "$ref": "#/components/schemas/UiThemeEnum"
+          },
+          "ui_weight": {
+            "$ref": "#/components/schemas/UiWeightEnum"
           }
         },
         "type": "object"
@@ -10029,10 +10036,14 @@
         "properties": {
           "ui_theme": {
             "$ref": "#/components/schemas/UiThemeEnum"
+          },
+          "ui_weight": {
+            "$ref": "#/components/schemas/UiWeightEnum"
           }
         },
         "required": [
-          "ui_theme"
+          "ui_theme",
+          "ui_weight"
         ],
         "type": "object"
       },
@@ -14112,6 +14123,15 @@
           "SYSTEM",
           "LIGHT",
           "DARK"
+        ],
+        "type": "string"
+      },
+      "UiWeightEnum": {
+        "description": "* `NORMAL` - NORMAL\n* `MEDIUM` - MEDIUM\n* `HEAVY` - HEAVY",
+        "enum": [
+          "NORMAL",
+          "MEDIUM",
+          "HEAVY"
         ],
         "type": "string"
       },

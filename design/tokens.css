@@ -183,6 +183,18 @@
   --inverse-text: #FFFFFF;
 }
 
+/* ---------- وزن الخط باختيار صاحب الحساب (السؤال 265) ----------
+ * الأوزان المحمَّلة من 400 إلى 700 وحدها. العناوين والمجاميع تبقى الأثقل أو مثله، ويميّزها حجمها ومكانها.
+ * الشاشة وحدها: الورقة واحدة لكل المستخدمين. */
+@media screen {
+  :root[data-weight="medium"] {
+    --weight-regular: 500; --weight-medium: 600; --weight-semibold: 700;
+  }
+  :root[data-weight="heavy"] {
+    --weight-regular: 600; --weight-medium: 700; --weight-semibold: 700;
+  }
+}
+
 /* ---------- الطباعة دائماً بالوضع الفاتح ---------- */
 @media print {
   :root, :root[data-theme="dark"] {

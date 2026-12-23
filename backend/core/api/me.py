@@ -51,6 +51,7 @@ def build_me(request) -> dict:
             {"year": year.year, "status": year.status} for year in fiscal_service.open_years()
         ],
         "ui_theme": user.ui_theme,
+        "ui_weight": user.ui_weight,
         "today": time.today(),
         "unread_notifications": Notification.objects.filter(
             user=user, read_at__isnull=True

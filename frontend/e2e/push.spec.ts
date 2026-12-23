@@ -97,8 +97,9 @@ test("a role request reaches the dean as numbers on the bell, the menu and the t
   await admin.getByRole("button", { name: "طلب إسناد دور" }).click()
   await dialog(admin).getByLabel("المستخدم").selectOption({ label: NEWCOMER })
   // العميد ليس في قائمة الأدوار، ولا يُطلب قرار مجلس لتعيين موظف.
-  const roles = await dialog(admin).getByLabel("الدور").locator("option").allTextContents()
-  expect(roles).toContain("قراءة فقط")
+  const options = dialog(admin).getByLabel("الدور").locator("option")
+  await expect(options.filter({ hasText: "قراءة فقط" })).toHaveCount(1)
+  const roles = await options.allTextContents()
   expect(roles).not.toContain("العميد")
   await expect(dialog(admin).getByText("قرار مجلس الأمناء", { exact: true })).toHaveCount(0)
   await dialog(admin).getByLabel("الدور").selectOption({ label: "قراءة فقط" })

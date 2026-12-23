@@ -9,6 +9,7 @@ import { apiRequest } from "@/api/client"
 export type Me = components["schemas"]["Me"]
 export type NavGroup = components["schemas"]["NavGroup"]
 export type UiTheme = components["schemas"]["UiThemeEnum"]
+export type UiWeight = Me["ui_weight"]
 export type LoginResponse = components["schemas"]["LoginResponse"]
 export type TotpSetup = components["schemas"]["TotpSetupResponse"]
 export type NotificationList = components["schemas"]["NotificationList"]
@@ -63,6 +64,11 @@ export const authApi = {
     apiRequest<components["schemas"]["Preferences"]>("/api/auth/me/preferences/", {
       method: "PATCH",
       body: { ui_theme },
+    }),
+  setWeight: (ui_weight: UiWeight) =>
+    apiRequest<components["schemas"]["Preferences"]>("/api/auth/me/preferences/", {
+      method: "PATCH",
+      body: { ui_weight },
     }),
   markRead: (ids: number[]) =>
     apiRequest<void>("/api/notifications/read/", { method: "POST", body: { ids } }),

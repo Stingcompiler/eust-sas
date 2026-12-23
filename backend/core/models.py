@@ -26,6 +26,14 @@ class Timestamped(models.Model):
         super().save(*args, **kwargs)
 
 
+class UiWeight(models.TextChoices):
+    """وزن خط الواجهة لصاحب الحساب وحده (السؤال 265)."""
+
+    NORMAL = "NORMAL", "عادي"
+    MEDIUM = "MEDIUM", "متوسط"
+    HEAVY = "HEAVY", "عريض"
+
+
 class UiTheme(models.TextChoices):
     SYSTEM = "SYSTEM", "إعداد الجهاز"
     LIGHT = "LIGHT", "فاتح"
@@ -55,6 +63,7 @@ class User(Timestamped, AbstractBaseUser):
     reserve_committee_member = models.BooleanField(default=False)
     # تفضيل عرض شخصي: لا يُكتب في سجل التدقيق (R15، D50).
     ui_theme = models.CharField(max_length=8, choices=UiTheme.choices, default=UiTheme.SYSTEM)
+    ui_weight = models.CharField(max_length=8, choices=UiWeight.choices, default=UiWeight.NORMAL)
     # القفل بعد 5 محاولات فاشلة (القسم 3.2).
     failed_login_count = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)

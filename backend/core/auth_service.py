@@ -9,7 +9,7 @@ from django_otp import login as otp_login
 
 from core import audit, time, totp
 from core.errors import AppError
-from core.models import UiTheme, User
+from core.models import UiTheme, UiWeight, User
 from core.roles import totp_required
 
 
@@ -141,9 +141,19 @@ def end_session(request) -> None:
     logout(request)
 
 
-def set_ui_theme(user: User, theme: str) -> None:
-    """تفضيل عرض شخصي (D50): يُحفظ في الحساب، ولا يُكتب في سجل التدقيق (R15)."""
-    if theme not in UiTheme.values:
-        raise AppError("INVALID_THEME", "اختيار الوضع غير معروف.")
-    User.objects.filter(pk=user.pk).update(ui_theme=theme, updated_at=time.now())
-    user.ui_theme = theme
+def set_preferences(user: User, *, theme: str | None = None, weight: str | None = None) -> None:
+    """تفضيل عرض شخصي (D50، السؤال 265): يُحفظ في حساب صاحبه، ولا يُكتب في سجل التدقيق (R15)."""
+    changes = {}
+    if theme is not None:
+        if theme not in UiTheme.values:
+            raise AppError("INVALID_THEME", "اختيار الوضع غير معروف.")
+        changes["ui_theme"] = theme
+    if weight is not None:
+        if weight not in UiWeight.values:
+            raise AppError("INVALID_WEIGHT", "اختيار وزن الخط غير معروف.")
+        changes["ui_weight"] = weight
+    if not changes:
+        raise AppError("NO_PREFERENCE", "لا تفضيل في الطلب.")
+    User.objects.filter(pk=user.pk).update(**changes, updated_at=time.now())
+    for field, value in changes.items():
+        setattr(user, field, value)

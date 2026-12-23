@@ -168,6 +168,44 @@ def test_ui_theme_persists_across_new_login(client):
     assert fresh.get("/api/auth/me/").json()["ui_theme"] == "DARK"
 
 
+def test_font_weight_belongs_to_its_owner_alone(client):
+    """السؤال 265: يتبع صاحبه إلى أي جهاز، ولا يصل غيره، ولا يغيّر تفضيله الآخر."""
+    owner = UserFactory(username="clerk", role=Role.EXPENSE_CLERK, ui_theme="DARK")
+    other = UserFactory(username="other", role=Role.EXPENSE_CLERK)
+    _login(client, "clerk")
+    assert client.get("/api/auth/me/").json()["ui_weight"] == "NORMAL"
+    audited = AuditLog.objects.count()
+    response = client.patch(
+        "/api/auth/me/preferences/",
+        # رقم مستخدم آخر في الطلب لا أثر له: التفضيل لصاحب الجلسة وحده.
+        {"ui_weight": "HEAVY", "user": other.pk, "username": "other"},
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    assert response.json() == {"ui_theme": "DARK", "ui_weight": "HEAVY"}
+    assert AuditLog.objects.count() == audited
+    fresh = Client()
+    _login(fresh, "clerk")
+    assert fresh.get("/api/auth/me/").json()["ui_weight"] == "HEAVY"
+    # الجهاز نفسه يدخل منه مستخدم آخر.
+    client.post("/api/auth/logout/")
+    _login(client, "other")
+    assert client.get("/api/auth/me/").json()["ui_weight"] == "NORMAL"
+    owner.refresh_from_db()
+    other.refresh_from_db()
+    assert (owner.ui_weight, other.ui_weight) == ("HEAVY", "NORMAL")
+
+
+@pytest.mark.parametrize("body", [{}, {"ui_weight": "900"}, {"ui_weight": None}])
+def test_font_weight_rejects_what_is_not_offered(client, body):
+    user = UserFactory(username="clerk", role=Role.EXPENSE_CLERK)
+    _login(client, "clerk")
+    response = client.patch("/api/auth/me/preferences/", body, content_type="application/json")
+    assert response.status_code == 400
+    user.refresh_from_db()
+    assert user.ui_weight == "NORMAL"
+
+
 def test_login_requires_csrf_token():
     UserFactory(username="clerk")
     strict = Client(enforce_csrf_checks=True)

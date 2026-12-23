@@ -4643,6 +4643,7 @@ export interface components {
             /** Format: date */
             today: string;
             ui_theme: components["schemas"]["UiThemeEnum"];
+            ui_weight: components["schemas"]["UiWeightEnum"];
             unread_notifications: number;
             user: components["schemas"]["MeUser"];
         };
@@ -5110,6 +5111,7 @@ export interface components {
         };
         PatchedPreferencesRequest: {
             ui_theme?: components["schemas"]["UiThemeEnum"];
+            ui_weight?: components["schemas"]["UiWeightEnum"];
         };
         PathDecision: {
             readonly chosen_path: components["schemas"]["CustodySettlementPathEnum"];
@@ -5540,6 +5542,7 @@ export interface components {
         };
         Preferences: {
             ui_theme: components["schemas"]["UiThemeEnum"];
+            ui_weight: components["schemas"]["UiWeightEnum"];
         };
         Premises: {
             id: number;
@@ -6670,6 +6673,13 @@ export interface components {
          * @enum {string}
          */
         UiThemeEnum: "SYSTEM" | "LIGHT" | "DARK";
+        /**
+         * @description * `NORMAL` - NORMAL
+         *     * `MEDIUM` - MEDIUM
+         *     * `HEAVY` - HEAVY
+         * @enum {string}
+         */
+        UiWeightEnum: "NORMAL" | "MEDIUM" | "HEAVY";
         UploadRequest: {
             /** Format: binary */
             file: string;

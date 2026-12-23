@@ -301,7 +301,7 @@ private_fixtures/  # مستثنى من git
 - `overtime_mode`: `IN_PAYROLL` | `SEPARATE_VOUCHER` (افتراضي `IN_PAYROLL`)
 - `offline_payment_policy`: `STOP` | `PAPER_THEN_ENTER` (افتراضي `STOP`)
 
-**User**: `username`, `full_name`, `role`, `is_active`, `is_deputy`, `totp_secret`, `must_change_password`, `reserve_committee_member` (bool), `ui_theme` (`SYSTEM` | `LIGHT` | `DARK`، افتراضي `SYSTEM`؛ يغيّره المستخدم لنفسه، D50).
+**User**: `username`, `full_name`, `role`, `is_active`, `is_deputy`, `totp_secret`, `must_change_password`, `reserve_committee_member` (bool), `ui_theme` (`SYSTEM` | `LIGHT` | `DARK`، افتراضي `SYSTEM`؛ يغيّره المستخدم لنفسه، D50)، `ui_weight` (`NORMAL` | `MEDIUM` | `HEAVY`، افتراضي `NORMAL`؛ وزن الخط، يغيّره المستخدم لنفسه، السؤال 265).
 
 `role` واحد من:
 
@@ -782,7 +782,7 @@ private_fixtures/  # مستثنى من git
 | R12 | تسوية العهدة لا تتجاوز الرصيد غير المسوّى لذلك الأمين. |
 | R13 | الحساب الذي عليه قيود لا يُحذف (يُعطَّل فقط) ولا يتغير نوعه ولا طبيعته ولا عملته. |
 | R14 | التاريخ يُخزَّن كـ `DATE`، يُعرض ويُدخل بصيغة `DD/MM/YYYY` بتحليل صريح (اليوم أولاً). |
-| R15 | كل تغيير حالة أو قيمة يُكتب في `AuditLog`، والسجل سلسلة بصمات لا تنكسر. تفضيل العرض الشخصي (`ui_theme`) ليس من بيانات النظام ولا يُسجَّل. |
+| R15 | كل تغيير حالة أو قيمة يُكتب في `AuditLog`، والسجل سلسلة بصمات لا تنكسر. تفضيل العرض الشخصي (`ui_theme` و`ui_weight`) ليس من بيانات النظام ولا يُسجَّل. |
 | R16 | مخرجات OCR اقتراح فقط. لا يُحفظ شيء في سند بدون مراجعة بشرية. |
 | R17 | بنية الشجرة ثابتة: حساب الترحيل في المستوى الرابع فقط، رمزه 5 أرقام تبدأ برمز فئته. |
 | R18 | السطر على حساب `requires_payee` لا يُقبل بلا مستفيد، في السند وفي القيد. |

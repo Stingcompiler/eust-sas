@@ -149,7 +149,8 @@ class MeView(APIView):
 
 
 class PreferencesSerializer(serializers.Serializer):
-    ui_theme = serializers.ChoiceField(choices=["SYSTEM", "LIGHT", "DARK"])
+    ui_theme = serializers.ChoiceField(choices=["SYSTEM", "LIGHT", "DARK"], required=False)
+    ui_weight = serializers.ChoiceField(choices=["NORMAL", "MEDIUM", "HEAVY"], required=False)
 
 
 class PreferencesView(APIView):
@@ -164,6 +165,7 @@ class PreferencesView(APIView):
                 "Preferences",
                 {
                     "ui_theme": serializers.ChoiceField(choices=["SYSTEM", "LIGHT", "DARK"]),
+                    "ui_weight": serializers.ChoiceField(choices=["NORMAL", "MEDIUM", "HEAVY"]),
                 },
             )
         },
@@ -171,8 +173,13 @@ class PreferencesView(APIView):
     def patch(self, request):
         data = PreferencesSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        auth_service.set_ui_theme(request.user, data.validated_data["ui_theme"])
-        return Response({"ui_theme": request.user.ui_theme})
+        user = request.user
+        auth_service.set_preferences(
+            user,
+            theme=data.validated_data.get("ui_theme"),
+            weight=data.validated_data.get("ui_weight"),
+        )
+        return Response({"ui_theme": user.ui_theme, "ui_weight": user.ui_weight})
 
 
 class PasswordChangeSerializer(serializers.Serializer):

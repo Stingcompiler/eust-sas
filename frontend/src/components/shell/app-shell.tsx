@@ -15,7 +15,15 @@ import {
   UserIcon,
 } from "lucide-react"
 
-import { authApi, queryKeys, useMe, useNotifications, type Me, type UiTheme } from "@/api/auth"
+import {
+  authApi,
+  queryKeys,
+  useMe,
+  useNotifications,
+  type Me,
+  type UiTheme,
+  type UiWeight,
+} from "@/api/auth"
 import { ConnectionLostError, isUnauthenticated } from "@/api/client"
 import { useConfirmationsCount } from "@/api/access"
 import { useInboxCount } from "@/api/vouchers"
@@ -465,6 +473,21 @@ function ShellSkeleton() {
 }
 
 /**
+ * وزن الخط من حساب المستخدم (السؤال 265). لا يُحفظ في الجهاز، ويُزال عند الخروج من الهيكل:
+ * جهاز مشترك لا يحمل اختيار مستخدم إلى شاشة الدخول ولا إلى من بعده.
+ */
+function useAccountWeight(weight: UiWeight | undefined) {
+  React.useLayoutEffect(() => {
+    if (!weight || weight === "NORMAL") return
+    const root = document.documentElement
+    root.dataset.weight = weight.toLowerCase()
+    return () => {
+      delete root.dataset.weight
+    }
+  }, [weight])
+}
+
+/**
  * الهيكل العام (DESIGN_SYSTEM 6): شريط جانبي 248 وشريط علوي 60.
  * عند التحميل يطلب /api/auth/me/: 401 يحوّل إلى الدخول، وخطأ الشبكة يعرض صفحة الانقطاع.
  */
@@ -480,6 +503,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (me.data) applyTheme(me.data.ui_theme)
   }, [me.data])
+
+  useAccountWeight(me.data?.ui_weight)
 
   if (!me.data) {
     if (me.error instanceof ConnectionLostError) {

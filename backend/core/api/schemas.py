@@ -64,6 +64,7 @@ class MeSerializer(serializers.Serializer):
     nav = NavGroupSerializer(many=True)
     open_years = OpenYearSerializer(many=True)
     ui_theme = serializers.ChoiceField(choices=["SYSTEM", "LIGHT", "DARK"])
+    ui_weight = serializers.ChoiceField(choices=["NORMAL", "MEDIUM", "HEAVY"])
     today = serializers.DateField()
     unread_notifications = serializers.IntegerField()
     org = OrgPublicSerializer()

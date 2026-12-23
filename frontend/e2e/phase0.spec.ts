@@ -4,7 +4,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-import { ADMIN, lightToken, login, minFontSize, password, totp } from "./helpers"
+import { ADMIN, lightToken, login, minFontSize, password, totp, VIEWER } from "./helpers"
 
 async function setMode(page: Page, mode: "light" | "dark") {
   const current = await page.locator("html").getAttribute("data-theme")
@@ -57,6 +57,26 @@ test.describe("الاتجاه والخط والوضعان", () => {
     await expect(code).toHaveCSS("unicode-bidi", "isolate")
     await expect(code).toHaveText(/^\d{2}\/\d{2}\/\d{4}$/)
   })
+})
+
+test("a sign-in before the page's code arrives never puts the password in the address", async ({
+  page,
+}) => {
+  const asked: string[] = []
+  page.on("request", (request) => asked.push(`${request.method()} ${request.url()}`))
+  await page.route("**/_next/**/*.js", (route) => route.abort())
+  await page.goto("/login/")
+  await page.getByLabel("اسم المستخدم").fill(VIEWER)
+  await page.getByLabel("كلمة المرور").fill("not-a-real-one")
+  await expect(page.getByRole("button", { name: "دخول" })).toBeDisabled()
+  await page.getByLabel("كلمة المرور").press("Enter")
+  // ولو أُرسل النموذج رغم ذلك فليس في العنوان.
+  const sent = page.waitForRequest((request) => request.isNavigationRequest())
+  await page.evaluate(() => document.querySelector("form")!.submit())
+  expect((await sent).method()).toBe("POST")
+  await page.waitForLoadState()
+  expect(asked.filter((line) => line.includes("not-a-real-one"))).toEqual([])
+  expect(page.url()).not.toContain("not-a-real-one")
 })
 
 test("theme choice is saved to the account and returns after a new login", async ({ browser }) => {

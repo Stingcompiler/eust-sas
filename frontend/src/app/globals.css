@@ -265,6 +265,7 @@
   html {
     font-family: var(--font-sans);
     font-size: 100%;
+    font-weight: var(--weight-regular);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
     background: var(--bg);

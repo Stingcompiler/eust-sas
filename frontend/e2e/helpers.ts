@@ -134,13 +134,26 @@ export async function review(page: Page, name: string): Promise<void> {
     })
     const { size, sample } = await minFontSize(page)
     expect(size, `${name}: أصغر نص: ${sample}`).toBeGreaterThanOrEqual(14)
-    // مبلغ بعشرات المليارات وبكسوره يبقى داخل مربعه.
-    const spilled = await page
-      .locator("main dl > div")
-      .evaluateAll((tiles) =>
-        tiles.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent)
-      )
-    expect(spilled, `${name}: ما خرج من مربعه`).toEqual([])
+    // مبلغ بعشرات المليارات وبكسوره يبقى داخل مربعه، وبأعرض وزن يختاره المستخدم أيضاً (السؤال 265).
+    for (const weight of [null, "heavy"]) {
+      const { spilled, wide } = await page.evaluate((value) => {
+        const root = document.documentElement
+        const before = root.dataset.weight
+        if (value) root.dataset.weight = value
+        const tiles = [...document.querySelectorAll("main dl > div")]
+        const result = {
+          spilled: tiles
+            .filter((el) => el.scrollWidth > el.clientWidth)
+            .map((el) => el.textContent),
+          wide: root.scrollWidth - root.clientWidth,
+        }
+        if (before) root.dataset.weight = before
+        else delete root.dataset.weight
+        return result
+      }, weight)
+      expect(spilled, `${name} ${weight ?? ""}: ما خرج من مربعه`).toEqual([])
+      expect(wide, `${name} ${weight ?? ""}: تمرير أفقي في الصفحة`).toBeLessThanOrEqual(0)
+    }
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()
     expect(
       result.violations.map(

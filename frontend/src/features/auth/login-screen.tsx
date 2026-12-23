@@ -37,8 +37,16 @@ function PasswordStep({ onNext }: { onNext: (result: LoginResponse) => void }) {
     onSuccess: onNext,
   })
   const fieldErrors = login.error instanceof ApiError ? login.error.fields : {}
+  // الصفحة تصل قبل كودها. ضغطة قبله يرسلها المتصفح بنفسه ويكتب كلمة المرور في العنوان، فالزر معطَّل
+  // حتى يعمل الكود، و method="post" يبقيها خارج العنوان مهما حدث.
+  const ready = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  )
   return (
     <form
+      method="post"
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
@@ -74,7 +82,7 @@ function PasswordStep({ onNext }: { onNext: (result: LoginResponse) => void }) {
       </Field>
       {login.error ? <InlineMessage tone="danger">{errorText(login.error)}</InlineMessage> : null}
       <DisabledReason reason={offline}>
-        <Button type="submit" loading={login.isPending} className="w-full">
+        <Button type="submit" loading={login.isPending} disabled={!ready} className="w-full">
           دخول
         </Button>
       </DisabledReason>
