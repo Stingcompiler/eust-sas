@@ -65,7 +65,7 @@ def test_backup_client_matches_the_database_server():
 
 def test_every_variable_is_named_in_env_example():
     named = set(re.findall(r"^([A-Z0-9_]+)=", _read(".env.example"), re.M))
-    used = set(re.findall(r"\$\{([A-Z0-9_]+)", _read("compose.yml")))
+    used = set(re.findall(r"\$\{([A-Z0-9_]+)", _read("compose.yml") + _read("compose.proxy.yml")))
     assert used <= named, used - named
     secrets = re.findall(r"^\w*(?:PASSWORD|SECRET|KEY)\w*=(.*)$", _read(".env.example"), re.M)
     assert set(secrets) == {""}
@@ -88,6 +88,32 @@ def test_production_env_is_complete_random_and_private(tmp_path):
     assert values["BACKUP_KEY"] and "DJANGO_DEBUG" not in values and "SECURE_COOKIES" not in values
     # السر لا يُطبع على الشاشة.
     assert values["BACKUP_KEY"] not in done.stdout + done.stderr
+
+
+def test_env_behind_a_front_server_names_the_local_port_and_no_certificate(tmp_path):
+    done = _env_file(tmp_path, "proxy", "finance.example.test", "8600")
+    assert done.returncode == 0, done.stderr
+    path = tmp_path / ".env"
+    assert path.stat().st_mode & 0o077 == 0
+    values = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", path.read_text(encoding="utf-8"), re.M))
+    assert values["COMPOSE_FILE"] == "compose.yml:compose.proxy.yml"
+    assert values["SITE_PORT"] == "8600" and "ACME_CONTACT" not in values
+    for name in re.findall(r"\$\{([A-Z0-9_]+):\?\}", _read("compose.yml")):
+        assert values[name], name
+    assert values["BACKUP_KEY"] not in done.stdout + done.stderr
+
+
+def test_env_behind_a_front_server_refuses_a_port_that_is_not_a_number(tmp_path):
+    assert _env_file(tmp_path, "proxy", "finance.example.test", "80:80").returncode != 0
+    assert not (tmp_path / ".env").exists()
+
+
+def test_behind_a_front_server_the_site_is_published_on_this_machine_only():
+    """الخادم الأمامي يحمل الشهادة: الموقع على 127.0.0.1 وحده، والخدمات العاملة كما هي."""
+    proxy = _read("compose.proxy.yml")
+    assert re.findall(r"^  (\w+):$", proxy, re.M) == ["nginx"]
+    assert re.search(r'ports: !override\n\s+- "127\.0\.0\.1:\$\{SITE_PORT:\?\}:80"\n', proxy)
+    assert "SITE_TLS: proxy" in proxy and "443" not in proxy
 
 
 # ---------- HTTPS: الإعداد نفسه على nginx فعلي، وشهادة اختبار مكان وحدة ACME ----------
@@ -120,6 +146,8 @@ def _site(tmp_path: Path, **env) -> subprocess.CompletedProcess:
             "ACME_CONTACT": "ops@example.test",
             "ACME_DIRECTORY": "http://plain.test/",
         },
+        {"SITE_DOMAIN": DOMAIN, "ACME_CONTACT": "ops@example.test", "SITE_TLS": "maybe"},
+        {"SITE_DOMAIN": f"{DOMAIN}; root /", "SITE_TLS": "proxy"},
     ],
 )
 def test_nginx_refuses_to_start_with_missing_or_unsafe_settings(tmp_path, env):
@@ -157,20 +185,82 @@ class _Backend(http.server.BaseHTTPRequestHandler):
         pass
 
 
-@pytest.fixture
-def https_site(tmp_path):
-    if _nginx_version() < (1, 27, 3) or not shutil.which("node"):
-        pytest.skip("يحتاج nginx 1.27.3 أو أحدث، و node لترويسات الأمان")
-    made = _site(tmp_path, SITE_DOMAIN=DOMAIN, ACME_CONTACT="ops@example.test")
-    assert made.returncode == 0, made.stderr
-    dest, web = tmp_path / "nginx", tmp_path / "www"
+def _static_site(tmp_path: Path) -> Path:
+    """صفحة وعامل خدمة، وترويسات الأمان كما يكتبها البناء."""
+    web = tmp_path / "www"
     web.mkdir()
     (web / "index.html").write_text("<script>1</script>", encoding="utf-8")
     (web / "sw.js").write_text("1", encoding="utf-8")
     subprocess.run(
-        ["node", ROOT / "frontend/scripts/security-headers.mjs", dest / "snippets", web],
+        ["node", ROOT / "frontend/scripts/security-headers.mjs", tmp_path / "nginx/snippets", web],
         check=True,
     )
+    return web
+
+
+def _localize(tmp_path: Path, web: Path, backend_port: int, listens: dict[str, str]) -> None:
+    """ما لا يوجد على جهاز الاختبار وحده: مسارات الحاوية والمنافذ ومرشد Docker."""
+    dest = tmp_path / "nginx"
+    main = (dest / "nginx.conf").read_text(encoding="utf-8")
+    main = re.sub(r"acme_issuer main \{.*?\n    \}\n", "", main, flags=re.S)
+    main = re.sub(r"^(load_module|user|\s*acme_shared_zone).*$", "", main, flags=re.M)
+    mime = subprocess.run(["nginx", "-V"], capture_output=True, text=True, check=False).stderr
+    mime = Path(re.search(r"--conf-path=(\S+)", mime)[1]).parent / "mime.types"
+    site = (dest / "app.conf").read_text(encoding="utf-8")
+    for old, new in {
+        "/etc/nginx/mime.types": str(mime),
+        "/etc/nginx/app.conf": str(dest / "app.conf"),
+        "/var/run/nginx.pid": str(tmp_path / "nginx.pid"),
+        "/dev/stderr": str(tmp_path / "error.log"),
+        "/dev/stdout": str(tmp_path / "access.log"),
+        "server backend:8000 resolve;": f"server 127.0.0.1:{backend_port};",
+    }.items():
+        assert old in main, old
+        main = main.replace(old, new)
+    for old, new in listens.items():
+        assert old in main + site, old
+        main, site = main.replace(old, new), site.replace(old, new)
+    temp = "".join(
+        f"    {kind}_temp_path {tmp_path}/{kind};\n"
+        for kind in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi")
+    )
+    (dest / "nginx.conf").write_text(main.replace("http {\n", "http {\n" + temp), encoding="utf-8")
+    (dest / "app.conf").write_text(site.replace("/usr/share/nginx/html", str(web)), "utf-8")
+
+
+def _serve(tmp_path: Path, port: int):
+    """nginx بالإعداد المكتوب، حتى يُنهى الاختبار."""
+    command = ["nginx", "-p", str(tmp_path), "-c", str(tmp_path / "nginx/nginx.conf")]
+    process = subprocess.Popen([*command, "-g", "daemon off;"], stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(100):
+            if process.poll() is not None:
+                pytest.fail(process.stderr.read())
+            with socket.socket() as probe:
+                if probe.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            sleep(0.05)
+        yield
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+@pytest.fixture
+def backend():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Backend)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.shutdown()
+
+
+@pytest.fixture
+def https_site(tmp_path, backend):
+    if _nginx_version() < (1, 27, 3) or not shutil.which("node"):
+        pytest.skip("يحتاج nginx 1.27.3 أو أحدث، و node لترويسات الأمان")
+    made = _site(tmp_path, SITE_DOMAIN=DOMAIN, ACME_CONTACT="ops@example.test")
+    assert made.returncode == 0, made.stderr
+    web = _static_site(tmp_path)
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"]
         + ["-subj", f"/CN={DOMAIN}", "-addext", f"subjectAltName=DNS:{DOMAIN}"]
@@ -178,59 +268,46 @@ def https_site(tmp_path):
         check=True,
         capture_output=True,
     )
-    backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Backend)
-    threading.Thread(target=backend.serve_forever, daemon=True).start()
     plain, tls = _free_port(), _free_port()
-
-    # ما لا يوجد على جهاز الاختبار وحده: وحدة ACME ومسارات الحاوية والمنفذان ومرشد Docker.
-    main = (dest / "nginx.conf").read_text(encoding="utf-8")
-    main = re.sub(r"acme_issuer main \{.*?\n    \}\n", "", main, flags=re.S)
-    main = re.sub(r"^(load_module|user|\s*acme_shared_zone).*$", "", main, flags=re.M)
-    mime = subprocess.run(["nginx", "-V"], capture_output=True, text=True, check=False).stderr
-    mime = Path(re.search(r"--conf-path=(\S+)", mime)[1]).parent / "mime.types"
-    for old, new in {
-        "/etc/nginx/mime.types": str(mime),
-        "/etc/nginx/app.conf": str(dest / "app.conf"),
-        "/var/run/nginx.pid": str(tmp_path / "nginx.pid"),
-        "/dev/stderr": str(tmp_path / "error.log"),
-        "/dev/stdout": str(tmp_path / "access.log"),
-        "listen 80 ": f"listen 127.0.0.1:{plain} ",
-        "listen 443 ": f"listen 127.0.0.1:{tls} ",
-        "server backend:8000 resolve;": f"server 127.0.0.1:{backend.server_port};",
-    }.items():
-        assert old in main, old
-        main = main.replace(old, new)
-    temp = "".join(
-        f"    {kind}_temp_path {tmp_path}/{kind};\n"
-        for kind in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi")
+    _localize(
+        tmp_path,
+        web,
+        backend.server_port,
+        {
+            "listen 80 ": f"listen 127.0.0.1:{plain} ",
+            "listen 443 ssl default_server;": f"listen 127.0.0.1:{tls} ssl default_server;",
+            "listen 443 ssl;": f"listen 127.0.0.1:{tls} ssl;",
+        },
     )
-    (dest / "nginx.conf").write_text(main.replace("http {\n", "http {\n" + temp), encoding="utf-8")
-    site = (dest / "app.conf").read_text(encoding="utf-8")
-    assert "listen 443 ssl;" in site
-    site = site.replace("listen 443 ssl;", f"listen 127.0.0.1:{tls} ssl;")
-    site = site.replace("/usr/share/nginx/html", str(web))
-    (dest / "app.conf").write_text(site, encoding="utf-8")
     snippet = _read("deploy/nginx/tls.conf").replace("acme_certificate main;", "")
     snippet = snippet.replace("$acme_certificate_key", str(tmp_path / "key.pem"))
     snippet = snippet.replace("$acme_certificate", str(tmp_path / "cert.pem"))
     snippet = re.sub(r"^ssl_certificate_cache.*$", "", snippet, flags=re.M)
-    (dest / "snippets/tls.conf").write_text(snippet, encoding="utf-8")
-
-    command = ["nginx", "-p", str(tmp_path), "-c", str(dest / "nginx.conf")]
-    process = subprocess.Popen([*command, "-g", "daemon off;"], stderr=subprocess.PIPE, text=True)
-    try:
-        for _ in range(100):
-            if process.poll() is not None:
-                pytest.fail(process.stderr.read())
-            with socket.socket() as probe:
-                if probe.connect_ex(("127.0.0.1", tls)) == 0:
-                    break
-            sleep(0.05)
+    (tmp_path / "nginx/snippets/tls.conf").write_text(snippet, encoding="utf-8")
+    for _ in _serve(tmp_path, tls):
         yield tmp_path, plain, tls
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
-        backend.shutdown()
+
+
+@pytest.fixture
+def proxied_site(tmp_path, backend):
+    """الموقع خلف خادم أمامي يحمل الشهادة (SITE_TLS=proxy). الاختبار يقوم مقام الخادم الأمامي."""
+    if not shutil.which("nginx") or not shutil.which("node"):
+        pytest.skip("يحتاج nginx، و node لترويسات الأمان")
+    made = _site(tmp_path, SITE_DOMAIN=DOMAIN, SITE_TLS="proxy")
+    assert made.returncode == 0, made.stderr
+    web = _static_site(tmp_path)
+    port = _free_port()
+    _localize(
+        tmp_path,
+        web,
+        backend.server_port,
+        {
+            "listen 80 default_server;": f"listen 127.0.0.1:{port} default_server;",
+            "listen 80;": f"listen 127.0.0.1:{port};",
+        },
+    )
+    for _ in _serve(tmp_path, port):
+        yield port
 
 
 class _Https(http.client.HTTPSConnection):
@@ -284,6 +361,41 @@ def test_https_redirect_headers_and_trusted_client_address(https_site):
     old.maximum_version = ssl.TLSVersion.TLSv1_1
     with pytest.raises(ssl.SSLError):
         _get(_Https(DOMAIN, tls, context=old), "/")
+
+
+def test_behind_a_front_server_https_and_the_client_address_come_from_it(proxied_site):
+    """الخادم الأمامي يحمل الشهادة: الخلفية تعرف أن الطلب HTTPS، وعنوان المتصل ما كتبه هو."""
+    front = {"Host": DOMAIN, "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "http"}
+
+    page = _get(http.client.HTTPConnection("127.0.0.1", proxied_site), "/", **front)
+    assert page.status == 200
+    assert "max-age=31536000" in page.getheader("Strict-Transport-Security")
+    assert "frame-ancestors 'none'" in page.getheader("Content-Security-Policy")
+    worker = _get(http.client.HTTPConnection("127.0.0.1", proxied_site), "/sw.js", **front)
+    assert worker.getheader("Cache-Control") == "no-cache"
+
+    for path in ("/api/healthz/", "/files/1/"):
+        reply = _get(http.client.HTTPConnection("127.0.0.1", proxied_site), path, **front)
+        assert reply.getheader("X-Got-Host") == DOMAIN
+        # الكوكيز الآمنة وفحص CSRF يقومان على هذا، ولا يؤخذ مما أرسله المتصل.
+        assert reply.getheader("X-Got-X-Forwarded-Proto") == "https"
+        assert reply.getheader("X-Got-X-Forwarded-For") == "203.0.113.9"
+        assert reply.headers.get_all("X-Frame-Options") == ["DENY"]
+
+    # اسم غير اسم النظام: يُقطع الاتصال بلا رد.
+    with pytest.raises((http.client.RemoteDisconnected, ConnectionError)):
+        _get(http.client.HTTPConnection("127.0.0.1", proxied_site), "/", Host="other.example.test")
+
+
+def test_behind_a_front_server_nginx_holds_no_certificate(tmp_path):
+    made = _site(tmp_path, SITE_DOMAIN=DOMAIN, SITE_TLS="proxy")
+    assert made.returncode == 0, made.stderr
+    main = (tmp_path / "nginx/nginx.conf").read_text(encoding="utf-8")
+    site = (tmp_path / "nginx/app.conf").read_text(encoding="utf-8")
+    assert not re.search(r"@@\w+@@", main + site)
+    directives = re.sub(r"#.*", "", main + site)
+    assert not re.search(r"acme|ssl|443", directives)
+    assert f"server_name {DOMAIN};" in site
 
 
 def test_production_config_issues_and_renews_the_certificate_itself(tmp_path):

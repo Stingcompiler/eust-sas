@@ -4,6 +4,7 @@
 #   local : قاعدة بيانات على 127.0.0.1:${PGPORT:-54329} (make db-start)
 #   docker: قاعدة بيانات في خدمة db داخل compose، على الجهاز نفسه
 #   production <النطاق> <بريد تنبيهات الشهادة>: الخادم. يولّد الأسرار ومفتاح النسخ (docs/DEPLOY.md)
+#   proxy <النطاق> <المنفذ>: الخادم، خلف خادم ويب آخر عليه يحمل الشهادة (docs/DEPLOY.md، القسم 10)
 # لا يكتب فوق .env موجود.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,12 +17,20 @@ umask 077  # الأسرار لمالك الملف وحده.
 OWNER_PW=$(rand); RW_PW=$(rand); PG_PW=$(rand); SECRET=$(rand)$(rand)
 if [ "$MODE" = docker ]; then HOST=db; PORT=5432; else HOST=127.0.0.1; PORT=${PGPORT:-54329}; fi
 
-if [ "$MODE" = production ]; then
-  DOMAIN=${2:?النطاق ناقص}; CONTACT=${3:?البريد ناقص}
+if [ "$MODE" = production ] || [ "$MODE" = proxy ]; then
+  DOMAIN=${2:?النطاق ناقص}
+  if [ "$MODE" = proxy ]; then
+    SITE_PORT=${3:?المنفذ ناقص}; CONTACT=
+    case "$SITE_PORT" in ''|*[!0-9]*) echo "المنفذ رقم." >&2; exit 1 ;; esac
+    FRONT="COMPOSE_FILE=compose.yml:compose.proxy.yml
+SITE_PORT=$SITE_PORT"
+  else
+    CONTACT=${3:?البريد ناقص}; FRONT="ACME_CONTACT=$CONTACT"
+  fi
   cat > "$TARGET" <<ENV
 # كتبه scripts/make-env.sh. لا يُرفع إلى المستودع ولا يُرسل. شرح كل اسم في .env.example.
 SITE_DOMAIN=$DOMAIN
-ACME_CONTACT=$CONTACT
+$FRONT
 SECRET_KEY=$SECRET
 POSTGRES_PASSWORD=$PG_PW
 APP_OWNER_PASSWORD=$OWNER_PW
@@ -41,7 +50,7 @@ OCR_MODEL=
 PWA_NAME="النظام المالي"
 PWA_SHORT_NAME=المالية
 ENV
-  echo "كُتب .env (production). انسخ BACKUP_KEY إلى مكان خارج الخادم."
+  echo "كُتب .env ($MODE). انسخ BACKUP_KEY إلى مكان خارج الخادم."
   exit 0
 fi
 

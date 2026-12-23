@@ -12,6 +12,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$DEST" "$SNIPPETS"
 sed -e "s#@@LISTEN@@#$LISTEN#g" -e "s#@@ROOT@@#$OUT_DIR#g" -e "s#@@BACKEND@@#$BACKEND#g" \
     -e "s#@@SNIPPETS@@#$SNIPPETS#g" -e "s#@@MAX_UPLOAD_MB@@#$MAX_UPLOAD_MB#g" \
-    -e "s#@@SERVER_NAME@@#_#g" -e "s#@@TLS@@##g" \
+    -e "s#@@SERVER_NAME@@#_#g" -e "s#@@TLS@@##g" -e 's#@@FORWARDED_PROTO@@#$scheme#g' \
     "$HERE/app.conf.template" > "$DEST/app.conf"
 node "$HERE/../../frontend/scripts/security-headers.mjs" "$SNIPPETS" "$OUT_DIR"

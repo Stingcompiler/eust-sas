@@ -1,0 +1,45 @@
+# النظام خلف خادم ويب آخر على الجهاز نفسه، هو من يحمل الشهادة ويحوّل HTTP إلى HTTPS (docs/DEPLOY.md،
+# القسم 10). هنا لا شهادة ولا منفذ 443، والمنفذ يُنشر على 127.0.0.1 وحده (compose.proxy.yml).
+# القيم بين @@ يملؤها site.sh عند البدء.
+user nginx;
+worker_processes auto;
+pid /var/run/nginx.pid;
+error_log /dev/stderr warn;
+events { worker_connections 1024; }
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    # المسار بلا معاملاته: قد تحمل اسماً أو نص بحث، والسجل ليس مكانه.
+    log_format main '$remote_addr [$time_iso8601] "$request_method $uri" $status $body_bytes_sent';
+    access_log /dev/stdout main;
+    server_tokens off;
+    sendfile on;
+    keepalive_timeout 65;
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/manifest+json image/svg+xml;
+
+    # الاتصال يأتي من الخادم الأمامي عبر شبكة Docker الداخلية، وهو من يكتب عنوان المتصل. المنفذ
+    # غير منشور خارج الجهاز، فلا يصل هنا إلا ما على الجهاز نفسه.
+    set_real_ip_from 127.0.0.0/8;
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    real_ip_header X-Forwarded-For;
+
+    # مرشد الأسماء داخل شبكة Docker. الخلفية تأخذ عنواناً جديداً بعد كل تحديث، فيُسأل عنه دورياً.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    upstream app_backend {
+        zone app_backend 256k;
+        server backend:8000 resolve;
+    }
+
+    # اسم غير اسم النظام: يُقطع الاتصال بلا رد.
+    server {
+        listen 80 default_server;
+        server_name _;
+        return 444;
+    }
+    include /etc/nginx/app.conf;
+}

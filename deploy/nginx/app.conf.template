@@ -20,7 +20,7 @@ server {
         proxy_pass http://@@BACKEND@@;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto @@FORWARDED_PROTO@@;
         proxy_read_timeout 60s;
         include @@SNIPPETS@@/proxy-headers.conf;
         include @@SNIPPETS@@/security-headers.conf;
@@ -30,7 +30,7 @@ server {
         proxy_pass http://@@BACKEND@@;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto @@FORWARDED_PROTO@@;
         include @@SNIPPETS@@/proxy-headers.conf;
         include @@SNIPPETS@@/security-headers.conf;
     }

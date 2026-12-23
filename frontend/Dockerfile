@@ -24,6 +24,7 @@ COPY deploy/nginx/site.sh /docker-entrypoint.d/40-site.sh
 RUN rm -f /etc/nginx/conf.d/default.conf \
  && mkdir -p /var/cache/nginx/acme && chown nginx:nginx /var/cache/nginx/acme && chmod 700 /var/cache/nginx/acme \
  # إعداد لا يقبله nginx يُفشل بناء الصورة، لا تشغيلها على الخادم.
+ && SITE_DOMAIN=example.test SITE_TLS=proxy /docker-entrypoint.d/40-site.sh && nginx -t \
  && SITE_DOMAIN=example.test ACME_CONTACT=admin@example.test /docker-entrypoint.d/40-site.sh \
  && nginx -t && rm -f /etc/nginx/app.conf
 EXPOSE 80 443

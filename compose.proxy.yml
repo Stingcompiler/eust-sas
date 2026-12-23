@@ -1,0 +1,9 @@
+# النظام خلف خادم ويب آخر على الجهاز نفسه يحمل الشهادة (docs/DEPLOY.md، القسم 10).
+# يُفعَّل من .env: COMPOSE_FILE=compose.yml:compose.proxy.yml، ويكتبه scripts/make-env.sh proxy.
+# الخدمات العاملة أربع كما هي. الموقع يُنشر على 127.0.0.1 وحده: لا يصله من خارج الجهاز أحد.
+services:
+  nginx:
+    environment:
+      SITE_TLS: proxy
+    ports: !override
+      - "127.0.0.1:${SITE_PORT:?}:80"
