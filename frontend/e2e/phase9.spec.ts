@@ -129,7 +129,8 @@ test("test_R41_a_finished_month_is_reconciled_with_its_charge_and_approved", asy
   // الشهر المعفى لا يُعرض إلا بطلبه.
   await expect(page.getByText("معفى")).toHaveCount(0)
   await review(page, "phase9-banking")
-  await button(page, "عرض كل الشهور").last().click()
+  // الحساب ذو الشهور المطلوبة أول القائمة.
+  await button(page, "عرض كل الشهور").first().click()
   await expect(bankCard(page).getByText("معفى").first()).toBeVisible()
   await bankCard(page)
     .getByRole("button", { name: /بدء مطابقة/ })

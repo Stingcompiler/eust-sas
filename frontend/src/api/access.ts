@@ -136,6 +136,8 @@ export const accessApi = {
     post<User>(`/api/users/${id}/reset-password/`, { password }),
   saveOrg: (body: Schemas["OrgRequest"]) =>
     apiRequest<Org>("/api/admin/org/", { method: "PUT", body }),
+  saveLogo: (file: File) => apiUpload<Org>("/api/admin/org/logo/", file),
+  removeLogo: () => apiRequest<Org>("/api/admin/org/logo/", { method: "DELETE" }),
   firstDean: (body: Schemas["FirstDeanRequest"]) => post<User>("/api/admin/setup/dean/", body),
   requestRole: (body: Schemas["RoleRequestRequest"]) =>
     post<RoleAssignment>("/api/role-assignments/", body),
@@ -172,6 +174,7 @@ export function useAccessMutation<TData, TVariables>(
         keys.delegations,
         keys.confirmations,
         keys.setup,
+        keys.catalog,
         keys.org,
         keys.audit,
         keys.budgetItems,

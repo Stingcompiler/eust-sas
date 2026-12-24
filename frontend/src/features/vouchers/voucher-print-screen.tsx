@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useVoucherPrint } from "@/api/vouchers"
 import { Code, DateText, DateTimeText } from "@/components/amount"
 import { stationName, stationTask } from "@/components/approval-path"
+import { PrintOrg } from "@/components/org-logo"
 import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
 import { Button, buttonClass } from "@/components/ui/button"
@@ -59,13 +60,7 @@ export function VoucherPrintScreen() {
         className="mx-auto flex max-w-steps flex-col gap-6 rounded-lg bg-surface p-8 shadow-card dark:border dark:border-card-border dark:shadow-none print:max-w-full print:rounded-none print:p-0"
       >
         <header className="flex items-start justify-between gap-4 border-b-2 border-border-strong pb-4">
-          <div className="flex items-center gap-3">
-            {org.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
-              <img src={org.logo} alt="" width={56} height={56} />
-            ) : null}
-            <p className="font-display text-md font-bold">{org.name}</p>
-          </div>
+          <PrintOrg org={org} />
           <div className="flex flex-col items-end gap-1">
             <h2 className="font-display text-xl font-bold">
               <VoucherName voucher={voucher} />

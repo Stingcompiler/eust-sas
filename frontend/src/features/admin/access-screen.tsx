@@ -9,6 +9,7 @@ import {
   usePermissionGrants,
   useRoleAssignments,
   useUsers,
+  type AccessCatalog,
   type AttachmentRef,
   type Permission,
   type PermissionGrant,
@@ -80,9 +81,11 @@ function RequestRole() {
   const candidates = withoutRole(users)
   const chosen = candidates.find((u) => String(u.id) === user)
   // العميد نفسه لا يُعيَّن من هنا: له إجراء الاستبدال. ونائبه يُعيَّن كغيره.
-  const roles = (catalog.data?.roles ?? []).filter((r) =>
+  const all = (catalog.data?.roles ?? []).filter((r) =>
     chosen?.is_deputy ? r.single : r.value !== "DEAN"
   )
+  // ما أُسند أو طُلب إسناده لا يُعرض ثانية (R33). الخادم يحسبه: القوائم هنا صفحات.
+  const roles = all.filter((r) => !(chosen?.is_deputy ? r.deputy_taken : r.taken))
   const picked = roles.some((r) => r.value === role) ? role : ""
   const request = useAccessMutation(() =>
     accessApi.requestRole({
@@ -108,7 +111,16 @@ function RequestRole() {
       }}
     >
       <UserField candidates={candidates} value={user} onChange={setUser} />
-      <Field label="الدور">
+      <Field
+        label="الدور"
+        hint={
+          !catalog.data || roles.length === all.length
+            ? undefined
+            : roles.length === 0
+              ? "لكل المناصب نائب أو طلب نائب قائم. اسحب أحدها أولاً."
+              : "الأدوار الفردية المشغولة أو المطلوبة لا تظهر هنا. لتغيير شاغلها اسحب دوره أولاً."
+        }
+      >
         {(props) => (
           <Select
             {...props}
@@ -178,10 +190,21 @@ function RequestPermission() {
   const catalog = useCatalog()
   const [permission, setPermission] = React.useState<Permission | "">("")
   const [user, setUser] = React.useState("")
-  const option = catalog.data?.permissions.find((p) => p.value === permission)
-  const candidates = rowsOf(users).filter(
-    (u) => u.is_active && !u.is_deputy && u.role && option?.allowed_roles.includes(u.role)
-  )
+  // من لديه الصلاحية أو طلبها قائم له لا يُعرض لمنحها ثانية.
+  const candidatesFor = (p: AccessCatalog["permissions"][number]) =>
+    rowsOf(users).filter(
+      (u) =>
+        u.is_active &&
+        !u.is_deputy &&
+        u.role &&
+        p.allowed_roles.includes(u.role) &&
+        !p.held_by.includes(u.id)
+    )
+  const all = catalog.data?.permissions ?? []
+  // صلاحية نالها كل من تصلح له لا تبقى في القائمة. ما لا مستخدم لدوره بعد يبقى بسببه.
+  const options = all.filter((p) => p.held_by.length === 0 || candidatesFor(p).length > 0)
+  const option = options.find((p) => p.value === permission)
+  const candidates = option ? candidatesFor(option) : []
   const chosen = candidates.find((u) => String(u.id) === user)
   const request = useAccessMutation(() =>
     accessApi.requestPermission({
@@ -204,7 +227,10 @@ function RequestPermission() {
         setUser("")
       }}
     >
-      <Field label="الصلاحية">
+      <Field
+        label="الصلاحية"
+        hint={options.length < all.length ? "ما مُنح أو طُلب لكل من يصلح له لا يظهر هنا." : undefined}
+      >
         {(props) => (
           <Select
             {...props}
@@ -216,7 +242,7 @@ function RequestPermission() {
             }}
           >
             <option value="">اختر صلاحية</option>
-            {catalog.data?.permissions.map((p) => (
+            {options.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.label}
               </option>

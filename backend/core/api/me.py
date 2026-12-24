@@ -33,6 +33,7 @@ def _delegation(user, cap) -> dict | None:
 def build_me(request) -> dict:
     user = request.user
     cap = authority.capacity(user)
+    org = OrgSettings.load()
     return {
         "user": {
             "id": user.pk,
@@ -58,5 +59,5 @@ def build_me(request) -> dict:
         "unread_notifications": Notification.objects.filter(
             user=user, read_at__isnull=True
         ).count(),
-        "org": {"name": OrgSettings.load().name},
+        "org": {"name": org.name, "logo": org.logo_url},
     }

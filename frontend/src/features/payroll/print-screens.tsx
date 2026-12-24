@@ -12,6 +12,7 @@ import {
 } from "@/api/payroll"
 import { Amount, Code, DateText, DateTimeText } from "@/components/amount"
 import { stationName, stationTask } from "@/components/approval-path"
+import { PrintOrg } from "@/components/org-logo"
 import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
 import { SummaryTile, SummaryTiles } from "@/components/summary-tile"
@@ -102,7 +103,7 @@ function RunTable({ run }: { run: PayrollPrint["run"] }) {
         <tbody>
           {run.employees.map((row) => (
             <tr key={row.employee.id} className="break-inside-avoid border-b border-border">
-              <th scope="row" className={`${td} font-regular text-start`}>
+              <th scope="row" className={`${td} text-start font-regular`}>
                 <EmployeeName employee={row.employee} />
               </th>
               {earnings.map((column) => (
@@ -170,13 +171,7 @@ export function PayrollPrintScreen() {
         />
       </div>
       <header className="hidden items-start justify-between gap-4 border-b-2 border-border-strong pb-3 print:flex">
-        <div className="flex items-center gap-3">
-          {org.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
-            <img src={org.logo} alt="" width={56} height={56} />
-          ) : null}
-          <p className="font-display text-md font-bold">{org.name}</p>
-        </div>
+        <PrintOrg org={org} />
         <div className="flex flex-col items-end">
           <h1 className="font-display text-lg font-bold">
             كشف مرتبات <Code>{run.label}</Code>
@@ -279,7 +274,7 @@ function InsuranceTable({ report }: { report: Insurance }) {
         <tbody>
           {report.rows.map((row) => (
             <tr key={row.employee.id} className="border-b border-border">
-              <th scope="row" className={`${td} font-regular text-start`}>
+              <th scope="row" className={`${td} text-start font-regular`}>
                 <EmployeeName employee={row.employee} />
               </th>
               {cells(row)}

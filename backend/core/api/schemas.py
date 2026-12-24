@@ -54,6 +54,8 @@ class OpenYearSerializer(serializers.Serializer):
 
 class OrgPublicSerializer(serializers.Serializer):
     name = serializers.CharField(allow_blank=True)
+    # رابط الشعار من الخادم نفسه، أو فارغ.
+    logo = serializers.CharField(allow_blank=True)
 
 
 class MeSerializer(serializers.Serializer):

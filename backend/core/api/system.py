@@ -1,14 +1,16 @@
 from django.db import connection
 from django.db.models import Q
+from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core import backup_service, system_status, time
+from core import attachments, backup_service, system_status, time
 from core.api.schemas import OrgPublicSerializer
 from core.authentication import SessionAuth
+from core.errors import AppError
 from core.models import Notification, OrgSettings
 
 
@@ -49,14 +51,34 @@ class HealthView(APIView):
 
 
 class OrgPublicView(APIView):
-    """اسم المؤسسة لشاشة الدخول (D8). لا شيء غيره قبل الدخول."""
+    """اسم المؤسسة وشعارها لشاشة الدخول (D8). لا شيء غيرهما قبل الدخول."""
 
     authentication_classes: list = []
     permission_classes = [AllowAny]
 
     @extend_schema(operation_id="org_public", responses={200: OrgPublicSerializer})
     def get(self, request):
-        return Response({"name": OrgSettings.load().name})
+        org = OrgSettings.load()
+        return Response({"name": org.name, "logo": org.logo_url})
+
+
+class OrgLogoView(APIView):
+    """ملف الشعار: تعرضه شاشة الدخول والقائمة والمطبوعات. لا يُحفظ في الجهاز."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(exclude=True)
+    def get(self, request):
+        sha = OrgSettings.load().logo
+        path = attachments.path_for(sha) if sha else None
+        if path is None or not path.is_file():
+            raise AppError("NOT_FOUND", "لا شعار للمؤسسة.", status_code=404)
+        content = path.read_bytes()
+        response = HttpResponse(content, content_type=attachments.image_type(content[:16]))
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
 
 
 class NotificationSerializer(serializers.ModelSerializer):

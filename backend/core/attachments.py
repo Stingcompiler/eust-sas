@@ -50,6 +50,12 @@ def _admin_scope(user: User, attachment: Attachment) -> bool:
     return authority.reading_role(user) in _ADMIN_SCOPE_READERS
 
 
+@policy("core.orgsettings")
+def _logo(user: User, attachment: Attachment) -> bool:
+    """شعار المؤسسة تعرضه شاشة الدخول نفسها."""
+    return True
+
+
 policy("core.roleassignment")(_admin_scope)
 policy("core.delegation")(_admin_scope)
 
@@ -81,6 +87,12 @@ def _sniff(head: bytes, spreadsheet: bool) -> str | None:
         if head.startswith(signature):
             return mime
     return None
+
+
+def image_type(head: bytes) -> str | None:
+    """نوع الصورة من أول الملف، أو لا شيء إن لم يكن صورة مقبولة."""
+    mime = _sniff(head, spreadsheet=False)
+    return mime if mime and mime.startswith("image/") else None
 
 
 def store(user: User, upload, *, spreadsheet: bool = False, ip: str | None = None) -> Attachment:

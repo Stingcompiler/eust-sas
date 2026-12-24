@@ -396,7 +396,7 @@ def printable(user: User, voucher: Voucher) -> dict:
     """بيانات السند المطبوع (DESIGN_SYSTEM 8.1): ترويسة المؤسسة، السند، وخانات توقيع محطاته."""
     org = OrgSettings.load()
     return {
-        "org": {"name": org.name, "logo": org.logo},
+        "org": {"name": org.name, "logo": org.logo_url},
         "printed_at": time.now(),
         "printed_by": user.full_name,
         "voucher": detail(user, voucher),

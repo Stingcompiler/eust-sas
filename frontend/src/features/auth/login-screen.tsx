@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { useOrgPublic } from "@/api/auth"
+import { OrgLogo } from "@/components/org-logo"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { SignIn, type SignInStep } from "@/features/auth/sign-in"
 import { nextPage } from "@/lib/session"
@@ -66,8 +67,12 @@ export function LoginScreen() {
             linking && "md:flex-row md:gap-4 md:text-start"
           )}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور */}
-          <img src="/icons/icon.svg" alt="" width={64} height={64} className="rounded-md" />
+          {org.data?.logo ? (
+            <OrgLogo src={org.data.logo} size="page" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
+            <img src="/icons/icon.svg" alt="" className="size-logo-page rounded-md" />
+          )}
           <div className="flex flex-col gap-1">
             <h1 className="font-display text-xl font-bold">{org.data?.name || "النظام المالي"}</h1>
             <p className="text-base text-text-secondary">

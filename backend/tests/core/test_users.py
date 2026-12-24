@@ -40,7 +40,7 @@ def test_setup_wizard_admin_section_in_order(db):
         content_type="application/json",
     )
     assert saved.status_code == 200 and OrgSettings.load().name == "كلية الاختبار"
-    assert client.get("/api/org/public/").json() == {"name": "كلية الاختبار"}
+    assert client.get("/api/org/public/").json() == {"name": "كلية الاختبار", "logo": ""}
     # 2. العميد لأول مرة.
     dean = post(
         client,

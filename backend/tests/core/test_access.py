@@ -417,3 +417,46 @@ def test_access_service_rejects_idle_actor_directly(staff):
     )
     with pytest.raises(AppError):
         access_service.confirm_role(staff.dean_deputy, assignment.pk)
+
+
+# ---------- ما يُعرض في نماذج الطلب (السؤال 271) ----------
+
+
+def _catalog(staff) -> tuple[dict, dict]:
+    data = client_for(staff.admin).get("/api/access/catalog/").json()
+    return ({r["value"]: r for r in data["roles"]}, {p["value"]: p for p in data["permissions"]})
+
+
+def test_R33_catalog_marks_single_roles_already_held_or_requested(staff):
+    roles, _ = _catalog(staff)
+    # لكل منصب توقيع أصيله، والأدوار التي يحملها أكثر من مستخدم تبقى معروضة.
+    assert {v for v, r in roles.items() if r["taken"]} == SINGLE_ROLES
+    assert not roles[Role.EXPENSE_CLERK]["taken"]
+
+    User.objects.filter(pk=staff.treasurer.pk).update(role=None)
+    assert not _catalog(staff)[0][Role.TREASURER]["taken"]
+    # الطلب المعلّق يحجزه، ورفضه يعيده.
+    request = _request_role(staff, UserFactory(), Role.TREASURER).json()["id"]
+    assert _catalog(staff)[0][Role.TREASURER]["taken"]
+    post(client_for(staff.dean), f"/api/role-assignments/{request}/reject/", {"note": "لا"})
+    assert not _catalog(staff)[0][Role.TREASURER]["taken"]
+
+
+def test_R33_catalog_marks_deputy_seats_apart_from_principals(staff):
+    roles = _catalog(staff)[0]
+    assert roles[Role.DEAN]["deputy_taken"]
+    # المنصب مشغول بأصيله، ومكان نائبه خالٍ.
+    assert roles[Role.TREASURER]["taken"] and not roles[Role.TREASURER]["deputy_taken"]
+    _request_role(staff, UserFactory(is_deputy=True), Role.TREASURER)
+    assert _catalog(staff)[0][Role.TREASURER]["deputy_taken"]
+
+
+def test_R32_catalog_lists_who_already_holds_a_permission(staff):
+    assert _catalog(staff)[1][Permission.MANAGE_LEASES]["held_by"] == []
+    clerk = UserFactory(role=Role.REVENUE_CLERK)
+    grant_id = _grant(staff, clerk, Permission.MANAGE_LEASES).json()["id"]
+    assert _catalog(staff)[1][Permission.MANAGE_LEASES]["held_by"] == [clerk.pk]
+    post(client_for(staff.dean), f"/api/permission-grants/{grant_id}/confirm/")
+    assert _catalog(staff)[1][Permission.MANAGE_LEASES]["held_by"] == [clerk.pk]
+    post(client_for(staff.admin), f"/api/permission-grants/{grant_id}/revoke/")
+    assert _catalog(staff)[1][Permission.MANAGE_LEASES]["held_by"] == []

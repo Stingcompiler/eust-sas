@@ -89,7 +89,8 @@ test("setup wizard: org data, then the first dean by board decision without conf
   await page.getByLabel("الاسم الكامل").fill("عميد الاختبار")
   await page.getByLabel("اسم المستخدم").fill(DEAN)
   await page.getByLabel("كلمة مرور مؤقتة").fill(password())
-  await page.locator('input[type="file"]').setInputFiles(PDF_FILE)
+  // في الخطوة الأولى حقل الشعار، وهذا حقل القرار.
+  await page.getByLabel("إرفاق ملف PDF أو صورة").setInputFiles(PDF_FILE)
   await expect(page.getByText(PDF_FILE.name)).toBeVisible()
   await page.getByRole("button", { name: "إنشاء حساب العميد" }).click()
   await expect(page.getByText("أُنشئ حساب العميد.")).toBeVisible()
@@ -103,6 +104,73 @@ test("setup wizard: org data, then the first dean by board decision without conf
   await context.close()
 
   financialAttachment = seedStaff().financialAttachment
+})
+
+/** صورة PNG بالمقاس المطلوب، تُرسم في المتصفح نفسه. */
+async function picture(page: Page, width: number, height: number, color: string) {
+  const data = await page.evaluate(
+    ([w, h, fill]) => {
+      const canvas = document.createElement("canvas")
+      canvas.width = w as number
+      canvas.height = h as number
+      const pen = canvas.getContext("2d")!
+      pen.fillStyle = fill as string
+      pen.beginPath()
+      pen.ellipse(
+        canvas.width / 2,
+        canvas.height / 2,
+        (w as number) / 2,
+        (h as number) / 2,
+        0,
+        0,
+        7
+      )
+      pen.fill()
+      return canvas.toDataURL("image/png").split(",")[1]!
+    },
+    [width, height, color] as const
+  )
+  return { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") }
+}
+
+test("test_R67_admin_sets_the_institution_logo_from_the_settings", async ({ browser }) => {
+  const context = await sessionFor(browser, SYSADMIN)
+  const page = await context.newPage()
+  await page.goto("/admin/settings/")
+  await expect(page.getByText("لا شعار بعد")).toBeVisible()
+  const shown = page.locator('nav[aria-label="القائمة الرئيسية"] img')
+  await expect(shown).toHaveCount(0)
+
+  // ما ليس صورة يُرفض قبل رفعه، بسببه.
+  await page.getByLabel("رفع الشعار").setInputFiles(PDF_FILE)
+  await expect(page.getByText("تعذّرت قراءة الصورة.")).toBeVisible()
+
+  // صورة كبيرة تُصغَّر في المتصفح ولا تُقص.
+  await page.getByLabel("رفع الشعار").setInputFiles(await picture(page, 1500, 1000, "#1f7a4d"))
+  await expect(page.getByText("حُفظ الشعار.")).toBeVisible()
+  await expect(shown).toBeVisible()
+  const size = () =>
+    shown.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])
+  await expect.poll(size).toEqual([512, 341])
+  const first = await shown.getAttribute("src")
+
+  // شاشة الدخول تعرضه لمن لم يدخل بعد.
+  const visitor = await (await browser.newContext()).newPage()
+  await visitor.goto("/login/")
+  await expect(visitor.locator(`main img[src="${first}"]`)).toBeVisible()
+  await review(visitor, "login-logo")
+
+  await page.getByRole("button", { name: "إزالة الشعار" }).click()
+  await dialog(page).getByRole("button", { name: "إزالة الشعار" }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(shown).toHaveCount(0)
+
+  // يبقى لبقية الاختبارات: كل شاشة ومطبوع بعده يُراجع والشعار فيه.
+  await page.getByLabel("رفع الشعار").setInputFiles(await picture(page, 600, 600, "#8a1538"))
+  await expect.poll(size).toEqual([512, 512])
+  expect(await shown.getAttribute("src")).not.toBe(first)
+  await visitor.context().close()
+  await context.close()
 })
 
 test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser }) => {
@@ -121,12 +189,22 @@ test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser 
   await admin.goto("/admin/access/")
   await admin.getByRole("button", { name: "طلب إسناد دور" }).click()
   await dialog(admin).getByLabel("المستخدم").selectOption({ label: "معدّ جديد" })
+  // ما شُغل من الأدوار الفردية لا يُعرض للإسناد ثانية، وما يحمله أكثر من مستخدم يبقى (R33).
+  const offered = dialog(admin).getByLabel("الدور").locator("option")
+  await expect(offered.filter({ hasText: "موظف المصروفات" })).toHaveCount(1)
+  await expect(offered.filter({ hasText: "المدير المالي" })).toHaveCount(0)
   await dialog(admin).getByLabel("الدور").selectOption({ label: "معدّ الرواتب" })
   await dialog(admin).getByRole("button", { name: "إرسال الطلب" }).click()
   await expect(dialog(admin)).toBeHidden()
   await expect(admin.getByRole("row").filter({ hasText: "معدّ جديد" })).toContainText(
     "بانتظار التأكيد"
   )
+  // ومن طُلب له دور لا يعود إلى القائمة.
+  await admin.getByRole("button", { name: "طلب إسناد دور" }).click()
+  await expect(
+    dialog(admin).getByLabel("المستخدم").locator("option", { hasText: "معدّ جديد" })
+  ).toHaveCount(0)
+  await admin.keyboard.press("Escape")
 
   // صاحب الحساب يدخل بكلمته المؤقتة: يغيّرها أولاً، ثم يجد نفسه بلا دور.
   const userContext = await browser.newContext()
@@ -137,6 +215,9 @@ test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser 
   await user.getByRole("button", { name: "دخول" }).click()
   await expect(user.getByRole("heading", { name: "غيّر كلمة المرور المؤقتة" })).toBeVisible()
   expect((await api(user, "GET", "/api/delegations/")).body.code).toBe("PASSWORD_CHANGE_REQUIRED")
+  // خطوة من الدخول: لا قائمة جانبية لا يُفتح منها شيء.
+  await expect(user.getByRole("navigation", { name: "القائمة الرئيسية" })).toHaveCount(0)
+  await review(user, "phase1-temporary-password")
   await user.getByLabel("كلمة المرور الحالية").fill(password())
   await user.getByLabel("كلمة المرور الجديدة").fill(NEW_PASSWORD)
   await user.getByLabel("أعد كتابتها").fill(NEW_PASSWORD)

@@ -59,6 +59,8 @@ ACTION_LABELS = {
     "USER_UNLOCKED": "فتح قفل حساب",
     "ADMIN_BOOTSTRAPPED": "إنشاء أول مدير نظام",
     "ORG_UPDATED": "تعديل بيانات المؤسسة",
+    "ORG_LOGO_UPDATED": "تغيير شعار المؤسسة",
+    "ORG_LOGO_REMOVED": "إزالة شعار المؤسسة",
     "BACKUP_REQUESTED": "طلب نسخة احتياطية",
     "BACKUP_DONE": "نسخة احتياطية ناجحة",
     "BACKUP_FAILED": "فشل نسخة احتياطية",

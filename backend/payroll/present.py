@@ -265,7 +265,7 @@ def run_detail(user: User, run: PayrollRun) -> dict:
 def printable(user: User, run: PayrollRun) -> dict:
     org = OrgSettings.load()
     return {
-        "org": {"name": org.name, "logo": org.logo},
+        "org": {"name": org.name, "logo": org.logo_url},
         "printed_at": time.now(),
         "printed_by": user.full_name,
         "run": run_detail(user, run),

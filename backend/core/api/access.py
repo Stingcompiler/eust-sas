@@ -4,6 +4,7 @@ from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -65,12 +66,17 @@ class RoleOptionSerializer(serializers.Serializer):
     value = serializers.ChoiceField(choices=Role.choices)
     label = serializers.CharField()
     single = serializers.BooleanField()
+    # يشغله أصيل، أو طلبه قائم. وكذلك لحساب نائبه.
+    taken = serializers.BooleanField()
+    deputy_taken = serializers.BooleanField()
 
 
 class PermissionOptionSerializer(serializers.Serializer):
     value = serializers.ChoiceField(choices=Permission.choices)
     label = serializers.CharField()
     allowed_roles = serializers.ListField(child=serializers.ChoiceField(choices=Role.choices))
+    # من لديه الصلاحية أو طلبها قائم له.
+    held_by = serializers.ListField(child=serializers.IntegerField())
 
 
 class AccessCatalogSerializer(serializers.Serializer):
@@ -82,16 +88,27 @@ class AccessCatalogView(APIView):
     @extend_schema(operation_id="access_catalog", responses={200: AccessCatalogSerializer})
     def get(self, request):
         require_access_reader(request.user)
+        taken = access_service.taken_roles(deputy=False)
+        deputy_taken = access_service.taken_roles(deputy=True)
+        holders = access_service.permission_holders()
         return Response(
             {
                 "roles": [
-                    {"value": r.value, "label": r.label, "single": r in SINGLE_ROLES} for r in Role
+                    {
+                        "value": r.value,
+                        "label": r.label,
+                        "single": r in SINGLE_ROLES,
+                        "taken": r in taken,
+                        "deputy_taken": r in deputy_taken,
+                    }
+                    for r in Role
                 ],
                 "permissions": [
                     {
                         "value": p.value,
                         "label": p.label,
                         "allowed_roles": sorted(PERMISSION_ALLOWED_ROLES[p]),
+                        "held_by": holders.get(p, []),
                     }
                     for p in Permission
                 ],
@@ -232,6 +249,7 @@ class OcrOptionSerializer(serializers.Serializer):
 
 
 class OrgDetailSerializer(OrgSerializer):
+    logo = serializers.CharField(allow_blank=True)
     ocr_provider = serializers.ChoiceField(choices=OcrProviderName.choices, allow_blank=True)
     ocr_active = serializers.ChoiceField(choices=OcrProviderName.choices)
     ocr_options = OcrOptionSerializer(many=True)
@@ -242,6 +260,7 @@ def _org_detail(org: OrgSettings) -> dict:
         "name": org.name,
         "base_currency_label": org.base_currency_label,
         "ocr_provider": org.ocr_provider,
+        "logo": org.logo_url,
         "ocr_active": providers.active(),
         "ocr_options": providers.options(),
     }
@@ -262,6 +281,34 @@ class OrgView(APIView):
     def put(self, request):
         data = _valid(OrgSerializer, request)
         org = user_service.update_org(request.user, ip=audit.client_ip(request), **data)
+        return Response(_org_detail(org))
+
+
+class LogoUploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+
+
+class OrgLogoView(APIView):
+    """شعار المؤسسة: يرفعه مدير النظام ويستبدله ويزيله."""
+
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(
+        operation_id="org_logo_update",
+        request={"multipart/form-data": LogoUploadSerializer},
+        responses={200: OrgDetailSerializer, **ERRORS},
+    )
+    def post(self, request):
+        require_admin(request.user)
+        data = _valid(LogoUploadSerializer, request)
+        org = user_service.set_logo(request.user, data["file"], ip=audit.client_ip(request))
+        return Response(_org_detail(org))
+
+    @extend_schema(
+        operation_id="org_logo_remove", request=None, responses={200: OrgDetailSerializer, **ERRORS}
+    )
+    def delete(self, request):
+        org = user_service.set_logo(request.user, None, ip=audit.client_ip(request))
         return Response(_org_detail(org))
 
 

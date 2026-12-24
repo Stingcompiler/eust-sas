@@ -14,6 +14,7 @@ import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DisabledReason, InlineMessage, Skeleton, StatusBadge } from "@/components/ui/feedback"
 import { Field, Input } from "@/components/ui/field"
+import { LogoForm } from "@/features/admin/logo-form"
 import { OrgForm } from "@/features/admin/org-form"
 import { formatCount } from "@/lib/format"
 
@@ -44,51 +45,53 @@ function FirstDean() {
         الإنشاء الأول يسري دون تأكيد، بقرار مرفق من مجلس الأمناء، ويُسجَّل في سجل التدقيق. بعده لا
         يتغير العميد إلا باستبدال يؤكده الوكيل والمدير المالي معاً.
       </p>
-      <Field label="الاسم الكامل" error={errors.full_name?.[0]}>
-        {(props) => (
-          <Input
-            {...props}
-            required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-          />
-        )}
-      </Field>
-      <Field label="اسم المستخدم" error={errors.username?.[0]} hint="حروف لاتينية وأرقام.">
-        {(props) => (
-          <Input
-            {...props}
-            required
-            dir="ltr"
-            autoComplete="off"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        )}
-      </Field>
-      <Field
-        label="كلمة مرور مؤقتة"
-        error={errors.password?.[0]}
-        hint="12 حرفاً على الأقل، تجمع حروفاً وأرقاماً. يغيّرها العميد عند أول دخول."
-      >
-        {(props) => (
-          <Input
-            {...props}
-            required
-            dir="ltr"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        )}
-      </Field>
-      <AttachmentInput
-        label="قرار مجلس الأمناء"
-        value={attachment}
-        onChange={setAttachment}
-        error={errors.attachment?.[0]}
-      />
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <Field label="الاسم الكامل" error={errors.full_name?.[0]}>
+          {(props) => (
+            <Input
+              {...props}
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="اسم المستخدم" error={errors.username?.[0]} hint="حروف لاتينية وأرقام.">
+          {(props) => (
+            <Input
+              {...props}
+              required
+              dir="ltr"
+              autoComplete="off"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label="كلمة مرور مؤقتة"
+          error={errors.password?.[0]}
+          hint="12 حرفاً على الأقل، تجمع حروفاً وأرقاماً. يغيّرها العميد عند أول دخول."
+        >
+          {(props) => (
+            <Input
+              {...props}
+              required
+              dir="ltr"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
+        </Field>
+        <AttachmentInput
+          label="قرار مجلس الأمناء"
+          value={attachment}
+          onChange={setAttachment}
+          error={errors.attachment?.[0]}
+        />
+      </div>
       {create.error ? (
         <InlineMessage tone="danger">{errorMessage(create.error)}</InlineMessage>
       ) : null}
@@ -140,7 +143,7 @@ export function SetupScreen() {
       />
       <Steps
         steps={[
-          { label: "1. بيانات المؤسسة", hint: "الاسم والعملة", state: state(0) },
+          { label: "1. بيانات المؤسسة", hint: "الاسم والعملة والشعار", state: state(0) },
           { label: "2. حساب العميد", hint: "بقرار مجلس الأمناء", state: state(1) },
           { label: "3. المستخدمون وأدوارهم", hint: "لكل دور توقيع صاحبه", state: state(2) },
           { label: "4. صلاحيات الإعداد المالي", hint: "يؤكدها العميد", state: state(3) },
@@ -148,7 +151,10 @@ export function SetupScreen() {
       />
       <div className="flex flex-col gap-5">
         <Card title="1. بيانات المؤسسة">
-          <OrgForm />
+          <div className="flex flex-col gap-6">
+            <OrgForm wide />
+            <LogoForm />
+          </div>
         </Card>
         <Card title="2. حساب العميد">
           {data.dean_created ? (

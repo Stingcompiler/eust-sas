@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   BellIcon,
   CalendarIcon,
+  CheckIcon,
   ChevronLeftIcon,
   LogOutIcon,
   MoonIcon,
@@ -28,6 +29,7 @@ import { useConfirmationsCount } from "@/api/access"
 import { useInboxCount } from "@/api/vouchers"
 import { useWriteMutation } from "@/api/mutation"
 import { Code, DateText, DateTimeText } from "@/components/amount"
+import { OrgLogo } from "@/components/org-logo"
 import { navIcon } from "@/components/shell/icons"
 import { LeaveGuard } from "@/components/shell/leave-guard"
 import { MenuDrawer } from "@/components/shell/menu-drawer"
@@ -36,11 +38,10 @@ import { OfflineState, StatusBars, useConnectionState } from "@/components/shell
 import { SessionGate, toLogin } from "@/components/shell/session-gate"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
-import { Card } from "@/components/ui/card"
 import { EmptyState, Skeleton } from "@/components/ui/feedback"
 import { PasswordForm } from "@/features/account/password-form"
 import { formatCount } from "@/lib/format"
-import { useCurrentPageTitle, useTitleCount } from "@/lib/page-title"
+import { useCurrentPageTitle, usePageTitle, useTitleCount } from "@/lib/page-title"
 import { retryNow } from "@/lib/pwa/connection"
 import { dropForeignPush } from "@/lib/pwa/push"
 import { activateUpdate } from "@/lib/pwa/update"
@@ -108,11 +109,9 @@ function useActiveInView(current: string | null) {
   return ref
 }
 
-function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
-  const current = activeHref(me, usePathname())
-  const list = useActiveInView(current)
+function useLogout() {
   const queryClient = useQueryClient()
-  const logout = useWriteMutation({
+  return useWriteMutation({
     mutationFn: authApi.logout,
     onSettled: () => {
       // عند الخروج تُفرَّغ ذاكرة الاستعلامات، ولا شيء آخر حُفظ (ARCHITECTURE 12.1).
@@ -122,6 +121,12 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
       window.location.assign("/login/")
     },
   })
+}
+
+function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
+  const current = activeHref(me, usePathname())
+  const list = useActiveInView(current)
+  const logout = useLogout()
   const offline = useConnectionState() !== "online"
 
   return (
@@ -129,19 +134,22 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
       aria-label="القائمة الرئيسية"
       className="flex h-full w-sidebar flex-col bg-sidebar safe-bottom text-sidebar-text"
     >
-      <div className="flex flex-col gap-1 px-5 py-5">
-        {me.org.name ? (
-          <>
-            <span className="font-display text-md font-bold">{me.org.name}</span>
-            <span className="text-sm text-sidebar-muted">النظام المالي</span>
-          </>
-        ) : (
-          <span className="font-display text-md font-bold">النظام المالي</span>
-        )}
-        {/* لا يسعها الشريط العلوي على الهاتف مع اسم الصفحة. */}
-        <span className="flex items-center gap-2 text-sm text-sidebar-muted md:hidden">
-          السنة <YearText me={me} />
-        </span>
+      <div className="flex items-start gap-3 px-5 py-5">
+        <OrgLogo src={me.org.logo} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {me.org.name ? (
+            <>
+              <span className="font-display text-md font-bold">{me.org.name}</span>
+              <span className="text-sm text-sidebar-muted">النظام المالي</span>
+            </>
+          ) : (
+            <span className="font-display text-md font-bold">النظام المالي</span>
+          )}
+          {/* لا يسعها الشريط العلوي على الهاتف مع اسم الصفحة. */}
+          <span className="flex items-center gap-2 text-sm text-sidebar-muted md:hidden">
+            السنة <YearText me={me} />
+          </span>
+        </div>
       </div>
       <div className="mx-5 h-px bg-sidebar-divider" />
       <div ref={list} className="flex-1 overflow-y-auto px-3 py-4">
@@ -478,17 +486,68 @@ function DelegationBar({ me }: { me: Me }) {
   return null
 }
 
-/** كلمة مرور مؤقتة من مدير النظام: لا شيء يُفتح قبل تغييرها، والخادم يرفض ما عداه. */
-function PasswordGate() {
+/**
+ * كلمة مرور مؤقتة من مدير النظام: لا شيء يُفتح قبل تغييرها، والخادم يرفض ما عداه. خطوة من خطوات
+ * الدخول (القالب ز) لا صفحة من صفحات النظام: قائمة جانبية لا يُفتح منها شيء تشغل مكانها بلا نفع.
+ */
+function PasswordGate({ me }: { me: Me }) {
+  const logout = useLogout()
+  const offline = useConnectionState() !== "online"
+  usePageTitle("غيّر كلمة المرور المؤقتة")
   return (
-    <div className="mx-auto flex w-login max-w-full flex-col gap-4">
-      <h1 className="font-display text-xl font-bold">غيّر كلمة المرور المؤقتة</h1>
-      <p className="text-base text-text-secondary">
-        كلمة مرورك الحالية وضعها مدير النظام. اختر كلمة تعرفها وحدك للمتابعة.
-      </p>
-      <Card>
-        <PasswordForm />
-      </Card>
+    <div className="flex min-h-dvh flex-col bg-bg text-text">
+      <StatusBars />
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
+        <section className="grid w-login max-w-full gap-6 rounded-lg bg-surface p-8 shadow-card md:w-link md:grid-cols-2 md:gap-8 dark:border dark:border-card-border dark:shadow-none">
+          <div className="flex flex-col gap-5">
+            <div className="flex items-center gap-3">
+              {me.org.logo ? (
+                <OrgLogo src={me.org.logo} />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
+                <img src="/icons/icon.svg" alt="" className="size-logo-bar rounded-md" />
+              )}
+              <p className="flex min-w-0 flex-col">
+                <span className="font-display text-md font-bold">
+                  {me.org.name || "النظام المالي"}
+                </span>
+                <span className="text-sm text-text-secondary">{me.user.full_name}</span>
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <h1 className="font-display text-xl font-bold">غيّر كلمة المرور المؤقتة</h1>
+              <p className="text-base text-text-secondary">
+                كلمة مرورك الحالية وضعها مدير النظام. اختر كلمة تعرفها وحدك للمتابعة.
+              </p>
+            </div>
+            <ul className="flex flex-col gap-2 text-sm text-text-secondary">
+              {[
+                "لا تشارك كلمتك مع أحد: كل إجراء يُسجَّل باسمك.",
+                "بعد تغييرها تُفتح شاشاتك مباشرة.",
+                "إن نسيتها لاحقاً فمدير النظام يضع لك كلمة مؤقتة جديدة.",
+              ].map((line) => (
+                <li key={line} className="flex items-start gap-2">
+                  <CheckIcon
+                    aria-hidden="true"
+                    className="mt-1 size-icon-inline shrink-0 text-primary-strong"
+                    strokeWidth={1.8}
+                  />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <PasswordForm />
+        </section>
+        <Button
+          variant="quiet"
+          disabled={offline}
+          loading={logout.isPending}
+          onClick={() => logout.mutate(undefined)}
+        >
+          تسجيل الخروج
+        </Button>
+      </main>
     </div>
   )
 }
@@ -556,6 +615,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <ShellSkeleton />
   }
 
+  if (me.data.user.must_change_password) {
+    return (
+      <MeContext.Provider value={me.data}>
+        <PasswordGate me={me.data} />
+        <SessionGate username={me.data.user.username} />
+      </MeContext.Provider>
+    )
+  }
+
   return (
     <MeContext.Provider value={me.data}>
       <div className="flex min-h-dvh bg-bg text-text print:block">
@@ -586,7 +654,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             tabIndex={-1}
             className="mx-auto w-full max-w-content-max flex-1 px-content-x py-content-y outline-none print:p-0"
           >
-            {me.data.user.must_change_password ? <PasswordGate /> : children}
+            {children}
           </main>
         </div>
       </div>

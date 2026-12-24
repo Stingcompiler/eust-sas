@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from core import access_service, audit, authority, notify, push, time
+from core import access_service, attachments, audit, authority, notify, push, time
 from core.errors import AppError
 from core.models import OrgSettings, User
 from core.roles import Role
@@ -221,6 +221,51 @@ def _org_values(org: OrgSettings) -> dict:
         "base_currency_label": org.base_currency_label,
         "ocr_provider": org.ocr_provider,
     }
+
+
+# الشاشة تصغّره قبل رفعه، وهو يُحمَّل مع كل فتح للنظام.
+MAX_LOGO_BYTES = 1024 * 1024
+
+
+@transaction.atomic
+def set_logo(actor: User, upload, *, ip: str | None = None) -> OrgSettings:
+    """شعار المؤسسة (D8). `upload` فارغ = إزالته. الملف السابق يبقى في مخزن المرفقات."""
+    authority.require_role(actor, Role.SYS_ADMIN)
+    OrgSettings.load()
+    org = OrgSettings.objects.select_for_update().get(pk=1)
+    sha = ""
+    if upload is not None:
+        if upload.size > MAX_LOGO_BYTES:
+            raise AppError(
+                "LOGO_TOO_LARGE",
+                "ملف الشعار أكبر من ميغابايت واحد. صغّر الصورة ثم ارفعها.",
+                fields={"file": ["الملف أكبر من الحد."]},
+            )
+        head = upload.read(16)
+        upload.seek(0)
+        if attachments.image_type(head) is None:
+            raise AppError(
+                "LOGO_TYPE_NOT_ALLOWED",
+                "الشعار صورة PNG أو JPEG.",
+                fields={"file": ["نوع غير مقبول."]},
+            )
+        attachment = attachments.store(actor, upload, ip=ip)
+        attachments.link(attachment, org)
+        sha = attachment.sha256
+    if sha == org.logo:
+        return org
+    before, org.logo = org.logo, sha
+    org.save(update_fields=["logo"])
+    audit.record(
+        action="ORG_LOGO_UPDATED" if sha else "ORG_LOGO_REMOVED",
+        object_type="OrgSettings",
+        object_id=org.pk,
+        before={"logo": before},
+        after={"logo": sha},
+        user=actor,
+        ip=ip,
+    )
+    return org
 
 
 @transaction.atomic

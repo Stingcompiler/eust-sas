@@ -121,6 +121,7 @@ class OrgSettings(Timestamped):
     """سجل واحد (D8). لا شيء مكتوب ثابتاً باسم المؤسسة."""
 
     name = models.CharField(max_length=200, blank=True, default="")
+    # بصمة ملف الشعار في مخزن المرفقات. يُقرأ من `logo_url` لا من ملف في جذر الويب.
     logo = models.CharField(max_length=300, blank=True, default="")
     base_currency_label = models.CharField(max_length=40, blank=True, default="")
     # قارئ المستندات (القسم 19.3). فارغ = تلقائي: السحابي حين تُضبط مفاتيحه، وإلا يدوي.
@@ -137,6 +138,11 @@ class OrgSettings(Timestamped):
     def load(cls) -> OrgSettings:
         obj, _ = cls.objects.get_or_create(id=1)
         return obj
+
+    @property
+    def logo_url(self) -> str:
+        """فارغ: لا شعار. البصمة في الرابط، فلا يبقى الشعار السابق على شاشة مفتوحة."""
+        return f"/api/org/logo/?v={self.logo[:12]}" if self.logo else ""
 
 
 class AuditLog(Timestamped):

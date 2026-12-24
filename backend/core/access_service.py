@@ -100,6 +100,24 @@ def _check_role_rules(user: User, role: str, *, ignore: RoleAssignment | None = 
         )
 
 
+def taken_roles(*, deputy: bool) -> set[str]:
+    """أدوار التوقيع المشغولة أو المطلوبة: لا تُعرض للإسناد ثانية. غيرها يحمله أكثر من مستخدم."""
+    held = User.objects.filter(role__in=SINGLE_ROLES, is_active=True, is_deputy=deputy)
+    asked = RoleAssignment.objects.filter(
+        role__in=SINGLE_ROLES, user__is_deputy=deputy, status=RequestStatus.PENDING_DEAN
+    )
+    return set(held.values_list("role", flat=True)) | set(asked.values_list("role", flat=True))
+
+
+def permission_holders() -> dict[str, list[int]]:
+    """من لديه كل صلاحية أو طلبها قائم له: لا يُعرض لمنحها ثانية."""
+    holders: dict[str, list[int]] = {}
+    live = PermissionGrant.objects.filter(status__in=LIVE).order_by("user_id")
+    for permission, user_id in live.values_list("permission", "user_id"):
+        holders.setdefault(permission, []).append(user_id)
+    return holders
+
+
 @transaction.atomic
 def request_role(
     actor: User,

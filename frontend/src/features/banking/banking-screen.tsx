@@ -176,6 +176,9 @@ export function BankingScreen() {
   const query = useBanking()
   const offline = useOfflineReason()
   const data = query.data
+  const needsMonths = (row: BankAccount) => row.months.some((month) => month.status !== "EXEMPT")
+  const active = data?.accounts.filter(needsMonths) ?? []
+  const quiet = data?.accounts.filter((row) => !needsMonths(row)) ?? []
   return (
     <>
       <PageHeader
@@ -206,7 +209,19 @@ export function BankingScreen() {
               </EmptyState>
             </Card>
           ) : (
-            data.accounts.map((row) => <AccountCard key={row.account.id} row={row} data={data} />)
+            // حساب بلا شهر مطلوب سطران: يشارك غيره الصف، ولا يفصل بين جداول الشهور.
+            <>
+              {active.map((row) => (
+                <AccountCard key={row.account.id} row={row} data={data} />
+              ))}
+              {quiet.length > 0 ? (
+                <div className="card-grid">
+                  {quiet.map((row) => (
+                    <AccountCard key={row.account.id} row={row} data={data} />
+                  ))}
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       )}

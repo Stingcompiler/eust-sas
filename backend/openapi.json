@@ -6938,6 +6938,18 @@
         ],
         "type": "object"
       },
+      "LogoUploadRequest": {
+        "properties": {
+          "file": {
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      },
       "MarkReadRequest": {
         "properties": {
           "ids": {
@@ -7776,6 +7788,9 @@
             "maxLength": 40,
             "type": "string"
           },
+          "logo": {
+            "type": "string"
+          },
           "name": {
             "maxLength": 200,
             "type": "string"
@@ -7802,6 +7817,7 @@
         },
         "required": [
           "base_currency_label",
+          "logo",
           "name",
           "ocr_active",
           "ocr_options",
@@ -7826,11 +7842,15 @@
       },
       "OrgPublic": {
         "properties": {
+          "logo": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
         },
         "required": [
+          "logo",
           "name"
         ],
         "type": "object"
@@ -9835,6 +9855,12 @@
             },
             "type": "array"
           },
+          "held_by": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
           },
@@ -9844,6 +9870,7 @@
         },
         "required": [
           "allowed_roles",
+          "held_by",
           "label",
           "value"
         ],
@@ -12468,10 +12495,16 @@
       },
       "RoleOption": {
         "properties": {
+          "deputy_taken": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
           "single": {
+            "type": "boolean"
+          },
+          "taken": {
             "type": "boolean"
           },
           "value": {
@@ -12479,8 +12512,10 @@
           }
         },
         "required": [
+          "deputy_taken",
           "label",
           "single",
+          "taken",
           "value"
         ],
         "type": "object"
@@ -16023,6 +16058,146 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/OrgRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/admin/org/logo/": {
+      "delete": {
+        "description": "شعار المؤسسة: يرفعه مدير النظام ويستبدله ويزيله.",
+        "operationId": "org_logo_remove",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDetail"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      },
+      "post": {
+        "description": "شعار المؤسسة: يرفعه مدير النظام ويستبدله ويزيله.",
+        "operationId": "org_logo_update",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoUploadRequest"
               }
             }
           },
@@ -23149,7 +23324,7 @@
     },
     "/api/org/public/": {
       "get": {
-        "description": "اسم المؤسسة لشاشة الدخول (D8). لا شيء غيره قبل الدخول.",
+        "description": "اسم المؤسسة وشعارها لشاشة الدخول (D8). لا شيء غيرهما قبل الدخول.",
         "operationId": "org_public",
         "responses": {
           "200": {

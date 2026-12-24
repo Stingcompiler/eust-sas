@@ -32,7 +32,7 @@ function Form({ org }: { org: Org }) {
   const active = org.ocr_options.find((option) => option.value === org.ocr_active)
   return (
     <form
-      className="flex flex-col gap-4"
+      className="grid items-start gap-4 xl:grid-cols-2 xl:gap-8"
       onSubmit={(event) => {
         event.preventDefault()
         save.mutate(undefined)
@@ -62,18 +62,22 @@ function Form({ org }: { org: Org }) {
           </Select>
         )}
       </Field>
-      <p className="text-sm">
-        المستعمل الآن: <span className="font-semibold">{active?.label}</span>
-      </p>
-      <p className="text-sm text-text-secondary">{provider ? NOTE[provider] : AUTOMATIC}</p>
-      {save.error ? <InlineMessage tone="danger">{errorMessage(save.error)}</InlineMessage> : null}
-      {save.isSuccess ? <InlineMessage tone="success">حُفظت طريقة القراءة.</InlineMessage> : null}
-      <div className="flex justify-end">
-        <DisabledReason reason={offline}>
-          <Button type="submit" loading={save.isPending}>
-            حفظ طريقة القراءة
-          </Button>
-        </DisabledReason>
+      <div className="flex flex-col gap-4">
+        <p className="text-sm">
+          المستعمل الآن: <span className="font-semibold">{active?.label}</span>
+        </p>
+        <p className="text-sm text-text-secondary">{provider ? NOTE[provider] : AUTOMATIC}</p>
+        {save.error ? (
+          <InlineMessage tone="danger">{errorMessage(save.error)}</InlineMessage>
+        ) : null}
+        {save.isSuccess ? <InlineMessage tone="success">حُفظت طريقة القراءة.</InlineMessage> : null}
+        <div className="flex justify-end">
+          <DisabledReason reason={offline}>
+            <Button type="submit" loading={save.isPending}>
+              حفظ طريقة القراءة
+            </Button>
+          </DisabledReason>
+        </div>
       </div>
     </form>
   )

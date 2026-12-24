@@ -120,6 +120,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/org/logo/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description شعار المؤسسة: يرفعه مدير النظام ويستبدله ويزيله. */
+        post: operations["org_logo_update"];
+        /** @description شعار المؤسسة: يرفعه مدير النظام ويستبدله ويزيله. */
+        delete: operations["org_logo_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/setup/": {
         parameters: {
             query?: never;
@@ -1596,7 +1614,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description اسم المؤسسة لشاشة الدخول (D8). لا شيء غيره قبل الدخول. */
+        /** @description اسم المؤسسة وشعارها لشاشة الدخول (D8). لا شيء غيرهما قبل الدخول. */
         get: operations["org_public"];
         put?: never;
         post?: never;
@@ -4648,6 +4666,10 @@ export interface components {
         LoginResponse: {
             next: components["schemas"]["NextEnum"];
         };
+        LogoUploadRequest: {
+            /** Format: binary */
+            file: string;
+        };
         MarkReadRequest: {
             ids?: number[];
             up_to?: number;
@@ -4869,6 +4891,7 @@ export interface components {
         };
         OrgDetail: {
             base_currency_label: string;
+            logo: string;
             name: string;
             ocr_active: components["schemas"]["OcrProviderEnum"];
             ocr_options: components["schemas"]["OcrOption"][];
@@ -4879,6 +4902,7 @@ export interface components {
             name: string;
         };
         OrgPublic: {
+            logo: string;
             name: string;
         };
         OrgRequest: {
@@ -5509,6 +5533,7 @@ export interface components {
         };
         PermissionOption: {
             allowed_roles: components["schemas"]["RoleEnum"][];
+            held_by: number[];
             label: string;
             value: components["schemas"]["PermissionEnum"];
         };
@@ -6184,8 +6209,10 @@ export interface components {
          */
         RoleEnum: "SYS_ADMIN" | "DEAN" | "VICE_DEAN" | "FINANCE_MANAGER" | "INTERNAL_AUDITOR" | "TREASURER" | "EXPENSE_CLERK" | "PAYROLL_CLERK" | "REVENUE_CLERK" | "VIEWER";
         RoleOption: {
+            deputy_taken: boolean;
             label: string;
             single: boolean;
+            taken: boolean;
             value: components["schemas"]["RoleEnum"];
         };
         RoleRequestRequest: {
@@ -7478,6 +7505,112 @@ export interface operations {
                 "application/json": components["schemas"]["OrgRequest"];
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    org_logo_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["LogoUploadRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDetail"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    org_logo_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {

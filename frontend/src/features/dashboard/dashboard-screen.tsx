@@ -113,6 +113,18 @@ function NoRoleYet() {
   )
 }
 
+/** نائب بلا إنابة سارية لا شيء له في القائمة. يعرف متى تظهر شاشاته بدل صفحة خالية. */
+function DormantDeputy() {
+  return (
+    <Card>
+      <EmptyState title="لا إنابة سارية الآن">
+        حسابك لنائب، ولا ينفّذ إجراءً إلا ضمن إنابة. تظهر هنا شاشات المنصب وما ينتظره يوم تبدأ إنابتك،
+        وتختفي يوم تنتهي.
+      </EmptyState>
+    </Card>
+  )
+}
+
 /** أقدم ما ينتظر المستخدم في السندات. الصندوق كاملاً في شاشته. */
 function InboxCard() {
   const query = useInbox()
@@ -195,6 +207,7 @@ function BoardCard({ card }: { card: DashboardCard }) {
 export function DashboardScreen() {
   const me = useCurrentUser()
   const board = useDashboard()
+  const dormant = me.user.is_deputy && me.user.role && !me.acting_role
   const shows = (key: string) =>
     me.nav.some((group) => group.items.some((item) => item.key === key))
   return (
@@ -214,18 +227,17 @@ export function DashboardScreen() {
           <QueryState query={board} />
         )}
         {me.user.role ? null : <NoRoleYet />}
+        {dormant ? <DormantDeputy /> : null}
         {shows("financial-setup") ? <FinancialSetupPrompt /> : null}
         {me.acting_role === "VICE_DEAN" ? <ViceSetupPrompt /> : null}
-        {shows("confirmations") ? <PendingConfirmations /> : null}
-        {shows("inbox") ? <InboxCard /> : null}
         {shows("assets") ? <AssetDifferenceCard /> : null}
-        {board.data && board.data.cards.length > 0 ? (
-          <div className="grid items-start gap-5 xl:grid-cols-2">
-            {board.data.cards.map((card) => (
-              <BoardCard key={card.key} card={card} />
-            ))}
-          </div>
-        ) : null}
+        <div className="card-grid empty:hidden">
+          {shows("inbox") ? <InboxCard /> : null}
+          {shows("confirmations") ? <PendingConfirmations /> : null}
+          {board.data?.cards.map((card) => (
+            <BoardCard key={card.key} card={card} />
+          ))}
+        </div>
       </div>
     </>
   )

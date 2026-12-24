@@ -2,6 +2,7 @@
 
 import * as React from "react"
 
+import { PrintOrg } from "@/components/org-logo"
 import { useCurrentUser } from "@/components/shell/app-shell"
 
 /**
@@ -23,7 +24,7 @@ export function Paper({
   return (
     <article aria-label={label} className="hidden flex-col gap-6 print:flex">
       <header className="flex items-start justify-between gap-4 border-b-2 border-border-strong pb-4">
-        <p className="font-display text-md font-bold">{org.name}</p>
+        <PrintOrg org={org} />
         <div className="flex flex-col items-end gap-1">
           <h2 className="font-display text-xl font-bold">{title}</h2>
           {note ? <p className="text-sm">{note}</p> : null}

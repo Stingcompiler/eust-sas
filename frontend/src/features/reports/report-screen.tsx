@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { fieldErrors } from "@/api/client"
 import { exportHref, useReport, type Report, type ReportFilter } from "@/api/reports"
 import { DateTimeText } from "@/components/amount"
+import { PrintOrg } from "@/components/org-logo"
 import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
 import { useCurrentUser } from "@/components/shell/app-shell"
@@ -25,7 +26,7 @@ function PrintHeader({ report }: { report: Report }) {
   const { org } = useCurrentUser()
   return (
     <header className="hidden items-start justify-between gap-4 border-b-2 border-border-strong pb-4 print:flex">
-      <p className="font-display text-md font-bold">{org.name}</p>
+      <PrintOrg org={org} />
       <div className="flex flex-col items-end gap-1">
         <p className="font-display text-xl font-bold">{report.title}</p>
         <p className="text-sm">{report.subtitle}</p>
