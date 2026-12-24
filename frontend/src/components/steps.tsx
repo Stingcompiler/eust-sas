@@ -2,10 +2,10 @@ import { cn } from "@/lib/utils"
 
 export type StepState = "done" | "current" | "pending"
 
-/** مؤشر الخطوات (القالب هـ): خانة لكل خطوة بخط علوي، منجزة أو حالية أو منتظرة. */
+/** مؤشر الخطوات (القالب هـ): خانة لكل خطوة بخط علوي، منجزة أو حالية أو منتظرة. صف واحد، وعلى الهاتف خانتان في الصف. */
 export function Steps({ steps }: { steps: { label: string; hint: string; state: StepState }[] }) {
   return (
-    <ol className="mb-6 flex gap-3">
+    <ol className="mb-6 grid grid-cols-2 gap-3 md:flex">
       {steps.map((step) => (
         <li
           key={step.label}

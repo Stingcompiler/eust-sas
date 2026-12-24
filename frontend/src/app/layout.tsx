@@ -17,8 +17,8 @@ import { lightToken } from "@/lib/build-tokens"
 
 const appName = process.env.PWA_NAME || "النظام المالي"
 
+// بلا `title`: الإطار يعيد كتابته بعد كل انتقال فيمحو عنوان الصفحة. هو في الرأس أدناه، ثم تكتبه lib/page-title.
 export const metadata: Metadata = {
-  title: appName,
   other: { "build-id": process.env.BUILD_ID ?? "dev" },
   applicationName: appName,
   manifest: "/manifest.webmanifest",
@@ -41,6 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
+        <title>{appName}</title>
         {/* eslint-disable-next-line @next/next/no-sync-scripts -- يجب أن يسبق أول رسم */}
         <script src="/theme-init.js" />
       </head>

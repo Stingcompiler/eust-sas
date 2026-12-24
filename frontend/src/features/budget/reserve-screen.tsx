@@ -230,16 +230,18 @@ function SupplementDialog({ reserve }: { reserve: Reserve }) {
 function TransferActions({
   transfer,
 }: {
-  transfer: Pick<ReserveTransfer, "id" | "can_confirm" | "can_execute" | "can_withdraw">
+  transfer: Pick<ReserveTransfer, "id" | "to_item" | "can_confirm" | "can_execute" | "can_withdraw">
 }) {
   const confirm = useBudgetMutation(() => budgetApi.transferAction(transfer.id, "confirm"))
   const execute = useBudgetMutation(() => budgetApi.transferAction(transfer.id, "execute"))
   const withdraw = useBudgetMutation(() => budgetApi.transferAction(transfer.id, "withdraw"))
+  const what = `المناقلة إلى ${transfer.to_item.code} ${transfer.to_item.name}`
   return (
     <div className="flex flex-wrap justify-end gap-2">
       {transfer.can_withdraw ? (
         <ActionDialog
           trigger="سحب"
+          triggerFor={what}
           triggerVariant="quiet"
           title="سحب المناقلة"
           description="لا تُنفَّذ، وتبقى في السجل مسحوبة. ما سُجّل من تأكيدات لا ينتقل إلى مناقلة غيرها."
@@ -250,6 +252,7 @@ function TransferActions({
       {transfer.can_confirm ? (
         <ActionDialog
           trigger="تأكيد"
+          triggerFor={what}
           title="تأكيد المناقلة"
           description="تؤكد أن اللجنة قررتها كما في المحضر. ينفّذها المراجع الداخلي بعد اكتمال التأكيد."
           confirmLabel="تأكيد المناقلة"
@@ -259,6 +262,7 @@ function TransferActions({
       {transfer.can_execute ? (
         <ActionDialog
           trigger="تنفيذ"
+          triggerFor={what}
           triggerVariant="primary"
           title="تنفيذ المناقلة"
           description="يزيد المتاح في البند وينقص الاحتياط، ويتولد القيد. لا رجعة فيه."
@@ -275,10 +279,12 @@ function SupplementActions({ row }: { row: ReserveSupplement }) {
   const confirm = useBudgetMutation(() => budgetApi.supplementAction(row.id, "confirm"))
   const reject = useBudgetMutation(() => budgetApi.supplementAction(row.id, "reject", note.trim()))
   if (!row.can_decide) return null
+  const what = `الاعتماد الإضافي ${formatMoney(asMoney(row.amount))}`
   return (
     <div className="flex flex-wrap justify-end gap-2">
       <ActionDialog
         trigger="رفض"
+        triggerFor={what}
         triggerVariant="quiet"
         title="رفض الاعتماد الإضافي"
         description="لا يتغير سقف الاحتياط."
@@ -293,6 +299,7 @@ function SupplementActions({ row }: { row: ReserveSupplement }) {
       </ActionDialog>
       <ActionDialog
         trigger="تأكيد"
+        triggerFor={what}
         triggerVariant="primary"
         title="تأكيد الاعتماد الإضافي"
         description={
@@ -344,7 +351,7 @@ function Needs({ reserve, onCover }: { reserve: Reserve; onCover: (start: Start)
             <tbody>
               {reserve.held.map((row) => (
                 <tr key={`${row.voucher}-${row.item.id}`} className="border-b border-border">
-                  <th scope="row" className={`${td} font-regular text-start`}>
+                  <th scope="row" className={`${td} text-start font-regular`}>
                     <ItemName item={row.item} strong />
                   </th>
                   <td className={td}>
@@ -372,7 +379,7 @@ function Needs({ reserve, onCover }: { reserve: Reserve; onCover: (start: Start)
               ))}
               {reserve.deficits.map((row) => (
                 <tr key={row.item.id} className="border-b border-border">
-                  <th scope="row" className={`${td} font-regular text-start`}>
+                  <th scope="row" className={`${td} text-start font-regular`}>
                     <ItemName item={row.item} strong />
                   </th>
                   <td className={td}>المنصرف والمحجوز فوق السقف</td>
@@ -437,7 +444,7 @@ function Transfers({ reserve }: { reserve: Reserve }) {
             <tbody>
               {reserve.transfers.map((row) => (
                 <tr key={row.id} className="border-b border-border align-top">
-                  <th scope="row" className={`${td} font-regular text-start`}>
+                  <th scope="row" className={`${td} text-start font-regular`}>
                     <ItemName item={row.to_item} strong />
                     {row.held_voucher ? (
                       <>

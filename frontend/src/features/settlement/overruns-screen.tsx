@@ -117,10 +117,17 @@ export function OverrunsScreen() {
                 <span>
                   السنة المالية <Code>{String(year.year)}</Code>
                 </span>
-                <span className="text-base">
-                  مجموع التجاوز <Amount value={year.deficit} tone="danger" />
-                </span>
+                {year.items.length > 0 ? (
+                  <span className="text-base">
+                    مجموع التجاوز <Amount value={year.deficit} tone="danger" />
+                  </span>
+                ) : null}
               </h2>
+              {year.items.length === 0 ? (
+                <Card>
+                  <EmptyState title="لا تجاوزات">كل البنود داخل موازنتها.</EmptyState>
+                </Card>
+              ) : null}
               {year.items.map((row) => (
                 <Item key={row.item.id} row={row} />
               ))}

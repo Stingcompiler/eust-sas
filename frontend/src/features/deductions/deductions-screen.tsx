@@ -215,16 +215,7 @@ export function DeductionsScreen() {
     {
       key: "name",
       header: "القاعدة",
-      cell: (rule) => (
-        <button
-          type="button"
-          aria-pressed={rule.code === selected}
-          className="rounded-sm text-start font-semibold focus-visible:outline-2 focus-visible:outline-primary"
-          onClick={() => setSelected(rule.code)}
-        >
-          {rule.name}
-        </button>
-      ),
+      cell: (rule) => <span className="font-semibold">{rule.name}</span>,
     },
     { key: "applies", header: "تنطبق على", cell: (rule) => rule.applies_to_label },
     {

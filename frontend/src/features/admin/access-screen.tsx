@@ -259,6 +259,7 @@ function RevokeRole({ assignment }: { assignment: RoleAssignment }) {
   return (
     <ActionDialog
       trigger={pending ? "سحب الطلب" : "سحب الدور"}
+      triggerFor={`${assignment.role_label}: ${assignment.user.full_name}`}
       title={`${pending ? "سحب طلب" : "سحب دور"} ${assignment.role_label} من ${assignment.user.full_name}`}
       description="يسري السحب فوراً: تُسحب معه صلاحياته وتنتهي إناباته، ويُشعَر العميد."
       confirmLabel={pending ? "سحب الطلب" : "سحب الدور"}
@@ -273,6 +274,7 @@ function RevokePermission({ grant }: { grant: PermissionGrant }) {
   return (
     <ActionDialog
       trigger={pending ? "سحب الطلب" : "سحب الصلاحية"}
+      triggerFor={`${grant.permission_label}: ${grant.user.full_name}`}
       title={`سحب «${grant.permission_label}» من ${grant.user.full_name}`}
       description="يسري السحب فوراً، ويُشعَر العميد."
       confirmLabel={pending ? "سحب الطلب" : "سحب الصلاحية"}

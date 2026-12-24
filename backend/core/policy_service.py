@@ -78,6 +78,8 @@ def _display(name: str, value) -> str:
         return f"{account.code} {account.name}" if account else "بلا حساب مستقل"
     if value is None:
         return "بلا حد"
+    if name == "budget_warning_threshold":
+        return f"\u2066{(Decimal(value) * 100).normalize():f}%\u2069"
     if isinstance(value, bool):
         return "مفعَّل" if value else "معطَّل"
     choices = dict(FinancialPolicy._meta.get_field(name).choices or [])

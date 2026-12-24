@@ -160,6 +160,7 @@ function FlagRow({ batch, row }: { batch: HistoryDetail; row: HistoryDetail["fla
           {row.blocked < row.entries ? (
             <ActionDialog
               trigger="قبولها"
+              triggerFor={row.label}
               title={`قبول: ${row.label}`}
               description="تصير الحركات التي تنتظر بهذه العلامة جاهزة للنشر كما هي، ولو كانت عليها علامة أخرى."
               confirmLabel="قبول الحركات"
@@ -168,6 +169,7 @@ function FlagRow({ batch, row }: { batch: HistoryDetail; row: HistoryDetail["fla
           ) : null}
           <ActionDialog
             trigger="استبعادها"
+            triggerFor={row.label}
             triggerVariant="quiet"
             title={`استبعاد: ${row.label}`}
             description="لا تُحسب الحركات المستبعدة في المقارنة. تستطيع إعادتها واحدة واحدة قبل النشر."

@@ -21,7 +21,7 @@ const columns: Column<AuditLog>[] = [
         title={log.action_label}
         sub={
           <>
-            <Code>{log.object_type}</Code> <Code>{log.object_id}</Code>
+            {log.object_label} <Code>{log.object_id}</Code>
           </>
         }
       />
@@ -76,7 +76,7 @@ function LogPanel({ log }: { log: AuditLog }) {
           </Detail>
         ) : null}
         <Detail label="الكائن">
-          <Code>{log.object_type}</Code> <Code>{log.object_id}</Code>
+          {log.object_label} <Code>{log.object_id}</Code>
         </Detail>
         {log.redacted ? (
           <InlineMessage tone="info">
@@ -115,6 +115,7 @@ export function AuditScreen() {
               rowKey={(log) => log.id}
               selected={selected}
               onSelect={(log) => setSelected(log.id)}
+              opener="action"
               empty={{ title: "لا أحداث", hint: "يظهر هنا كل إجراء فور تنفيذه." }}
             />
           </Card>

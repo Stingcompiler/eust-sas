@@ -1226,6 +1226,10 @@
           "object_id": {
             "type": "string"
           },
+          "object_label": {
+            "readOnly": true,
+            "type": "string"
+          },
           "object_type": {
             "maxLength": 64,
             "type": "string"
@@ -1248,6 +1252,7 @@
           "before",
           "id",
           "object_id",
+          "object_label",
           "object_type",
           "redacted",
           "user"

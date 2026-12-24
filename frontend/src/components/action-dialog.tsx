@@ -27,6 +27,7 @@ type Mutation = {
  */
 export function ActionDialog({
   trigger,
+  triggerFor,
   triggerVariant = "secondary",
   title,
   description,
@@ -40,6 +41,8 @@ export function ActionDialog({
   onOpenChange,
 }: {
   trigger?: string
+  /** ما يقع عليه الفعل، يُقرأ ولا يُرى: زر يتكرر في كل صف باسم واحد لا يميّزه قارئ الشاشة. */
+  triggerFor?: string
   triggerVariant?: ButtonVariant
   title: string
   description?: React.ReactNode
@@ -72,7 +75,12 @@ export function ActionDialog({
       {trigger ? (
         <DisabledReason reason={disabledReason}>
           <DialogTrigger asChild>
-            <Button variant={triggerVariant}>{trigger}</Button>
+            <Button
+              variant={triggerVariant}
+              aria-label={triggerFor ? `${trigger} ${triggerFor}` : undefined}
+            >
+              {trigger}
+            </Button>
           </DialogTrigger>
         </DisabledReason>
       ) : null}

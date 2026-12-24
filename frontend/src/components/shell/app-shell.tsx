@@ -9,7 +9,6 @@ import {
   CalendarIcon,
   ChevronLeftIcon,
   LogOutIcon,
-  MenuIcon,
   MoonIcon,
   SunIcon,
   UserIcon,
@@ -30,6 +29,7 @@ import { useInboxCount } from "@/api/vouchers"
 import { useWriteMutation } from "@/api/mutation"
 import { Code, DateText } from "@/components/amount"
 import { navIcon } from "@/components/shell/icons"
+import { MenuDrawer } from "@/components/shell/menu-drawer"
 import { PushControl } from "@/components/shell/push-control"
 import { OfflineState, StatusBars, useConnectionState } from "@/components/shell/connection"
 import { Button } from "@/components/ui/button"
@@ -38,6 +38,7 @@ import { Card } from "@/components/ui/card"
 import { EmptyState, Skeleton } from "@/components/ui/feedback"
 import { PasswordForm } from "@/features/account/password-form"
 import { formatCount } from "@/lib/format"
+import { useCurrentPageTitle, useTitleCount } from "@/lib/page-title"
 import { retryNow } from "@/lib/pwa/connection"
 import { dropForeignPush } from "@/lib/pwa/push"
 import { activateUpdate } from "@/lib/pwa/update"
@@ -54,7 +55,7 @@ export function useCurrentUser(): Me {
 }
 
 const iconButton =
-  "relative inline-flex size-control items-center justify-center rounded-md text-text-secondary transition-colors duration-hover hover:bg-surface-alt hover:text-text disabled:cursor-not-allowed disabled:text-text-muted disabled:hover:bg-transparent"
+  "inline-flex size-control shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-hover hover:bg-surface-alt hover:text-text disabled:cursor-not-allowed disabled:text-text-muted disabled:hover:bg-transparent"
 
 /** بند القائمة المفتوح: أطول مسار يبدأ به العنوان، فلا يُعلَّم `/budget/` مع `/budget/reserve/`. */
 function activeHref(me: Me, pathname: string): string | null {
@@ -90,8 +91,24 @@ function ConfirmationsCount() {
   return <NavCount count={data} />
 }
 
+/** البند المفتوح يُرى في قائمة أطول من الشاشة. تُمرَّر القائمة وحدها، ولا تتحرك إن كان ظاهراً. */
+function useActiveInView(current: string | null) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    const list = ref.current
+    const link = list?.querySelector('[aria-current="page"]')
+    if (!list || !link) return
+    const item = link.getBoundingClientRect()
+    const view = list.getBoundingClientRect()
+    if (item.top >= view.top && item.bottom <= view.bottom) return
+    list.scrollTop += item.top - view.top - (view.height - item.height) / 2
+  }, [current])
+  return ref
+}
+
 function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const current = activeHref(me, usePathname())
+  const list = useActiveInView(current)
   const queryClient = useQueryClient()
   const logout = useWriteMutation({
     mutationFn: authApi.logout,
@@ -119,9 +136,13 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
         ) : (
           <span className="font-display text-md font-bold">النظام المالي</span>
         )}
+        {/* لا يسعها الشريط العلوي على الهاتف مع اسم الصفحة. */}
+        <span className="flex items-center gap-2 text-sm text-sidebar-muted md:hidden">
+          السنة <YearText me={me} />
+        </span>
       </div>
       <div className="mx-5 h-px bg-sidebar-divider" />
-      <div className="flex-1 overflow-y-auto px-3 py-4">
+      <div ref={list} className="flex-1 overflow-y-auto px-3 py-4">
         {me.nav.map((group) => (
           <div key={group.key} className="mb-4">
             <p className="px-3 pb-2 text-sm font-semibold text-sidebar-muted">{group.label}</p>
@@ -194,6 +215,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
 
 function Breadcrumb({ me }: { me: Me }) {
   const href = activeHref(me, usePathname())
+  const title = useCurrentPageTitle()
   const current = me.nav
     .flatMap((group) => group.items.map((item) => ({ group, item })))
     .find(({ item }) => item.href === href)
@@ -201,9 +223,20 @@ function Breadcrumb({ me }: { me: Me }) {
     <nav aria-label="مسار الموقع" className="flex min-w-0 items-center gap-2 text-sm">
       {current ? (
         <>
-          <span className="text-text-secondary">{current.group.label}</span>
-          <ChevronLeftIcon aria-hidden="true" className="size-icon-inline text-text-muted" />
+          <span className="hidden shrink-0 text-text-secondary md:inline">
+            {current.group.label}
+          </span>
+          <CrumbArrow />
           <span className="truncate font-bold">{current.item.label}</span>
+        </>
+      ) : title ? (
+        // صفحة ليست في القائمة (حسابي مثلاً): باسمها، ومنها طريق إلى اللوحة.
+        <>
+          <Link href="/" className="hidden shrink-0 text-text-secondary hover:underline md:inline">
+            لوحة التحكم
+          </Link>
+          <CrumbArrow />
+          <span className="truncate font-bold">{title}</span>
         </>
       ) : (
         <Link href="/" className="font-bold">
@@ -214,32 +247,47 @@ function Breadcrumb({ me }: { me: Me }) {
   )
 }
 
+function CrumbArrow() {
+  return (
+    <ChevronLeftIcon
+      aria-hidden="true"
+      className="hidden size-icon-inline shrink-0 text-text-muted md:block"
+    />
+  )
+}
+
 const YEAR_STATUS = {
   OPEN: { label: "مفتوحة", dot: "bg-success-strong" },
   SOFT_CLOSED: { label: "مقفلة مبدئياً", dot: "bg-warning-strong" },
   CLOSED: { label: "مقفلة نهائياً", dot: "bg-text-muted" },
 } as const
 
-/** السنة وحالتها (DESIGN_SYSTEM 6.2). شاشات الموازنة تختار سنتها في رأسها، وتبقى في رابطها. */
-function YearButton({ me }: { me: Me }) {
+/** السنة وحالتها. النقطة زينة بجانب النص، ولا تُرى على كحلي القائمة. */
+function YearText({ me, dot = false }: { me: Me; dot?: boolean }) {
   // سنة اليوم إن كانت مفتوحة، وإلا أقدم سنة مفتوحة.
   const year =
     me.open_years.find((open) => me.today.startsWith(`${open.year}-`)) ?? me.open_years[0]
+  if (!year) return <span>لا سنة مالية مفتوحة</span>
   return (
-    <span className="inline-flex h-control items-center gap-2 rounded-md border border-border px-3 text-sm text-text-secondary">
+    <>
+      <Code>{year.year}</Code>
+      {dot ? (
+        <span
+          aria-hidden="true"
+          className={cn("size-2 rounded-pill", YEAR_STATUS[year.status].dot)}
+        />
+      ) : null}
+      <span>{YEAR_STATUS[year.status].label}</span>
+    </>
+  )
+}
+
+/** DESIGN_SYSTEM 6.2. شاشات الموازنة تختار سنتها في رأسها، وتبقى في رابطها. */
+function YearBox({ me }: { me: Me }) {
+  return (
+    <span className="hidden h-control items-center gap-2 rounded-md border border-border px-3 text-sm text-text-secondary md:inline-flex">
       <CalendarIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
-      {year ? (
-        <>
-          <Code>{year.year}</Code>
-          <span
-            aria-hidden="true"
-            className={cn("size-2 rounded-pill", YEAR_STATUS[year.status].dot)}
-          />
-          <span>{YEAR_STATUS[year.status].label}</span>
-        </>
-      ) : (
-        <span>لا سنة مالية مفتوحة</span>
-      )}
+      <YearText me={me} dot />
     </span>
   )
 }
@@ -277,18 +325,6 @@ function ThemeButton() {
   )
 }
 
-/** عدد غير المقروء في عنوان اللسان: يُرى والمستخدم في لسان آخر. */
-function useTitleCount(unread: number) {
-  const pathname = usePathname()
-  React.useEffect(() => {
-    const plain = document.title.replace(/^\(\d+\) /, "")
-    document.title = unread > 0 ? `(${unread}) ${plain}` : plain
-    return () => {
-      document.title = plain
-    }
-  }, [unread, pathname])
-}
-
 function NotificationsButton({ me }: { me: Me }) {
   const online = useConnectionState() === "online"
   const notifications = useNotifications(online)
@@ -319,14 +355,14 @@ function NotificationsButton({ me }: { me: Me }) {
       }}
     >
       <DialogTrigger
-        className={iconButton}
+        className={cn(iconButton, unread > 0 && "w-auto gap-1 px-2")}
         aria-label={unread > 0 ? `الإشعارات، ${formatCount(unread)} جديدة` : "الإشعارات"}
       >
         <BellIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
         {unread > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute end-0 top-0 inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-danger-strong px-1 text-sm font-bold text-on-primary"
+            className="rounded-pill bg-danger-strong px-2 text-sm font-bold text-on-primary"
           >
             {unread > 99 ? "99+" : formatCount(unread)}
           </span>
@@ -380,22 +416,17 @@ function NotificationsButton({ me }: { me: Me }) {
   )
 }
 
-function Topbar({ me, onMenu }: { me: Me; onMenu: () => void }) {
+function Topbar({ me }: { me: Me }) {
   return (
     <header className="flex h-topbar shrink-0 items-center justify-between gap-4 border-b border-border bg-surface-bar px-content-x print:hidden">
       <div className="flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          className={cn(iconButton, "xl:hidden")}
-          aria-label="فتح القائمة"
-          onClick={onMenu}
-        >
-          <MenuIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
-        </button>
+        <MenuDrawer triggerClassName={cn(iconButton, "xl:hidden")}>
+          {(close) => <Sidebar me={me} onNavigate={close} />}
+        </MenuDrawer>
         <Breadcrumb me={me} />
       </div>
-      <div className="flex items-center gap-2">
-        <YearButton me={me} />
+      <div className="flex shrink-0 items-center gap-2">
+        <YearBox me={me} />
         <ThemeButton />
         <NotificationsButton me={me} />
       </div>
@@ -494,7 +525,7 @@ function useAccountWeight(weight: UiWeight | undefined) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const me = useMe()
-  const [drawer, setDrawer] = React.useState(false)
+  const main = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
     if (me.error && isUnauthenticated(me.error)) router.replace("/login/")
@@ -523,29 +554,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <MeContext.Provider value={me.data}>
       <div className="flex min-h-dvh bg-bg text-text print:block">
-        <aside className="sticky top-0 hidden h-dvh shrink-0 xl:block print:hidden">
+        {/* أول ما يصله Tab: القائمة نحو ثلاثين رابطاً قبل المحتوى. */}
+        <a
+          href="#content"
+          className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-2 focus:z-50 focus:flex focus:h-control focus:items-center focus:rounded-md focus:bg-primary focus:px-4 focus:text-sm focus:font-bold focus:text-on-primary print:hidden"
+          onClick={(event) => {
+            // التركيز ينتقل ولا يتغير الرابط: بعض الشاشات تقرأ حالتها منه.
+            event.preventDefault()
+            main.current?.focus()
+          }}
+        >
+          انتقل إلى المحتوى
+        </a>
+        <div className="sticky top-0 hidden h-dvh shrink-0 xl:block print:hidden">
           <Sidebar me={me.data} />
-        </aside>
-        {drawer ? (
-          <div className="fixed inset-0 z-40 flex xl:hidden">
-            <div className="h-full animate-fade">
-              <Sidebar me={me.data} onNavigate={() => setDrawer(false)} />
-            </div>
-            <button
-              type="button"
-              aria-label="إغلاق القائمة"
-              className="flex-1 bg-inverse/40"
-              onClick={() => setDrawer(false)}
-            />
-          </div>
-        ) : null}
+        </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar me={me.data} onMenu={() => setDrawer(true)} />
+          <Topbar me={me.data} />
           <div className="print:hidden">
             <StatusBars />
             <DelegationBar me={me.data} />
           </div>
-          <main className="mx-auto w-full max-w-content-max flex-1 px-content-x py-content-y print:p-0">
+          <main
+            ref={main}
+            id="content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-content-max flex-1 px-content-x py-content-y outline-none print:p-0"
+          >
             {me.data.user.must_change_password ? <PasswordGate /> : children}
           </main>
         </div>

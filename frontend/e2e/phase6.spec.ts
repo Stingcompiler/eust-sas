@@ -152,7 +152,7 @@ test("the dean returns the budget with a note, then approves it from the confirm
   // الدفعة نفسها: الطلب يذهب إلى منفذ الموازنة بسنتها، لا إلى منفذ الإنابة برقمها (السؤال 117).
   await dean.reload()
   const sent = dean.waitForRequest((request) => request.method() === "POST")
-  await row.getByRole("button", { name: "اعتماد", exact: true }).click()
+  await row.getByRole("button", { name: /^اعتماد موازنة/ }).click()
   await dialog(dean).getByRole("button", { name: "اعتماد الموازنة" }).click()
   const request = await sent
   expect(new URL(request.url()).pathname).toBe(`/api/budgets/${year}/confirm/`)
@@ -181,7 +181,7 @@ test("test_R58_supplement_raises_the_reserve_only_after_the_dean_confirms", asyn
   await expect(tile(vice, "الاحتياط المتاح")).not.toContainText("5,000,000")
 
   const dean = await open(browser, DEAN, "/budget/reserve/")
-  await button(dean, "تأكيد").click()
+  await dean.getByRole("button", { name: /^تأكيد الاعتماد الإضافي/ }).click()
   await dialog(dean).getByRole("button", { name: "تأكيد الاعتماد" }).click()
   await expect(tile(dean, "الاحتياط المتاح")).toContainText("5,000,000.00")
 })

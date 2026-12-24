@@ -441,7 +441,7 @@ export function AccountsScreen() {
                                 <button
                                   type="button"
                                   aria-expanded={!closed}
-                                  aria-label={`${closed ? "فتح" : "طيّ"} ${account.name}`}
+                                  aria-label={`${closed ? "فتح" : "طيّ"} ${account.name} ${account.code}`}
                                   disabled={searching}
                                   className="flex size-6 shrink-0 items-center justify-center rounded-sm text-text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-primary"
                                   onClick={(event) => {

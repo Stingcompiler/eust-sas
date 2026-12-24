@@ -3120,6 +3120,7 @@ export interface components {
             } | null;
             readonly id: number;
             object_id: string;
+            readonly object_label: string;
             object_type: string;
             readonly redacted: boolean;
             user: string | null;

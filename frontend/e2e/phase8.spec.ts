@@ -265,7 +265,7 @@ test("the vice dean chooses the settlement path, and it waits for the dean", asy
   const dean = await open(browser, DEAN, "/confirmations/")
   const row = dean.getByRole("listitem").filter({ hasText: "المسار الكامل" })
   await review(dean, "phase8-confirmation")
-  await button(row, "تأكيد").click()
+  await row.getByRole("button", { name: /^تأكيد/ }).click()
   await dialog(dean)
     .getByRole("button", { name: /^تأكيد/ })
     .click()

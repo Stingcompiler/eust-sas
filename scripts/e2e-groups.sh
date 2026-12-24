@@ -12,7 +12,7 @@ specs() {
   case "$1" in
     vouchers) echo "design phase0 $SETUP phase4" ;;
     spending) echo "$SETUP phase5 phase6 push weight" ;;
-    payables) echo "$SETUP phase7 phase8" ;;
+    payables) echo "$SETUP phase7 phase8 shell" ;;
     banking) echo "$SETUP phase9" ;;
     reports) echo "$SETUP prior-year registers reports" ;;
     update) echo "$SETUP phase14 update yearend" ;;

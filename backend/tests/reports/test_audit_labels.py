@@ -3,7 +3,8 @@
 import ast
 from pathlib import Path
 
-from core.api.oversight import ACTION_LABELS
+from core.api.oversight import ACTION_LABELS, OBJECT_LABELS
+from payroll.models import MonthRecord
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDERS = {"record", "_record", "_audit", "record_change"}
@@ -42,3 +43,23 @@ def test_every_audited_action_has_an_arabic_name():
     written = _written()
     assert {"VOUCHER_CREATED", "BUDGET_APPROVED", "ASSET_CHANGED", "ASSET_RETURNED"} <= written
     assert sorted(written - set(ACTION_LABELS)) == []
+
+
+def _object_types() -> set[str]:
+    """أنواع السجلات المكتوبة نصاً، ومعها ما يُكتب باسم نموذجه: سجلات الشهر والحركة التاريخية."""
+    found = {model.__name__ for model in MonthRecord.__subclasses__()} | {"HistoricalEntry"}
+    for path in ROOT.rglob("*.py"):
+        parts = path.relative_to(ROOT).parts
+        if parts[0] in {"tests", ".venv"} or "migrations" in parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf8"))):
+            if isinstance(node, ast.keyword) and node.arg == "object_type":
+                if isinstance(node.value, ast.Constant):
+                    found.add(node.value.value)
+    return found
+
+
+def test_every_audited_record_type_has_an_arabic_name():
+    types = _object_types()
+    assert {"Voucher", "YearClosing", "AbsenceRecord", "OvertimeOrder"} <= types
+    assert sorted(types - set(OBJECT_LABELS)) == []

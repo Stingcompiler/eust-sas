@@ -241,6 +241,8 @@ export function VouchersScreen() {
               }
               selected={selected}
               onSelect={(row) => setSelected(row.id)}
+              // رابط السند في صفه يفتح كل ما في اللوحة.
+              opener={null}
             />
           </Card>
         }

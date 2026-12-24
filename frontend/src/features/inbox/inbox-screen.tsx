@@ -208,6 +208,7 @@ export function InboxScreen() {
               }}
               selected={opened}
               onSelect={(row) => setOpened(row.id)}
+              opener={null}
             />
           </Card>
         }

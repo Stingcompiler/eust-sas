@@ -96,6 +96,7 @@ function DeferDialog({ row }: { row: Installment }) {
   return (
     <ActionDialog
       trigger="تأجيل"
+      triggerFor={`القسط ${row.number}`}
       triggerVariant="quiet"
       title={`تأجيل القسط ${row.number} من ${row.count}`}
       description={
@@ -155,7 +156,7 @@ function Schedule({ rows, canDefer }: { rows: Installment[]; canDefer: boolean }
         <tbody>
           {rows.map((row) => (
             <tr key={row.id} className="border-b border-border align-top">
-              <th scope="row" className={`${td} font-regular text-start`}>
+              <th scope="row" className={`${td} text-start font-regular`}>
                 <MonthText value={row.deferred_to ?? row.month} />
                 {row.deferred_to ? (
                   <span className="block text-text-muted">

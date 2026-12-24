@@ -6,6 +6,7 @@ import pytest
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from core import policy_service, time
+from core.api.oversight import OBJECT_LABELS
 from core.models import AuditLog, Notification, OrgSettings, PermissionGrant, RequestStatus, User
 from core.roles import Permission, Role
 from tests.factories import PASSWORD, UserFactory, client_for, post, upload
@@ -352,6 +353,7 @@ def test_R62_api_times_are_rendered_in_the_org_time_zone(staff, settings):
     settings.ORG_TIME_ZONE = "Africa/Khartoum"
     policy_service.set_go_live_date(staff.fm, time.today())
     row = client_for(staff.dean).get("/api/audit/").json()["results"][0]
+    assert row["object_label"] == OBJECT_LABELS[row["object_type"]]
     assert row["at"].endswith("+02:00")
     stored = AuditLog.objects.get(pk=row["id"]).at
     assert stored.astimezone(time.org_tz()).isoformat() == row["at"]

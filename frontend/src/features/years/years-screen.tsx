@@ -39,6 +39,7 @@ function PeriodAction({ period, year }: { period: Period; year: number }) {
   return (
     <ActionDialog
       trigger={close ? "إقفال" : "إعادة فتح"}
+      triggerFor={name}
       triggerVariant="quiet"
       title={`${close ? "إقفال فترة" : "إعادة فتح فترة"} \u2066${name}\u2069`}
       description={

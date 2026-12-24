@@ -102,7 +102,7 @@ test("the_review_maps_columns_and_settles_every_flag", async ({ browser }) => {
 
   // تاريخ مقلوب يُقبل بالجملة، وغيره حركة حركة.
   const swapped = page.getByRole("listitem").filter({ hasText: "تاريخ مقلوب صُحِّح" })
-  await button(swapped, "قبولها").click()
+  await swapped.getByRole("button", { name: /^قبولها/ }).click()
   await button(dialog(page), "قبول الحركات").click()
   await expect(swapped).toHaveCount(0)
 

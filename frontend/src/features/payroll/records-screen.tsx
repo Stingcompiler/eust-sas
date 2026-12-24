@@ -51,6 +51,7 @@ function DeleteRecord({ kind, row }: { kind: RecordKind; row: Row }) {
   return (
     <ActionDialog
       trigger="حذف"
+      triggerFor={`سجل ${KINDS[kind]}: ${row.employee.name}`}
       triggerVariant="quiet"
       title={`حذف سجل ${KINDS[kind]}`}
       description={
@@ -113,7 +114,7 @@ function RecordsTable<T extends Row>({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-b border-border">
-                  <th scope="row" className={`${td} font-regular text-start`}>
+                  <th scope="row" className={`${td} text-start font-regular`}>
                     <EmployeeName employee={row.employee} />
                   </th>
                   {columns.map((column) => (

@@ -25,7 +25,11 @@ def test_policy_change_takes_effect_only_after_the_dean_confirms(staff, chart):
     pending = post(vice, URL, body)
     assert pending.status_code == 201, pending.content
     lines = pending.json()["pending"]["lines"]
-    assert len(lines) == 2 and "من 0.80 إلى 0.90" in lines[0] and "11103" in lines[1]
+    assert (
+        len(lines) == 2
+        and "من \u206680%\u2069 إلى \u206690%\u2069" in lines[0]
+        and "11103" in lines[1]
+    )
     assert FinancialPolicy.load().budget_warning_threshold == Decimal("0.80")
     assert post(vice, URL, {"advance_stamp": True}).json()["code"] == "REQUEST_PENDING"
     change = PolicyChange.objects.get()

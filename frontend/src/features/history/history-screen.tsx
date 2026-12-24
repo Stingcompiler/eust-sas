@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation"
 import { errorMessage } from "@/api/client"
 import { historyApi, useHistoryBatches, useHistoryMutation, type HistoryBatch } from "@/api/history"
 import { Amount, Code, DateTimeText } from "@/components/amount"
-import { AttachButton } from "@/components/attachment"
+import { AttachButton, FileName } from "@/components/attachment"
 import { DataTable, onePage, type Column } from "@/components/data-table"
 import { PageHeader } from "@/components/page"
 import { Card } from "@/components/ui/card"
@@ -24,7 +24,7 @@ const COLUMNS: Column<HistoryBatch>[] = [
         href={batchHref(row.id)}
         className="font-semibold text-primary-strong underline-offset-2 hover:underline"
       >
-        {row.file.original_name}
+        <FileName name={row.file.original_name} />
       </Link>
     ),
   },

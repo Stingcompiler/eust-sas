@@ -635,7 +635,9 @@ test.describe("شاشات المرحلة 4 في الوضعين", () => {
             return node ? getComputedStyle(node).backgroundColor : null
           }
           return {
-            sidebar: document.querySelector("aside")?.getBoundingClientRect().width,
+            sidebar: document
+              .querySelector('nav[aria-label="القائمة الرئيسية"]')
+              ?.getBoundingClientRect().width,
             topbar: height("header"),
             title: font("h1"),
             cardTitle: font("main section h2"),
@@ -643,7 +645,7 @@ test.describe("شاشات المرحلة 4 في الوضعين", () => {
             cell: font("main tbody td"),
             row: height("main tbody tr"),
             surface: [color("main section"), token("--surface")],
-            sidebarColor: [color("aside nav"), token("--sidebar-bg")],
+            sidebarColor: [color('nav[aria-label="القائمة الرئيسية"]'), token("--sidebar-bg")],
           }
         })
         expect(`${measured.sidebar}px`).toBe(lightToken("--sidebar-width"))

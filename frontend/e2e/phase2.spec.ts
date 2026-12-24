@@ -144,7 +144,7 @@ test("template and policy changes wait for the dean", async ({ browser }) => {
   await dialog(fm).getByLabel("حد التنبيه عند اقتراب السقف").fill("0.90")
   await dialog(fm).getByRole("button", { name: "إرسال الطلب" }).click()
   await expect(dialog(fm)).toBeHidden()
-  await expect(fm.getByText("من 0.80 إلى 0.90")).toBeVisible()
+  await expect(fm.getByText("من \u206680%\u2069 إلى \u206690%\u2069")).toBeVisible()
   await expect(fm.getByRole("button", { name: "طلب تغيير" })).toBeDisabled()
 
   await dean.goto("/confirmations/")
@@ -162,7 +162,7 @@ test("template and policy changes wait for the dean", async ({ browser }) => {
   await fm.goto("/budget-items/")
   await expect(fm.getByRole("row").filter({ hasText: "بند الاختبار" })).toContainText("2-46")
   await fm.goto("/financial-policy/")
-  await expect(fm.getByText("0.90", { exact: true })).toBeVisible()
+  await expect(fm.getByText("90%", { exact: true })).toBeVisible()
 })
 
 test("a similar payee is shown before a second one is added", async ({ browser }) => {

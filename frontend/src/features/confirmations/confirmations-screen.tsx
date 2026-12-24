@@ -91,6 +91,7 @@ function BudgetRow({ item }: { item: BudgetPending }) {
         {item.kind === "RESERVE_TRANSFER" ? null : (
           <ActionDialog
             trigger={budget ? "إعادة إلى الوكيل" : "رفض"}
+            triggerFor={item.subject}
             title={budget ? `إعادة ${item.subject}` : "رفض الاعتماد الإضافي"}
             description={budget ? "تعود مسودةً عند الوكيل بملاحظتك." : "لا يتغير سقف الاحتياط."}
             confirmLabel={budget ? "إعادة الموازنة" : "رفض الاعتماد"}
@@ -107,6 +108,7 @@ function BudgetRow({ item }: { item: BudgetPending }) {
         )}
         <ActionDialog
           trigger={verb}
+          triggerFor={item.subject}
           triggerVariant="primary"
           title={`${verb}: ${item.subject}`}
           description={
@@ -146,6 +148,7 @@ function Row({ item, blocked }: { item: ConfirmationItem; blocked: string | null
         <div className="flex flex-wrap items-start gap-2">
           <ActionDialog
             trigger="رفض"
+            triggerFor={what}
             title={`رفض ${what}`}
             description="يُغلق الطلب مرفوضاً ويُشعَر من طلبه."
             confirmLabel="رفض الطلب"
@@ -161,6 +164,7 @@ function Row({ item, blocked }: { item: ConfirmationItem; blocked: string | null
           </ActionDialog>
           <ActionDialog
             trigger="تأكيد"
+            triggerFor={what}
             triggerVariant="primary"
             title={`تأكيد ${what}`}
             description={`${item.detail} يسري فور تأكيدك، ويُسجَّل باسمك في سجل التدقيق.`}

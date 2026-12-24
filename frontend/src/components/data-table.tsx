@@ -60,6 +60,7 @@ export function DataTable<T>({
   empty,
   selected,
   onSelect,
+  opener = columns[0]?.key,
 }: {
   caption: string
   columns: Column<T>[]
@@ -70,6 +71,11 @@ export function DataTable<T>({
   empty: { title: string; hint?: string }
   selected?: string | number | null
   onSelect?: (row: T) => void
+  /**
+   * العمود الذي يحمل زر فتح الصف، الأول إن لم يُسمَّ: الصف يُفتح من لوحة المفاتيح لا بالنقر وحده.
+   * `null` لجدول في صفه رابط أو زر يفتح الشيء نفسه.
+   */
+  opener?: string | null
 }) {
   const shown = rows ?? rowsOf(query)
 
@@ -140,7 +146,18 @@ export function DataTable<T>({
                         column.className
                       )}
                     >
-                      {column.cell(row)}
+                      {onSelect && column.key === opener ? (
+                        // بلا معالج: نقرته، ومثلها Enter والمسافة، تصعد إلى الصف.
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          className="cursor-pointer rounded-sm text-start"
+                        >
+                          {column.cell(row)}
+                        </button>
+                      ) : (
+                        column.cell(row)
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -166,9 +183,9 @@ export function DataTable<T>({
 /** خلية بسطرين: اسم وتحته وصف بلون ثانوي. */
 export function TwoLine({ title, sub }: { title: React.ReactNode; sub?: React.ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <span className="flex flex-col">
       <span className="font-semibold">{title}</span>
       {sub ? <span className="text-text-muted">{sub}</span> : null}
-    </div>
+    </span>
   )
 }

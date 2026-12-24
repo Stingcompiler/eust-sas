@@ -185,6 +185,7 @@ ACTION_LABELS = {
 # نوع السجل باسمه عند القارئ. ما لا اسم له يظهر برمزه.
 OBJECT_LABELS = {
     "System": "النظام",
+    "AbsenceRecord": "سجل غياب",
     "Account": "حساب في الشجرة",
     "AdvanceInstallment": "قسط سلفة",
     "Attachment": "مرفق",
@@ -205,9 +206,11 @@ OBJECT_LABELS = {
     "ImportBatch": "دفعة بيانات تاريخية",
     "Lease": "عقد إيجار",
     "OrgSettings": "بيانات المؤسسة",
+    "OvertimeOrder": "أمر عمل إضافي",
     "Backup": "نسخة احتياطية",
     "PathDecision": "مسار تسوية العهدة",
     "Payee": "مستفيد",
+    "PayrollAdjustment": "خصم أو إضافة",
     "PayrollRun": "كشف مرتبات",
     "Period": "فترة",
     "YearClosing": "طلب إقفال سنة",
@@ -230,6 +233,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
     user = serializers.CharField(source="user.full_name", allow_null=True)
     action_label = serializers.SerializerMethodField()
     acting_for = serializers.IntegerField(source="acting_for_id", allow_null=True)
+    object_label = serializers.SerializerMethodField()
     object_id = serializers.CharField()
     before = serializers.SerializerMethodField()
     after = serializers.SerializerMethodField()
@@ -245,6 +249,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "action",
             "action_label",
             "object_type",
+            "object_label",
             "object_id",
             "before",
             "after",
@@ -253,6 +258,9 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
     def get_action_label(self, log) -> str:
         return ACTION_LABELS.get(log.action, log.action)
+
+    def get_object_label(self, log) -> str:
+        return OBJECT_LABELS.get(log.object_type, log.object_type)
 
     def _hidden(self, log) -> bool:
         return self.context["redact_financial"] and log.object_type not in ADMIN_SCOPE_OBJECTS

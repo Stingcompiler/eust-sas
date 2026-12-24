@@ -150,6 +150,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from accounts.models import Account, Payee
 from core import attachments
 from core.models import User
+from core.text import normalize_arabic
 from vouchers import services
 from vouchers.models import VoucherType
 
@@ -162,7 +163,7 @@ def payee(name):
     if not name:
         return None
     found = Payee.objects.filter(name=name).first()
-    return (found or Payee.objects.create(name=name, kind="PART_TIME")).pk
+    return (found or Payee.objects.create(name=name, search_name=normalize_arabic(name), kind="PART_TIME")).pk
 
 ids = []
 for text in json.loads(os.environ["E2E_VOUCHERS"]):
@@ -400,7 +401,9 @@ if Permission.MANAGE_CUSTODY_LIMITS not in authority.effective_permissions(fm):
     )
     access_service.confirm_permission(User.objects.get(username="e2e_dean"), grant.pk)
 if not Payee.objects.filter(name="عبدالله الطاهر").exists():
-    Payee.objects.create(name="عبدالله الطاهر", kind="STAFF", staff_no="E2E-8")
+    Payee.objects.create(
+        name="عبدالله الطاهر", search_name="عبدالله الطاهر", kind="STAFF", staff_no="E2E-8"
+    )
 `)
 }
 

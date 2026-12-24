@@ -287,6 +287,10 @@
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
+  /* وعاء يُمرَّر يحوي ما فيه من نص لقارئ الشاشة: بلا موضع يخرج النص من القص فتتسع الصفحة كلها. */
+  .overflow-x-auto {
+    position: relative;
+  }
   button,
   input,
   select,

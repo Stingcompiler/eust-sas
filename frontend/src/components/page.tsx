@@ -1,6 +1,10 @@
+"use client"
+
 import * as React from "react"
 
-/** رأس الصفحة (DESIGN_SYSTEM 7.2): العنوان وشارته وسطر توضيح، والإجراءات عند النهاية. */
+import { usePageTitle } from "@/lib/page-title"
+
+/** رأس الصفحة (DESIGN_SYSTEM 7.2): العنوان وشارته وسطر توضيح، والإجراءات عند النهاية. عنوانه عنوان اللسان. */
 export function PageHeader({
   title,
   badge,
@@ -12,6 +16,7 @@ export function PageHeader({
   description?: React.ReactNode
   actions?: React.ReactNode
 }) {
+  usePageTitle(title)
   return (
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="flex flex-col gap-1">

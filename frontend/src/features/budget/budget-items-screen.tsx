@@ -88,6 +88,7 @@ function ItemAction({ item }: { item: TemplateItem }) {
   return (
     <ActionDialog
       trigger={item.is_active ? "طلب تعطيل" : "طلب تفعيل"}
+      triggerFor={`${item.code} ${item.name}`}
       triggerVariant="quiet"
       title={`${item.is_active ? "تعطيل" : "إعادة تفعيل"} ${item.code} ${item.name}`}
       description={

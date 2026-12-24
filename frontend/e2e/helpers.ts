@@ -151,9 +151,55 @@ export const PDF_FILE = {
 const SHOTS =
   process.env.E2E_SHOTS === "lane" ? `test-results/${process.env.E2E_LANE}` : "test-results"
 
+/** ما يصل إليه من يعمل بلوحة المفاتيح أو بقارئ الشاشة: صف يُفتح فيه زر أو رابط، وأزرار الجدول بأسماء مختلفة. */
+async function reviewControls(page: Page, name: string): Promise<void> {
+  const { closed, repeated } = await page.evaluate(() => {
+    // زر فتح الصف اسمه محتوى خليته، وقد يتكرر: عقدان لمستأجر واحد.
+    const repeatedIn = (table: Element) => {
+      const names = [...table.querySelectorAll<HTMLElement>("button:not([aria-pressed])")]
+        .filter((el) => el.checkVisibility())
+        .map((el) => el.getAttribute("aria-label") ?? el.innerText.trim())
+      return names.filter((label, index) => names.indexOf(label) !== index)
+    }
+    return {
+      closed: [...document.querySelectorAll("main tr[aria-selected]")]
+        .filter((row) => !row.querySelector("button, a[href]"))
+        .map((row) => row.textContent),
+      repeated: [...document.querySelectorAll("main table")].flatMap(repeatedIn),
+    }
+  })
+  expect(closed, `${name}: صف لا يُفتح إلا بالفأرة`).toEqual([])
+  expect(repeated, `${name}: أزرار باسم واحد في جدول`).toEqual([])
+}
+
+/** R67: الصفحة لا تتسع عن الشاشة على الهاتف، ولا عند تكبير 400% (320). ما يتسع يُمرَّر داخل وعائه. */
+async function reviewNarrow(page: Page, name: string): Promise<void> {
+  const overflow = () =>
+    page.evaluate(() => {
+      const root = document.documentElement
+      if (root.scrollWidth <= root.clientWidth) return []
+      return [...document.querySelectorAll("body *")]
+        .filter((el) => el.getBoundingClientRect().left < -1)
+        .filter((el) => !el.parentElement?.closest(".overflow-x-auto"))
+        .map((el) => `${el.tagName}.${el.className}: ${el.textContent?.slice(0, 60)}`)
+        .concat(`أعرض بـ ${root.scrollWidth - root.clientWidth}`)
+    })
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 })
+    // إعادة الرسم بعد تغيير المقاس تأخذ إطاراً أو أكثر. ما بقي بعد ثانيتين خطأ.
+    await expect
+      .poll(overflow, { message: `${name}: تمرير أفقي بعرض ${width}`, timeout: 2000 })
+      .toEqual([])
+  }
+}
+
 /** R66 و R67: لا نص دون 14، ولا مخالفة axe، ولقطة للمراجعة البصرية، بالوضعين. */
 export async function review(page: Page, name: string): Promise<void> {
   const viewport = page.viewportSize() ?? { width: 1440, height: 900 }
+  await expect(page.locator("main [aria-busy=true]")).toHaveCount(0)
+  await reviewControls(page, name)
+  await reviewNarrow(page, name)
+  await page.setViewportSize(viewport)
   for (const mode of ["light", "dark"] as const) {
     await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)
     await expect(page.locator("main [aria-busy=true]")).toHaveCount(0)

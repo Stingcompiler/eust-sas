@@ -373,7 +373,7 @@ test("an advance is deferred with a reason, then repaid from its last installmen
   const schedule = page.getByRole("table", { name: "جدول الأقساط" })
   // قسط الشهر خُصم في كشفه، وبقي واحد.
   await expect(badge(schedule, "خُصم")).toBeVisible()
-  await button(schedule, "تأجيل").click()
+  await schedule.getByRole("button", { name: /^تأجيل القسط/ }).click()
   const box = dialog(page)
   await expect(box.getByRole("button", { name: "تأجيل القسط" })).toBeDisabled()
   await box.getByLabel("إلى شهر").selectOption({ index: 1 })

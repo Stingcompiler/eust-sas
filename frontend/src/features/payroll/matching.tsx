@@ -38,6 +38,7 @@ function EditItem({
   return (
     <ActionDialog
       trigger="تعديل"
+      triggerFor={`${item.label}: ${person.employee.name}`}
       triggerVariant="quiet"
       title={`${item.label}: ${person.employee.name}`}
       description="تعديل بلا سجل يظهر فرقاً غير مفسَّر، ويمنع موافقة المراجع الداخلي. الغياب والإضافي والتسوية تُسجَّل في سجلات الشهر."
@@ -275,7 +276,7 @@ export function MatchingTable({ run }: { run: PayrollRun }) {
                 >
                   <th
                     scope="row"
-                    className={cn(td, "font-regular text-start", shown && "row-marker")}
+                    className={cn(td, "text-start font-regular", shown && "row-marker")}
                   >
                     <button
                       type="button"

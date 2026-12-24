@@ -9,8 +9,26 @@ import { useWriteMutation } from "@/api/mutation"
 import { Code } from "@/components/amount"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Spinner } from "@/components/ui/button"
+import { fileNameParts } from "@/lib/arabic"
 import { formatFileSize } from "@/lib/format"
 import { cn } from "@/lib/utils"
+
+/** اسم الملف كما كتبه صاحبه، بترتيب يُقرأ في سطر عربي. */
+export function FileName({ name }: { name: string }) {
+  return (
+    <bdi dir="rtl">
+      {fileNameParts(name).map((part, index) =>
+        part.ltr ? (
+          <bdi key={index} dir="ltr">
+            {part.text}
+          </bdi>
+        ) : (
+          part.text
+        )
+      )}
+    </bdi>
+  )
+}
 
 /**
  * رابط مرفق: يفتح من /files/<id>/ والخادم يفحص الصلاحية في كل طلب (R52). لا يُحفظ في الجهاز.
@@ -28,7 +46,9 @@ export function AttachmentLink({
       className="inline-flex items-center gap-1 font-semibold text-primary-strong underline-offset-2 hover:underline"
     >
       <FileTextIcon aria-hidden="true" className="size-icon-inline shrink-0" strokeWidth={1.8} />
-      <span className="truncate">{attachment.original_name}</span>
+      <span className="truncate">
+        <FileName name={attachment.original_name} />
+      </span>
     </a>
   )
 }
@@ -57,7 +77,9 @@ export function AttachmentInput({
       <span className="text-sm font-semibold text-text-secondary">{label}</span>
       {value ? (
         <div className="flex h-control items-center justify-between gap-2 rounded-md border border-border-strong bg-field px-3 text-sm">
-          <span className="truncate">{value.original_name}</span>
+          <span className="truncate">
+            <FileName name={value.original_name} />
+          </span>
           <button
             type="button"
             aria-label="إزالة المرفق"

@@ -20,7 +20,7 @@ import { Card } from "@/components/ui/card"
 import { EmptyState, InlineMessage } from "@/components/ui/feedback"
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field"
 import { Detail, RequestBadge } from "@/features/access-shared"
-import { parseInteger } from "@/lib/format"
+import { formatFraction, parseInteger } from "@/lib/format"
 
 const INSURANCE = { STRUCTURE: "المرتب كاملاً", ACTUAL: "المستحق بعد خصم الغياب" } as const
 const OVERTIME = { IN_PAYROLL: "ضمن كشف المرتبات", SEPARATE_VOUCHER: "بسند مستقل" } as const
@@ -233,7 +233,7 @@ export function PolicyScreen() {
                 )}
               </Detail>
               <Detail label="حد التنبيه عند اقتراب السقف">
-                <Code>{policy.budget_warning_threshold}</Code>
+                <Code>{formatFraction(policy.budget_warning_threshold)}</Code> من سقف البند
               </Detail>
               <Detail label="حساب مال الاحتياط">
                 {reserve ? (
