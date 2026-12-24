@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
 import { Field, Input } from "@/components/ui/field"
-import { LinkSteps, TokenForm, TokenInput } from "@/features/auth/totp-link"
+import { LinkApp, TokenInput } from "@/features/auth/totp-link"
 
 /** كلمة المرور، ورمز التطبيق الحالي إن وُجد: جلسة متروكة مفتوحة لا تكفي لتغيير التحقق. */
 function ProveOwner({ linked, onReady }: { linked: boolean; onReady: (s: TotpSetup) => void }) {
@@ -96,6 +96,7 @@ export function AuthenticatorCard() {
             <Button variant="secondary">{linked ? "تغيير التطبيق أو الهاتف" : "ربط تطبيق"}</Button>
           </DialogTrigger>
           <DialogContent
+            className={setup ? "md:w-link" : undefined}
             title={linked ? "تغيير تطبيق المصادقة" : "ربط تطبيق مصادقة"}
             description={
               linked && setup
@@ -104,19 +105,17 @@ export function AuthenticatorCard() {
             }
           >
             {setup ? (
-              <>
-                <LinkSteps setup={setup} />
-                <TokenForm
-                  submitLabel="تأكيد الربط"
-                  submit={authApi.confirmTotpSetup}
-                  onDone={(me) => {
-                    queryClient.setQueryData(queryKeys.me, me)
-                    setDone(true)
-                    setOpen(false)
-                    setSetup(null)
-                  }}
-                />
-              </>
+              <LinkApp
+                setup={setup}
+                submitLabel="تأكيد الربط"
+                submit={authApi.confirmTotpSetup}
+                onDone={(me) => {
+                  queryClient.setQueryData(queryKeys.me, me)
+                  setDone(true)
+                  setOpen(false)
+                  setSetup(null)
+                }}
+              />
             ) : (
               <ProveOwner linked={linked} onReady={setSetup} />
             )}

@@ -73,30 +73,33 @@ export function TokenForm({
   )
 }
 
-/**
- * ربط تطبيق مصادقة (السؤال 266): أي تطبيق يقرأ رمز TOTP القياسي. الرمز يُرسم في الصفحة نفسها،
- * فلا يصل المفتاح إلى خدمة خارجية.
- */
-export function LinkSteps({ setup }: { setup: TotpSetup }) {
+/** الخطوات الثلاث في الهاتف. */
+function LinkSteps() {
+  return (
+    <ol className="flex list-decimal flex-col gap-2 ps-5 text-base">
+      <li>
+        افتح تطبيق المصادقة في هاتفك وأضف حساباً جديداً.
+        <ul className="flex flex-col gap-1 text-sm text-text-secondary">
+          <li>
+            في <bdi>Microsoft Authenticator</bdi> اختر «حساب آخر»، لا حساب العمل أو المدرسة.
+          </li>
+          <li>
+            في <bdi>Google Authenticator</bdi> اضغط علامة + ثم مسح الرمز.
+          </li>
+        </ul>
+      </li>
+      <li>وجّه الكاميرا إلى هذا الرمز.</li>
+      <li>اكتب الأرقام الستة التي تظهر في التطبيق.</li>
+    </ol>
+  )
+}
+
+/** الرمز، وتحته المفتاح المكتوب مطوياً. */
+function LinkCode({ setup }: { setup: TotpSetup }) {
   const [copied, setCopied] = React.useState<boolean | null>(null)
   return (
-    <div className="flex flex-col gap-4">
-      <ol className="flex list-decimal flex-col gap-2 ps-5 text-base">
-        <li>
-          افتح تطبيق المصادقة في هاتفك وأضف حساباً جديداً.
-          <ul className="flex flex-col gap-1 text-sm text-text-secondary">
-            <li>
-              في <bdi>Microsoft Authenticator</bdi> اختر «حساب آخر»، لا حساب العمل أو المدرسة.
-            </li>
-            <li>
-              في <bdi>Google Authenticator</bdi> اضغط علامة + ثم مسح الرمز.
-            </li>
-          </ul>
-        </li>
-        <li>وجّه الكاميرا إلى هذا الرمز.</li>
-        <li>اكتب الأرقام الستة التي تظهر في التطبيق.</li>
-      </ol>
-      <div className="self-center rounded-md border border-border bg-qr-paper text-qr-ink">
+    <div className="flex flex-col gap-4 md:w-qr">
+      <div className="aspect-square w-qr max-w-full self-center rounded-md border border-border bg-qr-paper text-qr-ink">
         <QRCodeSVG
           value={setup.otpauth_url}
           title="رمز ربط تطبيق المصادقة"
@@ -105,7 +108,7 @@ export function LinkSteps({ setup }: { setup: TotpSetup }) {
           marginSize={4}
           fgColor="currentColor"
           bgColor="transparent"
-          className="size-qr"
+          className="size-full"
         />
       </div>
       <details className="rounded-md bg-surface-alt p-3 text-sm">
@@ -138,6 +141,26 @@ export function LinkSteps({ setup }: { setup: TotpSetup }) {
           </a>
         </div>
       </details>
+    </div>
+  )
+}
+
+/**
+ * ربط تطبيق مصادقة (السؤال 266): أي تطبيق يقرأ رمز TOTP القياسي. الرمز يُرسم في الصفحة نفسها،
+ * فلا يصل المفتاح إلى خدمة خارجية.
+ * على الشاشة العريضة الخطوات وحقل الرمز بجانب رمز QR، فيُرى الكل معاً. وعلى الهاتف عمود واحد بترتيب العمل.
+ */
+export function LinkApp({
+  setup,
+  ...form
+}: { setup: TotpSetup } & React.ComponentProps<typeof TokenForm>) {
+  return (
+    <div className="grid link-grid grid-cols-1 gap-4 md:gap-x-8">
+      <LinkSteps />
+      <div className="md:col-start-2 md:row-span-2 md:row-start-1">
+        <LinkCode setup={setup} />
+      </div>
+      <TokenForm {...form} />
     </div>
   )
 }

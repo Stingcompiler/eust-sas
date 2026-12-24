@@ -119,6 +119,23 @@ function readLink(link: string) {
 
 const qr = (page: Page) => page.getByRole("img", { name: "رمز ربط تطبيق المصادقة" })
 
+/** الرمز وحقله وزره تُرى معاً على شاشة حاسوب محمول، بلا تمرير. */
+async function fitsLaptop(page: Page, submit: string) {
+  const before = page.viewportSize()!
+  await page.setViewportSize({ width: 1280, height: 650 })
+  for (const part of [
+    qr(page),
+    page.getByLabel("رمز التحقق"),
+    page.getByRole("button", { name: submit }),
+  ]) {
+    await expect(part).toBeInViewport({ ratio: 1 })
+  }
+  await page.screenshot({ path: `test-results/link-laptop-${submit.length}.png` })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.screenshot({ path: `test-results/link-phone-${submit.length}.png`, fullPage: true })
+  await page.setViewportSize(before)
+}
+
 test("an authenticator app is linked by scanning, then changed from the account", async ({
   browser,
 }) => {
@@ -132,6 +149,7 @@ test("an authenticator app is linked by scanning, then changed from the account"
   await expect(page.getByText("دورك يتطلب التحقق بخطوتين")).toBeVisible()
   const first = readLink(await scanQr(qr(page)))
   expect(first.account).toContain(ADMIN)
+  await fitsLaptop(page, "تفعيل التحقق والدخول")
   await page.getByText("لا يمكنك مسح الرمز").click()
   await expect(page.getByText(first.secret, { exact: true })).toBeVisible()
   await review(page, "authenticator-login")
@@ -182,6 +200,7 @@ test("an optional role can link an app, and the code scans in both modes and on 
   await box.getByLabel("كلمة المرور الحالية").fill(password())
   await box.getByRole("button", { name: "متابعة" }).click()
   await expect(qr(page)).toBeVisible()
+  await fitsLaptop(page, "تأكيد الربط")
   await review(page, "authenticator-account")
   for (const mode of ["light", "dark"]) {
     await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)

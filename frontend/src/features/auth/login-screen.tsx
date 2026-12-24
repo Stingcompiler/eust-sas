@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
 import { Field, Input } from "@/components/ui/field"
-import { LinkSteps, TokenForm } from "@/features/auth/totp-link"
+import { LinkApp, TokenForm } from "@/features/auth/totp-link"
+import { cn } from "@/lib/utils"
 import { useInstall } from "@/lib/pwa/install"
 import { activateUpdate, subscribeUpdate, updateAvailable } from "@/lib/pwa/update"
 
@@ -102,8 +103,8 @@ function TotpSetupStep() {
       <p className="text-base text-text-secondary">
         دورك يتطلب التحقق بخطوتين. اربط حسابك بتطبيق مصادقة في هاتفك مرة واحدة.
       </p>
-      <LinkSteps setup={setup} />
-      <TokenForm
+      <LinkApp
+        setup={setup}
         submitLabel="تفعيل التحقق والدخول"
         submit={authApi.confirmTotpSetup}
         onDone={finish}
@@ -137,9 +138,10 @@ function InstallLink() {
   )
 }
 
-/** شاشة الدخول (قالب ز): كرت 400 في الوسط، ثم خطوة رمز التحقق. */
+/** شاشة الدخول (قالب ز): كرت 400 في الوسط، ثم خطوة رمز التحقق. ربط التطبيق أعرض، ورأسه صف واحد. */
 export function LoginScreen() {
   const [step, setStep] = React.useState<Step>("password")
+  const linking = step === "totp_setup"
   const org = useOrgPublic()
 
   const update = React.useSyncExternalStore(subscribeUpdate, updateAvailable, () => false)
@@ -150,14 +152,26 @@ export function LoginScreen() {
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-bg p-6 text-text">
-      <section className="flex w-login max-w-full flex-col gap-6 rounded-lg bg-surface p-8 shadow-card dark:border dark:border-card-border dark:shadow-none">
-        <header className="flex flex-col items-center gap-3 text-center">
+      <section
+        className={cn(
+          "flex w-login max-w-full flex-col gap-6 rounded-lg bg-surface p-8 shadow-card dark:border dark:border-card-border dark:shadow-none",
+          linking && "md:w-link"
+        )}
+      >
+        <header
+          className={cn(
+            "flex flex-col items-center gap-3 text-center",
+            linking && "md:flex-row md:gap-4 md:text-start"
+          )}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور */}
           <img src="/icons/icon.svg" alt="" width={64} height={64} className="rounded-md" />
-          <h1 className="font-display text-xl font-bold">{org.data?.name || "النظام المالي"}</h1>
-          <p className="text-base text-text-secondary">
-            {step === "password" ? "سجّل دخولك للمتابعة" : "التحقق بخطوتين"}
-          </p>
+          <div className="flex flex-col gap-1">
+            <h1 className="font-display text-xl font-bold">{org.data?.name || "النظام المالي"}</h1>
+            <p className="text-base text-text-secondary">
+              {step === "password" ? "سجّل دخولك للمتابعة" : "التحقق بخطوتين"}
+            </p>
+          </div>
         </header>
         {step === "password" ? (
           <PasswordStep
@@ -171,7 +185,7 @@ export function LoginScreen() {
         {step === "totp" ? (
           <TokenForm submitLabel="تحقق ودخول" submit={authApi.verifyTotp} onDone={finish} />
         ) : null}
-        {step === "totp_setup" ? <TotpSetupStep /> : null}
+        {linking ? <TotpSetupStep /> : null}
       </section>
       <InstallLink />
     </main>
