@@ -6,6 +6,7 @@
 import type { components } from "@/api/schema"
 import { markUnreachable } from "@/lib/pwa/connection"
 import { noteServerBuild } from "@/lib/pwa/update"
+import { noteUnauthenticated } from "@/lib/session"
 
 export type ApiErrorBody = components["schemas"]["Error"]
 
@@ -106,6 +107,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (response.status === 204) return undefined as T
   const text = await response.text()
   const data: unknown = text ? JSON.parse(text) : undefined
+  // خطوات الدخول نفسها ترد 401 بمعنى آخر: انتهت مهلة خطوتها.
+  if (response.status === 401 && !/^\/api\/auth\/(login|totp)\//.test(path)) noteUnauthenticated()
   if (!response.ok) throw new ApiError(response.status, (data ?? {}) as Partial<ApiErrorBody>)
   return data as T
 }

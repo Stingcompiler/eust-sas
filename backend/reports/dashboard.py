@@ -273,7 +273,7 @@ def _state(
 
 
 def _setup(board: Board) -> None:
-    """القسم 19.1: خطوات مدير النظام الثلاث، ثم هل بدأ المدير المالي قسمه. لا تاريخ ولا رقم منه."""
+    """القسم 19.1: خطوات مدير النظام الأربع، ثم هل بدأ المدير المالي قسمه. لا تاريخ ولا رقم منه."""
     setup, href = system_status.admin_setup(), "/admin/setup/"
     steps = [
         ("بيانات المؤسسة", setup.org_named, "الاسم والعملة."),
@@ -284,6 +284,13 @@ def _setup(board: Board) -> None:
             "أدوار تنتظر تأكيد العميد."
             if setup.roles_pending
             else "أدوار توقيع بلا صاحب: أنشئ الحسابات ثم اطلب أدوارها.",
+        ),
+        (
+            "صلاحيات الإعداد المالي",
+            setup.permissions_done,
+            f"اطلب منحها: {'، '.join(setup.permissions_missing)}."
+            if setup.permissions_missing
+            else "صلاحيات تنتظر تأكيد العميد.",
         ),
     ]
     financial = FiscalYear.objects.exists()

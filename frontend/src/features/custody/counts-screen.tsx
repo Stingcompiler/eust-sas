@@ -24,10 +24,10 @@ import { Card } from "@/components/ui/card"
 import { InlineMessage } from "@/components/ui/feedback"
 import { Field, Select, Textarea } from "@/components/ui/field"
 import { ListWithPanel } from "@/features/access-shared"
-import { useUnsaved } from "@/features/payroll/shared"
 import { isZero, parseAmount, parseInteger } from "@/lib/format"
 import { useDebounced } from "@/lib/use-debounced"
 import { useQueryId } from "@/lib/use-query-id"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const PREVIEW_DELAY_MS = 400
 const AMOUNT_HINT = "اكتب مبلغاً بأرقام وخانتين على الأكثر."

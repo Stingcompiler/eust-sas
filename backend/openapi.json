@@ -4769,6 +4769,9 @@
           "budget_approved": {
             "type": "boolean"
           },
+          "budget_submitted": {
+            "type": "boolean"
+          },
           "can_manage_chart": {
             "type": "boolean"
           },
@@ -4832,6 +4835,7 @@
         },
         "required": [
           "budget_approved",
+          "budget_submitted",
           "can_manage_chart",
           "can_manage_custody",
           "can_set_deductions",
@@ -12753,6 +12757,18 @@
           "org_named": {
             "type": "boolean"
           },
+          "permissions_done": {
+            "type": "boolean"
+          },
+          "permissions_missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "permissions_pending": {
+            "type": "integer"
+          },
           "roles_done": {
             "type": "boolean"
           },
@@ -12769,6 +12785,9 @@
         "required": [
           "dean_created",
           "org_named",
+          "permissions_done",
+          "permissions_missing",
+          "permissions_pending",
           "roles_done",
           "roles_pending",
           "roles_requested",

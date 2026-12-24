@@ -111,10 +111,10 @@ function totpFromKey(key: Buffer, at = Date.now()): string {
 }
 
 /** رمز التحقق للحسابات التي جُهّز جهازها بمفتاح هذا التشغيل. */
-export function seededTotp(): string {
+export function seededTotp(at = Date.now()): string {
   const key = process.env.E2E_TOTP_KEY
   if (!key) throw new Error("E2E_TOTP_KEY غير مضبوط")
-  return totpFromKey(Buffer.from(key, "hex"))
+  return totpFromKey(Buffer.from(key, "hex"), at)
 }
 
 const sessions = new Map<string, Awaited<ReturnType<BrowserContext["storageState"]>>>()

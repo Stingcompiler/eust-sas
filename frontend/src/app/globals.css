@@ -198,6 +198,19 @@
   }
 }
 
+/* إجراءات اللوحة على الهاتف: ثابتة أسفل الشاشة، فالموافقة في متناول اليد والتفاصيل تُمرَّر فوقها.
+   على شاشة قصيرة أو مكبَّرة تبقى في موضعها كي لا تحجب المحتوى. */
+@utility panel-actions {
+  @variant max-xl {
+    @media (min-height: 40rem) {
+      position: sticky;
+      bottom: 0;
+      margin-inline: calc(-1 * var(--space-5));
+      padding-inline: var(--space-5);
+      padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    }
+  }
+}
 /* ربط تطبيق المصادقة: الخطوات ثم حقل الرمز في عمود، ورمز QR في الآخر بطولهما. */
 @utility link-grid {
   @variant md {

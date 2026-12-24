@@ -25,6 +25,13 @@ def test_setup_wizard_admin_section_in_order(db):
         "roles_requested": 0,
         "roles_pending": 0,
         "roles_done": False,
+        "permissions_missing": [
+            "تعديل شجرة الحسابات وربطها بالبنود",
+            "ضبط قواعد الاستقطاع ونسبها",
+            "سقف عملية العهدة وبنودها",
+        ],
+        "permissions_pending": 0,
+        "permissions_done": False,
     }
     # 1. بيانات المؤسسة.
     saved = client.put(

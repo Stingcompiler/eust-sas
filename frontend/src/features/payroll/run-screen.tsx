@@ -31,7 +31,6 @@ import {
   recordsHref,
   runPrintHref,
   StructureChanges,
-  useUnsaved,
 } from "@/features/payroll/shared"
 import { BudgetCard, HoldNotice } from "@/features/vouchers/budget"
 import { RecheckNotice } from "@/features/vouchers/deductions"
@@ -41,6 +40,7 @@ import { Summary } from "@/features/vouchers/voucher-form"
 import { StepsCard, VersionsCard, VoucherFacts } from "@/features/vouchers/voucher-view-screen"
 import { employeeCount, parseInteger } from "@/lib/format"
 import { useQueryId } from "@/lib/use-query-id"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 type Settings = {
   description: string

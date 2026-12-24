@@ -8,7 +8,6 @@ import { AttachmentLink } from "@/components/attachment"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button, buttonClass } from "@/components/ui/button"
 import { DisabledReason } from "@/components/ui/feedback"
-import { setFormDirty } from "@/lib/pwa/update"
 
 export const runHref = (id: number) => `/payroll/view/?id=${id}`
 export const runPrintHref = (id: number) => `/payroll/print/?id=${id}`
@@ -28,18 +27,6 @@ export function EmployeeName({ employee }: { employee: EmployeeRef }) {
       <Code className="self-start text-text-muted">{employee.staff_no}</Code>
     </span>
   )
-}
-
-/** تغيير لم يُحفظ يمنع تفعيل نسخة جديدة من الواجهة (R70)، ويسأل المتصفح قبل ترك الصفحة. */
-export function useUnsaved(formId: string, dirty: boolean): void {
-  React.useEffect(() => {
-    setFormDirty(formId, dirty)
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [formId, dirty])
-  React.useEffect(() => () => setFormDirty(formId, false), [formId])
 }
 
 /** تنزيل ملف من الخادم. معطَّل بسببه عند الانقطاع: لا نسخة محفوظة في الجهاز (R68). */

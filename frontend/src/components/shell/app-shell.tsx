@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   BellIcon,
@@ -27,11 +27,13 @@ import { ConnectionLostError, isUnauthenticated } from "@/api/client"
 import { useConfirmationsCount } from "@/api/access"
 import { useInboxCount } from "@/api/vouchers"
 import { useWriteMutation } from "@/api/mutation"
-import { Code, DateText } from "@/components/amount"
+import { Code, DateText, DateTimeText } from "@/components/amount"
 import { navIcon } from "@/components/shell/icons"
+import { LeaveGuard } from "@/components/shell/leave-guard"
 import { MenuDrawer } from "@/components/shell/menu-drawer"
 import { PushControl } from "@/components/shell/push-control"
 import { OfflineState, StatusBars, useConnectionState } from "@/components/shell/connection"
+import { SessionGate, toLogin } from "@/components/shell/session-gate"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { Card } from "@/components/ui/card"
@@ -403,6 +405,9 @@ function NotificationsButton({ me }: { me: Me }) {
                   <p className={cn("text-sm", !item.read_at && "font-bold")}>{item.title}</p>
                 )}
                 {item.body ? <p className="text-sm text-text-secondary">{item.body}</p> : null}
+                <p className="text-sm text-text-muted">
+                  <DateTimeText value={item.created_at} />
+                </p>
               </li>
             ))}
           </ul>
@@ -523,13 +528,13 @@ function useAccountWeight(weight: UiWeight | undefined) {
  * عند التحميل يطلب /api/auth/me/: 401 يحوّل إلى الدخول، وخطأ الشبكة يعرض صفحة الانقطاع.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const router = useRouter()
   const me = useMe()
   const main = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
-    if (me.error && isUnauthenticated(me.error)) router.replace("/login/")
-  }, [me.error, router])
+    // قبل أن تُعرض الصفحة. بعدها يتولى SessionGate انتهاء الجلسة.
+    if (!me.data && me.error && isUnauthenticated(me.error)) toLogin()
+  }, [me.data, me.error])
 
   React.useEffect(() => {
     if (me.data) applyTheme(me.data.ui_theme)
@@ -585,6 +590,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </div>
+      <SessionGate username={me.data.user.username} />
+      <React.Suspense>
+        <LeaveGuard />
+      </React.Suspense>
     </MeContext.Provider>
   )
 }

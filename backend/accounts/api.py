@@ -365,6 +365,8 @@ class FinancialSetupSerializer(serializers.Serializer):
     opening_status = serializers.ChoiceField(choices=VoucherStatus.choices, allow_null=True)
     # الخطوة 5: هيكل راتبي بقرار، وموازنة معتمدة للسنة الأولى أو لما بعدها.
     salary_structure_set = serializers.BooleanField()
+    # أرسلها الوكيل، ولو لم يؤكدها العميد بعد.
+    budget_submitted = serializers.BooleanField()
     budget_approved = serializers.BooleanField()
     # الخطوة 6: أمناء العهد النشطون، ومن يدخلهم حامل صلاحية حدود العهد.
     custodians = serializers.IntegerField()
@@ -395,6 +397,7 @@ class FinancialSetupView(APIView):
             "deductions_reviewed_at": policy.deductions_reviewed_at,
             "opening_status": saved.status if saved is not None else None,
             "salary_structure_set": StructureLine.objects.exists(),
+            "budget_submitted": Budget.objects.exclude(status=BudgetStatus.DRAFT).exists(),
             "budget_approved": Budget.objects.filter(status=BudgetStatus.APPROVED).exists(),
             "custodians": Custodian.objects.filter(is_active=True).count(),
             "can_manage_custody": Permission.MANAGE_CUSTODY_LIMITS in permissions,

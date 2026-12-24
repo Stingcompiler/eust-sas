@@ -72,7 +72,7 @@ import { FcCard } from "@/features/vouchers/fc-card"
 import { LineTable } from "@/features/vouchers/line-table"
 import { newVoucherLabel, setFlash, VoucherBadge, voucherHref } from "@/features/vouchers/shared"
 import { asMoney, formatDate, formatMoney, latinDigits } from "@/lib/format"
-import { setFormDirty } from "@/lib/pwa/update"
+import { useUnsaved } from "@/lib/use-unsaved"
 import { useDebounced } from "@/lib/use-debounced"
 
 const PREVIEW_DELAY_MS = 400
@@ -204,8 +204,27 @@ export function VoucherForm({
   const byField = issuesByField(issues, snapshot.rows)
 
   // ---------- الكتابة ----------
-  const write = (shot: Snapshot) =>
-    saved ? voucherApi.update(saved.id, shot.body) : voucherApi.create(shot.body)
+  // كتابة واحدة في كل وقت: الضغط على "حفظ" أو "إرسال" يُخرج التركيز من الحقل فيبدأ الحفظ التلقائي
+  // قبله بلحظة، والحالة `busy` لا تصل إلى الضغطة نفسها. الثانية تنتظر الأولى، فتأخذ ما حفظته إن لم
+  // يتغير شيء، أو تعدّل المسودة نفسها. لا تُنشأ مسودتان، وفشل الأولى فشل للثانية بلا طلب جديد (R69).
+  const writing = React.useRef<{ signature: string; result: Promise<Voucher> } | null>(null)
+  const write = (shot: Snapshot): Promise<Voucher> => {
+    const send = (id: number | undefined) =>
+      id === undefined ? voucherApi.create(shot.body) : voucherApi.update(id, shot.body)
+    const before = writing.current
+    const result = before
+      ? before.result.then((voucher) =>
+          before.signature === shot.signature ? voucher : send(voucher.id)
+        )
+      : send(saved?.id)
+    const entry = { signature: shot.signature, result }
+    writing.current = entry
+    const done = () => {
+      if (writing.current === entry) writing.current = null
+    }
+    result.then(done, done)
+    return result
+  }
   const noteSaved = (voucher: Voucher, shot: Snapshot) => {
     setSaved(voucher)
     setSavedSignature(shot.signature)
@@ -296,14 +315,7 @@ export function VoucherForm({
     return () => clearInterval(timer)
   }, [])
 
-  React.useEffect(() => {
-    setFormDirty(FORM_ID, dirty)
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty])
-  React.useEffect(() => () => setFormDirty(FORM_ID, false), [])
+  useUnsaved(FORM_ID, dirty)
 
   function saveNow() {
     setAttempted(true)

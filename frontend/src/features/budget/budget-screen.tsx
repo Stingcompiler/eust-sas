@@ -56,7 +56,7 @@ import {
   useBudgetYear,
 } from "@/features/budget/shared"
 import { formatPercent, isZero, latinDigits } from "@/lib/format"
-import { setFormDirty } from "@/lib/pwa/update"
+import { useUnsaved } from "@/lib/use-unsaved"
 import { cn } from "@/lib/utils"
 
 const FORM_ID = "budget-form"
@@ -134,7 +134,7 @@ function LineRow({
   }
   return (
     <tr className="border-b border-border transition-colors duration-hover hover:bg-row-hover">
-      <th scope="row" className={`${td} font-regular text-start`}>
+      <th scope="row" className={`${td} text-start font-regular`}>
         <ItemName item={item} strong />
         {item.is_active ? null : <span className="text-text-muted"> · معطَّل</span>}
         {structure ? (
@@ -294,7 +294,7 @@ function RevenueView({ budget }: { budget: Budget }) {
         <tbody>
           {budget.revenue.map((row) => (
             <tr key={row.account.id} className="border-b border-border">
-              <th scope="row" className={`${td} font-regular text-start`}>
+              <th scope="row" className={`${td} text-start font-regular`}>
                 <ItemName item={row.account} />
               </th>
               <td className={`${tdEnd} text-text-muted`}>
@@ -554,14 +554,7 @@ function BudgetForm({
   }
   const localError = Object.values(snapshot.errors)[0] ?? null
 
-  React.useEffect(() => {
-    setFormDirty(FORM_ID, dirty)
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [dirty])
-  React.useEffect(() => () => setFormDirty(FORM_ID, false), [])
+  useUnsaved(FORM_ID, dirty)
 
   function change(next: (old: BudgetEdits) => BudgetEdits) {
     if (failure) {
@@ -853,7 +846,13 @@ export function BudgetScreen() {
         <CreateBudget key={row.year} row={row} />
       ) : (
         <Card>
-          <EmptyState title="لا سنة مالية بعد">تُنشأ السنة من شاشة السنوات المالية.</EmptyState>
+          <EmptyState title="لا سنة مالية بعد">
+            تُنشأ السنة حين يحدد المدير المالي تاريخ بدء التشغيل في{" "}
+            <Link href="/setup/" className="font-semibold underline underline-offset-2">
+              معالج الإعداد المالي
+            </Link>
+            .
+          </EmptyState>
         </Card>
       )}
     </>

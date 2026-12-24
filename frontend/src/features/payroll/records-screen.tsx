@@ -27,9 +27,10 @@ import type { Option } from "@/components/ui/combobox"
 import { DisabledReason, InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Field, Input, Select } from "@/components/ui/field"
 import { ListWithPanel } from "@/features/access-shared"
-import { EmployeeName, td, tdEnd, th, thEnd, useUnsaved } from "@/features/payroll/shared"
+import { EmployeeName, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { StaffPicker } from "@/features/payroll/staff-picker"
 import { dayCount, latinDigits, parseAmount, parseInteger } from "@/lib/format"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const KINDS: Record<RecordKind, string> = {
   absences: "غياب",

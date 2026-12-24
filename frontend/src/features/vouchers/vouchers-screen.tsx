@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 
 import {
   useVoucherOptions,
@@ -19,6 +20,7 @@ import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { Checkbox, Field, Input, Select } from "@/components/ui/field"
 import { ListWithPanel } from "@/features/access-shared"
+import { readFilters, writeFilters, type ListFilters } from "@/features/vouchers/list-filters"
 import {
   newVoucherLabel,
   STATUS_LABELS,
@@ -46,6 +48,8 @@ const TYPE_LABELS = {
   PAYROLL: "كشف مرتبات",
   JOURNAL: "قيد يدوي",
 }
+
+const KNOWN = { types: Object.keys(TYPE_LABELS), statuses: Object.keys(STATUS_LABELS) }
 
 const columns: Column<VoucherSummary>[] = [
   {
@@ -140,13 +144,28 @@ function NewVoucher({ types }: { types: VoucherOptions["types"] }) {
 /** قائمة السندات (الشاشة 4، القالب ب). ما يظهر فيها يحدده الخادم بحسب الدور. */
 export function VouchersScreen() {
   const [selected, setSelected] = React.useState<number | null>(null)
-  const [search, setSearch] = React.useState("")
-  const [type, setType] = React.useState("")
-  const [status, setStatus] = React.useState("")
-  const [mine, setMine] = React.useState(false)
-  const [from, setFrom] = React.useState("")
-  const [to, setTo] = React.useState("")
-  const q = useDebounced(latinDigits(search).trim(), SEARCH_DELAY_MS)
+  const params = useSearchParams().toString()
+  const [fields, setFields] = React.useState(() => readFilters(params, KNOWN))
+  const change = (patch: Partial<ListFilters>) => setFields((old) => ({ ...old, ...patch }))
+  const { search, type, status, mine, from, to } = fields
+  const typed = latinDigits(search).trim()
+  const settled = useDebounced(typed, SEARCH_DELAY_MS)
+  const q = typed ? settled : ""
+  const written = writeFilters({ ...fields, search: q })
+  // الرابط تغيّر من خارج الحقول: "السندات" من القائمة تبدأ القائمة من أولها. ما كتبناه نحن يصل
+  // متأخراً أحياناً، فيُقارن بما في العنوان الآن وبما كُتب، ولا يُمحى بحث لم يستقر بعد.
+  const adopt = React.useEffectEvent((query: string) => {
+    if (window.location.search.slice(1) === query && query !== written) {
+      setFields(readFilters(query, KNOWN))
+    }
+  })
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- الرابط خارج React، ولا يُعرف ما فيه أثناء الرسم
+  React.useEffect(() => adopt(params), [params])
+  React.useEffect(() => {
+    // في الرابط لا في الجهاز (R68)، وبلا خطوة في سجل المتصفح لكل حرف.
+    if (window.location.search.slice(1) === written) return
+    window.history.replaceState(null, "", written ? `?${written}` : window.location.pathname)
+  }, [written])
   const filters: VoucherFilters = {
     type,
     status,
@@ -181,13 +200,17 @@ export function VouchersScreen() {
                     placeholder="رقم السند أو جزء من بيانه"
                     maxLength={100}
                     value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    onChange={(e) => change({ search: e.target.value })}
                   />
                 )}
               </Field>
               <Field label="النوع">
                 {(props) => (
-                  <Select {...props} value={type} onChange={(e) => setType(e.target.value)}>
+                  <Select
+                    {...props}
+                    value={type}
+                    onChange={(e) => change({ type: e.target.value })}
+                  >
                     <option value="">كل الأنواع</option>
                     {Object.entries(TYPE_LABELS).map(([value, label]) => (
                       <option key={value} value={value}>
@@ -199,7 +222,11 @@ export function VouchersScreen() {
               </Field>
               <Field label="الحالة">
                 {(props) => (
-                  <Select {...props} value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <Select
+                    {...props}
+                    value={status}
+                    onChange={(e) => change({ status: e.target.value })}
+                  >
                     <option value="">كل الحالات</option>
                     {Object.entries(STATUS_LABELS).map(([value, label]) => (
                       <option key={value} value={value}>
@@ -210,10 +237,18 @@ export function VouchersScreen() {
                 )}
               </Field>
               <Field label="أُعدّ من تاريخ" error={badDate(from)}>
-                {(props) => <DateInput {...props} value={from} onChange={setFrom} />}
+                {(props) => (
+                  <DateInput
+                    {...props}
+                    value={from}
+                    onChange={(value) => change({ from: value })}
+                  />
+                )}
               </Field>
               <Field label="إلى تاريخ" error={badDate(to)}>
-                {(props) => <DateInput {...props} value={to} onChange={setTo} />}
+                {(props) => (
+                  <DateInput {...props} value={to} onChange={(value) => change({ to: value })} />
+                )}
               </Field>
               {types.length > 0 ? (
                 <div className="flex items-end">
@@ -221,7 +256,7 @@ export function VouchersScreen() {
                     className="h-control"
                     label="ما أعددته وحده"
                     checked={mine}
-                    onChange={(e) => setMine(e.target.checked)}
+                    onChange={(e) => change({ mine: e.target.checked })}
                   />
                 </div>
               ) : null}

@@ -11,6 +11,7 @@ import {
   parseAmount,
   parseDate,
   shiftMonth,
+  slashDate,
 } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -71,7 +72,11 @@ export function DateInput({
       placeholder={placeholder}
       className={cn("text-end", className)}
       value={value}
-      onChange={(event) => onChange(latinDigits(event.target.value))}
+      onChange={(event) => {
+        const text = latinDigits(event.target.value)
+        // عند الإضافة وحدها: من يمسح شرطة لا تعود إليه.
+        onChange(text.length > value.length ? slashDate(text) : text)
+      }}
       onBlur={(event) => {
         const date = parseDate(value)
         if (date) onChange(formatDate(date))

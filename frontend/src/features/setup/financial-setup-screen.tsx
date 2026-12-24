@@ -16,10 +16,11 @@ import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Steps, type StepState } from "@/components/steps"
+import { DateInput } from "@/components/typed-inputs"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DisabledReason, InlineMessage, StatusBadge } from "@/components/ui/feedback"
-import { Field, Input } from "@/components/ui/field"
+import { Field } from "@/components/ui/field"
 import { OpeningStep } from "@/features/setup/opening-step"
 import { formatCount, formatDate, parseDate, parseInteger } from "@/lib/format"
 
@@ -63,16 +64,13 @@ function GoLiveStep({ data }: { data: FinancialSetup }) {
         hint="يوم/شهر/سنة. قد يكون وسط السنة. يُصحَّح حتى ترحيل أول قيد، ثم يُقفل."
       >
         {(props) => (
-          <Input
+          <DateInput
             {...props}
             required
-            dir="ltr"
-            inputMode="numeric"
-            autoComplete="off"
             value={text}
-            onChange={(e) => {
+            onChange={(value) => {
               save.reset()
-              setText(e.target.value)
+              setText(value)
             }}
           />
         )}

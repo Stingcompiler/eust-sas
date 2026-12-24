@@ -17,6 +17,7 @@ import { AttachmentInput, AttachmentLink } from "@/components/attachment"
 import { DataTable, TwoLine, type Column } from "@/components/data-table"
 import { PageHeader } from "@/components/page"
 import { useCurrentUser } from "@/components/shell/app-shell"
+import { DateInput } from "@/components/typed-inputs"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/feedback"
 import { Field, Input, Select, Textarea } from "@/components/ui/field"
@@ -96,33 +97,13 @@ function RequestDelegation() {
           label="من تاريخ"
           error={errors.start_date?.[0] ?? (start && !startDate ? "اكتبه يوم/شهر/سنة." : undefined)}
         >
-          {(props) => (
-            <Input
-              {...props}
-              required
-              dir="ltr"
-              inputMode="numeric"
-              placeholder="DD/MM/YYYY"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          )}
+          {(props) => <DateInput {...props} required value={start} onChange={setStart} />}
         </Field>
         <Field
           label="إلى تاريخ"
           error={errors.end_date?.[0] ?? (end && !endDate ? "اكتبه يوم/شهر/سنة." : undefined)}
         >
-          {(props) => (
-            <Input
-              {...props}
-              required
-              dir="ltr"
-              inputMode="numeric"
-              placeholder="DD/MM/YYYY"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          )}
+          {(props) => <DateInput {...props} required value={end} onChange={setEnd} />}
         </Field>
       </div>
       <Field label="السبب" error={errors.reason?.[0]}>

@@ -1,5 +1,8 @@
 "use client"
 
+// أول ما يُحمَّل: مستمع زر الرجوع يسبق مستمع موجّه الإطار.
+import "@/lib/back-button"
+
 import * as React from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 

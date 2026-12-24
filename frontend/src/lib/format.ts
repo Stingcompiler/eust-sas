@@ -103,6 +103,15 @@ export function parseDate(input: string): IsoDate | null {
   return `${y}-${month}-${day}` as IsoDate
 }
 
+/**
+ * الشرطتان أثناء الكتابة: لوحة الأرقام في iPhone لا شرطة فيها. `24122026` تصير `24/12/2026`.
+ * ما كُتب بشرطته يبقى كما هو.
+ */
+export function slashDate(input: string): string {
+  if (!/^[\d/]*$/.test(input)) return input
+  return input.replace(/^(\d{2})(\d)/, "$1/$2").replace(/^(\d{1,2}\/\d{2})(\d)/, "$1/$2")
+}
+
 /** تاريخ اختياري كما كُتب: فارغ null، وما لا يُفهم undefined. */
 export const optionalDate = (input: string): IsoDate | null | undefined =>
   input.trim() ? (parseDate(input) ?? undefined) : null

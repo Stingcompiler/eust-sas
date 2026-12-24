@@ -272,6 +272,10 @@ class SetupStatusSerializer(serializers.Serializer):
     roles_requested = serializers.IntegerField()
     roles_pending = serializers.IntegerField()
     roles_done = serializers.BooleanField()
+    # الصلاحيات التي يحتاجها القسم المالي ولا تأتي مع الدور.
+    permissions_missing = serializers.ListField(child=serializers.CharField())
+    permissions_pending = serializers.IntegerField()
+    permissions_done = serializers.BooleanField()
 
 
 class SetupStatusView(APIView):

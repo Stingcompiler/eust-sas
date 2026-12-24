@@ -23,16 +23,9 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { EmptyState, InlineMessage } from "@/components/ui/feedback"
 import { Field, Input, Textarea } from "@/components/ui/field"
-import {
-  EmployeeName,
-  StructureChanges,
-  td,
-  tdEnd,
-  th,
-  thEnd,
-  useUnsaved,
-} from "@/features/payroll/shared"
+import { EmployeeName, StructureChanges, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { asMoney, formatMoney, parseAmount } from "@/lib/format"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const FORM_ID = "salary-structure"
 

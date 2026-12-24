@@ -10,7 +10,7 @@ SETUP="phase1 phase2"
 
 specs() {
   case "$1" in
-    vouchers) echo "design phase0 $SETUP phase4" ;;
+    vouchers) echo "design phase0 $SETUP phase4 user-journeys" ;;
     spending) echo "$SETUP phase5 phase6 push weight" ;;
     payables) echo "$SETUP phase7 phase8 shell" ;;
     banking) echo "$SETUP phase9" ;;

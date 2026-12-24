@@ -84,7 +84,12 @@ def test_budget_is_entered_submitted_and_confirmed_over_the_api(desk):
     assert _send(dean, "put", url, {"lines": lines}).status_code == 403
 
     assert _send(dean, "post", f"{url}submit/").status_code == 403
+    # لوحة الوكيل تذكّره بنصيبه من الإعداد حتى يرسلها، لا حتى يؤكدها العميد.
+    setup = "/api/financial-setup/"
+    assert vice.get(setup).json()["budget_submitted"] is False
     assert _send(vice, "post", f"{url}submit/").json()["status"] == "PENDING_DEAN"
+    status = vice.get(setup).json()
+    assert (status["budget_submitted"], status["budget_approved"]) == (True, False)
     pending = dean.get("/api/budgets/pending/").json()
     assert [(p["kind"], p["year"], p["action"], p["amount"]) for p in pending] == [
         ("BUDGET", _year(), "CONFIRM", "5250000.00")

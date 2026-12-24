@@ -18,10 +18,13 @@ export function DialogContent({
   children,
   title,
   description,
+  dismissible = true,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   title: string
   description?: React.ReactNode
+  /** false: حوار لا يُغلق إلا بإتمامه، فلا زر إغلاق فيه. */
+  dismissible?: boolean
 }) {
   return (
     <DialogPrimitive.Portal>
@@ -36,12 +39,14 @@ export function DialogContent({
       >
         <div className="flex items-start justify-between gap-4">
           <DialogPrimitive.Title className="text-md font-bold">{title}</DialogPrimitive.Title>
-          <DialogPrimitive.Close
-            aria-label="إغلاق"
-            className="inline-flex size-control items-center justify-center rounded-md text-text-secondary hover:bg-surface-alt"
-          >
-            <XIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
-          </DialogPrimitive.Close>
+          {dismissible ? (
+            <DialogPrimitive.Close
+              aria-label="إغلاق"
+              className="inline-flex size-control items-center justify-center rounded-md text-text-secondary hover:bg-surface-alt"
+            >
+              <XIcon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+            </DialogPrimitive.Close>
+          ) : null}
         </div>
         {description ? (
           <DialogPrimitive.Description className="text-base text-text-secondary">

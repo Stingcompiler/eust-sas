@@ -26,10 +26,11 @@ import { DisabledReason, EmptyState, InlineMessage, StatusBadge } from "@/compon
 import { Checkbox, Field } from "@/components/ui/field"
 import { Detail } from "@/features/access-shared"
 import { monthOf, newChargeHref } from "@/features/banking/shared"
-import { td, tdEnd, th, thEnd, useUnsaved } from "@/features/payroll/shared"
+import { td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { VoucherBadge, voucherHref } from "@/features/vouchers/shared"
 import { asMoney, formatCount, formatMoney, isZero, parseAmount } from "@/lib/format"
 import { useQueryId } from "@/lib/use-query-id"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const AMOUNT_HINT = "اكتب مبلغاً بأرقام وخانتين على الأكثر."
 const linkClass = "font-semibold text-primary-strong underline-offset-2 hover:underline"

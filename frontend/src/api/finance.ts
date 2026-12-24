@@ -129,6 +129,8 @@ export function useFinanceMutation<TData, TVariables = undefined>(
         accessKeys.audit,
         // حسبة السندات تتبع قواعد الاستقطاع والسياسة المالية.
         ["vouchers"],
+        // الأرصدة الافتتاحية بتاريخ بدء التشغيل.
+        ["opening"],
         authKeys.me,
       ]) {
         void queryClient.invalidateQueries({ queryKey: key })

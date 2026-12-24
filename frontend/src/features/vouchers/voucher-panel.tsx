@@ -80,7 +80,7 @@ export function VoucherPanel({ id }: { id: number }) {
             : "عرض السند كاملاً ومرفقاته"}
         </Link>
         {voucher.actions.length > 0 ? (
-          <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <div className="panel-actions flex flex-col gap-2 border-t border-border bg-surface pt-4">
             <VoucherActions voucher={voucher} onOutcome={setOutcome} stacked />
           </div>
         ) : null}

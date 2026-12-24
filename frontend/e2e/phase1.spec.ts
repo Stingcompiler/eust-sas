@@ -106,6 +106,8 @@ test("setup wizard: org data, then the first dean by board decision without conf
 })
 
 test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser }) => {
+  // فيه انتظار سؤال دوري كل نصف دقيقة.
+  test.setTimeout(90_000)
   const admin = await (await sessionFor(browser, SYSADMIN)).newPage()
   await admin.goto("/admin/users/")
   await admin.getByRole("button", { name: "مستخدم جديد" }).click()
@@ -142,6 +144,9 @@ test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser 
   await expect(user.getByRole("heading", { name: "لوحة التحكم" })).toBeVisible()
   const sidebar = user.getByRole("navigation", { name: "القائمة الرئيسية" })
   await expect(sidebar).toContainText("بلا دور")
+  // لا لوحة فارغة: يعرف ما ينتظره.
+  await expect(user.getByText("حسابك ينتظر دوره")).toBeVisible()
+  await review(user, "phase1-no-role")
 
   // العميد يؤكد من شاشته.
   const dean = await (await sessionFor(browser, DEAN)).newPage()
@@ -153,8 +158,9 @@ test("test_R32_role_is_not_effective_until_the_dean_confirms", async ({ browser 
   await expect(dialog(dean)).toBeHidden()
   await expect(dean.getByText("لا شيء ينتظر تأكيدك")).toBeVisible()
 
-  await user.reload()
-  await expect(sidebar).toContainText("معدّ الرواتب")
+  // دون إعادة تحميل: صفحته تسأل كل نصف دقيقة.
+  await expect(sidebar).toContainText("معدّ الرواتب", { timeout: 40_000 })
+  await expect(user.getByText("حسابك ينتظر دوره")).toHaveCount(0)
   await userContext.close()
 })
 

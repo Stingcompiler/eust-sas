@@ -24,13 +24,14 @@ import { Card } from "@/components/ui/card"
 import { Combobox, type Option } from "@/components/ui/combobox"
 import { EmptyState, InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Field, Input, Select, Textarea } from "@/components/ui/field"
-import { td, tdEnd, th, thEnd, useUnsaved } from "@/features/payroll/shared"
+import { td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { CASE_EFFECT, reversalHref } from "@/features/reversals/shared"
 import { PayeePicker } from "@/features/vouchers/line-table"
 import { VoucherBadge, voucherHref, VoucherName } from "@/features/vouchers/shared"
 import { matchesSearch } from "@/lib/arabic"
 import { asMoney, formatMoney, isZero, parseAmount, parseInteger } from "@/lib/format"
 import { useQueryId } from "@/lib/use-query-id"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const MIN_REASON = 5
 /** كشف بموظفين أكثر من هذا يُبحث فيه بالاسم. */

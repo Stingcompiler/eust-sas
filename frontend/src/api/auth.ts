@@ -24,7 +24,14 @@ export const queryKeys = {
 export function useMe() {
   return useQuery({
     queryKey: queryKeys.me,
-    queryFn: ({ signal }) => apiRequest<Me>("/api/auth/me/", { signal }),
+    // فتح الصفحة فعل من المستخدم. ما بعده سؤال دوري لا يمدّ الجلسة.
+    queryFn: ({ signal, client, queryKey }) =>
+      apiRequest<Me>("/api/auth/me/", {
+        signal,
+        passive: client.getQueryData(queryKey) !== undefined,
+      }),
+    // من ينتظر تأكيد دوره تظهر له شاشاته متى أُكِّد، دون إعادة تحميل.
+    refetchInterval: ({ state }) => (state.data && !state.data.user.role ? 30_000 : false),
   })
 }
 

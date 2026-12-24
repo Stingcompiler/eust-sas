@@ -4054,6 +4054,7 @@ export interface components {
         };
         FinancialSetup: {
             budget_approved: boolean;
+            budget_submitted: boolean;
             can_manage_chart: boolean;
             can_manage_custody: boolean;
             can_set_deductions: boolean;
@@ -6269,6 +6270,9 @@ export interface components {
         SetupStatus: {
             dean_created: boolean;
             org_named: boolean;
+            permissions_done: boolean;
+            permissions_missing: string[];
+            permissions_pending: number;
             roles_done: boolean;
             roles_pending: number;
             roles_requested: number;

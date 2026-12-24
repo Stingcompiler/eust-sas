@@ -18,8 +18,8 @@ from core.models import (
     RoleAssignment,
     User,
 )
-from core.roles import Role
-from tests.factories import UserFactory, client_for
+from core.roles import Permission, Role
+from tests.factories import UserFactory, client_for, grant
 
 pytestmark = pytest.mark.django_db
 
@@ -51,6 +51,7 @@ def test_setup_card_points_at_the_next_step(admin):
         "الخطوة التالية",
         "لم تبدأ",
         "لم تبدأ",
+        "لم تبدأ",
         "لم يبدأ",
     ]
     assert rows["بيانات المؤسسة"]["href"] == "/admin/setup/"
@@ -62,8 +63,33 @@ def test_setup_card_points_at_the_next_step(admin):
     assert rows["حساب العميد"]["tone"] == "warning"
 
 
+def test_setup_asks_for_the_permissions_that_no_role_brings(books):
+    """خطوات القسم المالي 2 و4 و6 تحتاجها، ولم يكن مدير النظام يعرف (مراجعة تجربة الاستخدام)."""
+    _name_org()
+    label = "صلاحيات الإعداد المالي"
+    rows = cards(books.admin)["setup"]
+    assert rows[label]["value"] == "الخطوة التالية"
+    assert all(p.label in rows[label]["hint"] for p in system_status.SETUP_PERMISSIONS)
+    grant(books.fm, Permission.MANAGE_CHART)
+    asked = grant(books.fm, Permission.SET_DEDUCTION_RULES)
+    limits = grant(books.fm, Permission.MANAGE_CUSTODY_LIMITS)
+    type(asked).objects.filter(pk=asked.pk).update(status=RequestStatus.PENDING_DEAN)
+    status = client_for(books.admin).get("/api/admin/setup/").json()
+    assert (status["permissions_missing"], status["permissions_pending"]) == ([], 1)
+    assert "تأكيد العميد" in cards(books.admin)["setup"][label]["hint"]
+    type(asked).objects.filter(pk=asked.pk).update(status=RequestStatus.ACTIVE)
+    assert client_for(books.admin).get("/api/admin/setup/").json()["permissions_done"] is True
+    # حساب معطَّل لا يعمل بصلاحيته، فهي غير موجودة.
+    type(asked).objects.filter(pk=limits.pk).update(user=UserFactory(is_active=False))
+    assert client_for(books.admin).get("/api/admin/setup/").json()["permissions_missing"] == [
+        Permission.MANAGE_CUSTODY_LIMITS.label
+    ]
+
+
 def test_setup_card_agrees_with_the_wizard_and_ends_in_one_quiet_line(books):
     _name_org()
+    for permission in system_status.SETUP_PERMISSIONS:
+        grant(books.fm, permission)
     wizard = client_for(books.admin).get("/api/admin/setup/").json()
     assert wizard["org_named"] and wizard["dean_created"] and wizard["roles_done"]
     rows = cards(books.admin)["setup"]

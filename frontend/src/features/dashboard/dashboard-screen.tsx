@@ -73,6 +73,46 @@ function FinancialSetupPrompt() {
   )
 }
 
+/** الخطوة 5 من المعالج يدخلها الوكيل وحده، ولا سند يُصرف بلا موازنة. تختفي متى أتمّ نصيبه. */
+function ViceSetupPrompt() {
+  const { data } = useFinancialSetup()
+  if (!data?.first_year || (data.salary_structure_set && data.budget_submitted)) return null
+  return (
+    <Card title="إعداد ينتظرك">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-text-secondary">
+          أنت من يُدخل الهيكل الراتبي وموازنة السنة، والعميد يؤكد الموازنة. لا سند يُصرف بلا موازنة
+          معتمدة.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {data.budget_submitted ? null : (
+            <Link href="/budget/" className={buttonClass("primary")}>
+              إدخال الموازنة
+            </Link>
+          )}
+          {data.salary_structure_set ? null : (
+            <Link href="/payroll/structure/" className={buttonClass("secondary")}>
+              إدخال الهيكل الراتبي
+            </Link>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+/** حساب بلا دور سارٍ لا شيء له في القائمة. يعرف السبب، وتظهر شاشاته وحدها متى أُكِّد دوره. */
+function NoRoleYet() {
+  return (
+    <Card>
+      <EmptyState title="حسابك ينتظر دوره">
+        يطلب مدير النظام دورك ثم يؤكده العميد. تظهر شاشاتك هنا متى أُكِّد، دون أن تعيد الدخول. إن طال
+        الانتظار فراجع مدير النظام.
+      </EmptyState>
+    </Card>
+  )
+}
+
 /** أقدم ما ينتظر المستخدم في السندات. الصندوق كاملاً في شاشته. */
 function InboxCard() {
   const query = useInbox()
@@ -173,7 +213,9 @@ export function DashboardScreen() {
         ) : (
           <QueryState query={board} />
         )}
+        {me.user.role ? null : <NoRoleYet />}
         {shows("financial-setup") ? <FinancialSetupPrompt /> : null}
+        {me.acting_role === "VICE_DEAN" ? <ViceSetupPrompt /> : null}
         {shows("confirmations") ? <PendingConfirmations /> : null}
         {shows("inbox") ? <InboxCard /> : null}
         {shows("assets") ? <AssetDifferenceCard /> : null}

@@ -31,7 +31,7 @@ import { VoucherBadge, voucherHref } from "@/features/vouchers/shared"
 import { StaffPicker } from "@/features/payroll/staff-picker"
 import { PayeePicker } from "@/features/vouchers/line-table"
 import { asMoney, formatMoney, latinDigits, parseAmount, parseRate, shiftMonth } from "@/lib/format"
-import { setFormDirty } from "@/lib/pwa/update"
+import { useUnsaved } from "@/lib/use-unsaved"
 
 const FORM_ID = "opening-balances"
 const SIDE = { DEBIT: "مدين", CREDIT: "دائن" } as const
@@ -297,10 +297,7 @@ function OpeningEditor({ opening }: { opening: Opening }) {
   const [savedSignature, setSavedSignature] = React.useState(read.signature)
   const [attempted, setAttempted] = React.useState(false)
   const dirty = read.signature !== savedSignature
-  React.useEffect(() => {
-    setFormDirty(FORM_ID, dirty)
-    return () => setFormDirty(FORM_ID, false)
-  }, [dirty])
+  useUnsaved(FORM_ID, dirty)
 
   const save = useVoucherMutation(
     (shot: ReturnType<typeof readRows>) => voucherApi.saveOpening(shot.body),

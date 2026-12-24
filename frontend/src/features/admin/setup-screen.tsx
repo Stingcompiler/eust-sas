@@ -6,6 +6,7 @@ import Link from "next/link"
 import { accessApi, useAccessMutation, useSetupStatus, type AttachmentRef } from "@/api/access"
 import { errorMessage, fieldErrors } from "@/api/client"
 import { AttachmentInput } from "@/components/attachment"
+import { Code } from "@/components/amount"
 import { PageHeader } from "@/components/page"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Steps, type StepState } from "@/components/steps"
@@ -121,7 +122,12 @@ export function SetupScreen() {
       </>
     )
   }
-  const order: boolean[] = [data.org_named, data.dean_created, data.roles_done]
+  const order: boolean[] = [
+    data.org_named,
+    data.dean_created,
+    data.roles_done,
+    data.permissions_done,
+  ]
   const firstOpen = order.indexOf(false)
   const state = (index: number): StepState =>
     order[index] ? "done" : index === firstOpen ? "current" : "pending"
@@ -130,13 +136,14 @@ export function SetupScreen() {
       <PageHeader
         title="معالج الإعداد"
         badge={<StatusBadge tone="outline">قسم مدير النظام</StatusBadge>}
-        description="ثلاث خطوات لا تمس أي قيمة مالية. القسم المالي يبدأ بعد تأكيد العميد للأدوار."
+        description="أربع خطوات لا تمس أي قيمة مالية. القسم المالي يبدأ بعد تأكيد العميد للأدوار والصلاحيات."
       />
       <Steps
         steps={[
           { label: "1. بيانات المؤسسة", hint: "الاسم والعملة", state: state(0) },
           { label: "2. حساب العميد", hint: "بقرار مجلس الأمناء", state: state(1) },
           { label: "3. المستخدمون وأدوارهم", hint: "لكل دور توقيع صاحبه", state: state(2) },
+          { label: "4. صلاحيات الإعداد المالي", hint: "يؤكدها العميد", state: state(3) },
         ]}
       />
       <div className="flex flex-col gap-5">
@@ -183,6 +190,37 @@ export function SetupScreen() {
               </Link>
               <Link href="/admin/access/" className={buttonClass("secondary")}>
                 الأدوار والصلاحيات
+              </Link>
+            </div>
+          </div>
+        </Card>
+        <Card title="4. صلاحيات الإعداد المالي">
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-text-secondary">
+              ثلاث خطوات من القسم المالي تحتاج صلاحيات لا تأتي مع الدور. اطلب منحها بعد أن يسري دور
+              المدير المالي، ثم يؤكدها العميد.
+            </p>
+            {data.permissions_done ? (
+              <InlineMessage tone="success">الصلاحيات الثلاث سارية.</InlineMessage>
+            ) : null}
+            {data.permissions_missing.length > 0 ? (
+              <div className="text-sm">
+                <p className="font-semibold">لم تُطلب بعد:</p>
+                <ul className="list-disc ps-5">
+                  {data.permissions_missing.map((label) => (
+                    <li key={label}>{label}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {data.permissions_pending > 0 ? (
+              <InlineMessage tone="info">
+                صلاحيات تنتظر تأكيد العميد: <Code>{formatCount(data.permissions_pending)}</Code>
+              </InlineMessage>
+            ) : null}
+            <div className="flex justify-end">
+              <Link href="/admin/access/" className={buttonClass("secondary")}>
+                طلب منح صلاحية
               </Link>
             </div>
           </div>
