@@ -8,7 +8,7 @@ import { useWriteMutation } from "@/api/mutation"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button } from "@/components/ui/button"
 import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
-import { Field, Input } from "@/components/ui/field"
+import { Field, Input, PasswordInput } from "@/components/ui/field"
 import { LinkApp, TokenForm } from "@/features/auth/totp-link"
 
 export type SignInStep = "password" | "totp" | "totp_setup"
@@ -63,13 +63,11 @@ function PasswordStep({
       </Field>
       <Field label="كلمة المرور" error={fieldErrors.password?.[0]}>
         {(props) => (
-          <Input
+          <PasswordInput
             {...props}
             name="password"
-            type="password"
             autoComplete="current-password"
             required
-            dir="ltr"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />

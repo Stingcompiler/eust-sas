@@ -10,7 +10,7 @@ import { useWriteMutation } from "@/api/mutation"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button } from "@/components/ui/button"
 import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
-import { Field, Input } from "@/components/ui/field"
+import { Field, PasswordInput } from "@/components/ui/field"
 
 /** تغيير كلمة المرور. إلزامي بعد كلمة مرور مؤقتة من مدير النظام، ومتاح دائماً من صفحة الحساب. */
 export function PasswordForm() {
@@ -40,11 +40,9 @@ export function PasswordForm() {
     >
       <Field label="كلمة المرور الحالية" error={errors.current_password?.[0]}>
         {(props) => (
-          <Input
+          <PasswordInput
             {...props}
             required
-            dir="ltr"
-            type="password"
             autoComplete="current-password"
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
@@ -57,11 +55,9 @@ export function PasswordForm() {
         hint="12 حرفاً على الأقل، تجمع حروفاً وأرقاماً، وليست شائعة."
       >
         {(props) => (
-          <Input
+          <PasswordInput
             {...props}
             required
-            dir="ltr"
-            type="password"
             autoComplete="new-password"
             value={next}
             onChange={(e) => setNext(e.target.value)}
@@ -70,11 +66,9 @@ export function PasswordForm() {
       </Field>
       <Field label="أعد كتابتها" error={mismatch}>
         {(props) => (
-          <Input
+          <PasswordInput
             {...props}
             required
-            dir="ltr"
-            type="password"
             autoComplete="new-password"
             value={again}
             onChange={(e) => setAgain(e.target.value)}

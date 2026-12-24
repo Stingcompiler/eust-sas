@@ -157,7 +157,7 @@ test("test_R67_admin_sets_the_institution_logo_from_the_settings", async ({ brow
   // شاشة الدخول تعرضه لمن لم يدخل بعد.
   const visitor = await (await browser.newContext()).newPage()
   await visitor.goto("/login/")
-  await expect(visitor.locator(`main img[src="${first}"]`)).toBeVisible()
+  await expect(visitor.locator(`img[src="${first}"]`)).toBeVisible()
   await review(visitor, "login-logo")
 
   await page.getByRole("button", { name: "إزالة الشعار" }).click()

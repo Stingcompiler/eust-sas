@@ -3,11 +3,10 @@
 import * as React from "react"
 
 import { useOrgPublic } from "@/api/auth"
-import { OrgLogo } from "@/components/org-logo"
+import { AuthLayout } from "@/components/shell/auth-layout"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { SignIn, type SignInStep } from "@/features/auth/sign-in"
 import { nextPage } from "@/lib/session"
-import { cn } from "@/lib/utils"
 import { useInstall } from "@/lib/pwa/install"
 import { activateUpdate, subscribeUpdate, updateAvailable } from "@/lib/pwa/update"
 
@@ -41,10 +40,15 @@ function InstallLink() {
   )
 }
 
-/** شاشة الدخول (قالب ز): كرت 400 في الوسط، ثم خطوة رمز التحقق. ربط التطبيق أعرض، ورأسه صف واحد. */
+const HEADINGS: Record<SignInStep, { title: string; description?: string }> = {
+  password: { title: "تسجيل الدخول", description: "ادخل بحسابك الذي أنشأه لك مدير النظام." },
+  totp: { title: "التحقق بخطوتين", description: "خطوة أخيرة قبل الدخول." },
+  totp_setup: { title: "ربط تطبيق المصادقة" },
+}
+
+/** شاشة الدخول (قالب ز): هوية المؤسسة، وبجانبها النموذج ثم خطوة رمز التحقق. */
 export function LoginScreen() {
   const [step, setStep] = React.useState<SignInStep>("password")
-  const linking = step === "totp_setup"
   const org = useOrgPublic()
 
   const update = React.useSyncExternalStore(subscribeUpdate, updateAvailable, () => false)
@@ -54,35 +58,13 @@ export function LoginScreen() {
   }, [update])
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-bg p-6 text-text">
-      <section
-        className={cn(
-          "flex w-login max-w-full flex-col gap-6 rounded-lg bg-surface p-8 shadow-card dark:border dark:border-card-border dark:shadow-none",
-          linking && "md:w-link"
-        )}
-      >
-        <header
-          className={cn(
-            "flex flex-col items-center gap-3 text-center",
-            linking && "md:flex-row md:gap-4 md:text-start"
-          )}
-        >
-          {org.data?.logo ? (
-            <OrgLogo src={org.data.logo} size="page" />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
-            <img src="/icons/icon.svg" alt="" className="size-logo-page rounded-md" />
-          )}
-          <div className="flex flex-col gap-1">
-            <h1 className="font-display text-xl font-bold">{org.data?.name || "النظام المالي"}</h1>
-            <p className="text-base text-text-secondary">
-              {step === "password" ? "سجّل دخولك للمتابعة" : "التحقق بخطوتين"}
-            </p>
-          </div>
-        </header>
-        <SignIn onStep={setStep} onDone={finish} />
-      </section>
-      <InstallLink />
-    </main>
+    <AuthLayout
+      org={org.data ?? (org.isError ? { name: "", logo: "" } : undefined)}
+      {...HEADINGS[step]}
+      wide={step === "totp_setup"}
+      footer={<InstallLink />}
+    >
+      <SignIn onStep={setStep} onDone={finish} />
+    </AuthLayout>
   )
 }

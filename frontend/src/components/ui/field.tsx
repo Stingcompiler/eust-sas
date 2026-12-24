@@ -1,4 +1,5 @@
 import * as React from "react"
+import { EyeIcon, EyeOffIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -51,6 +52,36 @@ export const inputClass =
 
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
   return <input className={cn(inputClass, className)} {...props} />
+}
+
+/**
+ * كلمة المرور بزر يُظهر المكتوب ويخفيه. النص من اليسار، فالزر في الطرف الآخر عند تسميته.
+ * اسم الزر بلا عبارة "كلمة المرور": الحقل وحده يحمل اسمها لقارئ الشاشة.
+ */
+export function PasswordInput({ className, ...props }: React.ComponentProps<"input">) {
+  const [shown, setShown] = React.useState(false)
+  const Icon = shown ? EyeOffIcon : EyeIcon
+  return (
+    <div className="relative">
+      <Input
+        {...props}
+        type={shown ? "text" : "password"}
+        dir="ltr"
+        spellCheck={false}
+        autoCapitalize="none"
+        className={cn("ps-3 pe-control", className)}
+      />
+      <button
+        type="button"
+        aria-label="إظهار المكتوب"
+        aria-pressed={shown}
+        className="absolute inset-y-0 start-0 inline-flex w-control items-center justify-center rounded-md text-text-secondary hover:text-text"
+        onClick={() => setShown(!shown)}
+      >
+        <Icon aria-hidden="true" className="size-icon" strokeWidth={1.8} />
+      </button>
+    </div>
+  )
 }
 
 export function Select({ className, ...props }: React.ComponentProps<"select">) {

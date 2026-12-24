@@ -2,6 +2,8 @@ import { cn } from "@/lib/utils"
 
 const SIZES = {
   bar: "size-logo-bar p-1",
+  /** لوحة الدخول: صغير فوق النموذج، وكبير بجانبه. */
+  brand: "size-logo-bar p-1 xl:size-logo-page",
   page: "size-logo-page p-1",
   preview: "size-logo-preview p-2",
 } as const

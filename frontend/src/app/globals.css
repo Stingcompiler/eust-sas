@@ -78,6 +78,8 @@
   --text-lg--line-height: var(--leading-heading);
   --text-xl: var(--text-xl);
   --text-xl--line-height: var(--leading-display);
+  --text-hero: var(--text-hero);
+  --text-hero--line-height: var(--leading-display);
   --text-figure: var(--text-figure);
   --text-figure--line-height: var(--leading-body);
 
@@ -121,6 +123,7 @@
   --spacing-swatch: var(--legend-swatch);
   --spacing-amount: var(--amount-field);
   --spacing-login: var(--login-width);
+  --spacing-login-pad: var(--login-padding);
   --spacing-link: var(--link-width);
   --spacing-side: var(--side-column);
   --spacing-panel: var(--detail-panel);
@@ -231,6 +234,16 @@
     & > :last-child:nth-child(odd) {
       grid-column: 1 / -1;
     }
+  }
+}
+/* شاشة الدخول: لوحة هوية المؤسسة ثم نموذج الدخول (القالب ز). فوق بعضهما تحت 1280. */
+@utility auth-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  @variant xl {
+    grid-template-columns: minmax(var(--side-column), 5fr) minmax(0, 7fr);
+    grid-template-rows: 1fr;
   }
 }
 @utility duration-hover {

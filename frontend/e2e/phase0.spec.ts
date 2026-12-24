@@ -69,6 +69,24 @@ test.describe("الاتجاه والخط والوضعان", () => {
   })
 })
 
+test("the sign-in page fits every width, and shows what was typed only when asked", async ({
+  page,
+}) => {
+  await page.goto("/login/")
+  await expect(page.getByRole("button", { name: "دخول", exact: true })).toBeEnabled()
+  await review(page, "login")
+  const field = page.getByLabel("كلمة المرور")
+  await field.fill("typed-here")
+  await expect(field).toHaveAttribute("type", "password")
+  const eye = page.getByRole("button", { name: "إظهار المكتوب" })
+  await eye.click()
+  await expect(field).toHaveAttribute("type", "text")
+  await expect(field).toHaveValue("typed-here")
+  await expect(eye).toHaveAttribute("aria-pressed", "true")
+  await eye.click()
+  await expect(field).toHaveAttribute("type", "password")
+})
+
 test("a sign-in before the page's code arrives never puts the password in the address", async ({
   page,
 }) => {

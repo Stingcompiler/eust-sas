@@ -7,7 +7,6 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   BellIcon,
   CalendarIcon,
-  CheckIcon,
   ChevronLeftIcon,
   LogOutIcon,
   MoonIcon,
@@ -30,6 +29,7 @@ import { useInboxCount } from "@/api/vouchers"
 import { useWriteMutation } from "@/api/mutation"
 import { Code, DateText, DateTimeText } from "@/components/amount"
 import { OrgLogo } from "@/components/org-logo"
+import { AuthLayout } from "@/components/shell/auth-layout"
 import { navIcon } from "@/components/shell/icons"
 import { LeaveGuard } from "@/components/shell/leave-guard"
 import { MenuDrawer } from "@/components/shell/menu-drawer"
@@ -495,60 +495,22 @@ function PasswordGate({ me }: { me: Me }) {
   const offline = useConnectionState() !== "online"
   usePageTitle("غيّر كلمة المرور المؤقتة")
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-text">
-      <StatusBars />
-      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
-        <section className="grid w-login max-w-full gap-6 rounded-lg bg-surface p-8 shadow-card md:w-link md:grid-cols-2 md:gap-8 dark:border dark:border-card-border dark:shadow-none">
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-3">
-              {me.org.logo ? (
-                <OrgLogo src={me.org.logo} />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور
-                <img src="/icons/icon.svg" alt="" className="size-logo-bar rounded-md" />
-              )}
-              <p className="flex min-w-0 flex-col">
-                <span className="font-display text-md font-bold">
-                  {me.org.name || "النظام المالي"}
-                </span>
-                <span className="text-sm text-text-secondary">{me.user.full_name}</span>
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <h1 className="font-display text-xl font-bold">غيّر كلمة المرور المؤقتة</h1>
-              <p className="text-base text-text-secondary">
-                كلمة مرورك الحالية وضعها مدير النظام. اختر كلمة تعرفها وحدك للمتابعة.
-              </p>
-            </div>
-            <ul className="flex flex-col gap-2 text-sm text-text-secondary">
-              {[
-                "لا تشارك كلمتك مع أحد: كل إجراء يُسجَّل باسمك.",
-                "بعد تغييرها تُفتح شاشاتك مباشرة.",
-                "إن نسيتها لاحقاً فمدير النظام يضع لك كلمة مؤقتة جديدة.",
-              ].map((line) => (
-                <li key={line} className="flex items-start gap-2">
-                  <CheckIcon
-                    aria-hidden="true"
-                    className="mt-1 size-icon-inline shrink-0 text-primary-strong"
-                    strokeWidth={1.8}
-                  />
-                  {line}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <PasswordForm />
-        </section>
-        <Button
-          variant="quiet"
-          disabled={offline}
-          loading={logout.isPending}
-          onClick={() => logout.mutate(undefined)}
-        >
-          تسجيل الخروج
-        </Button>
-      </main>
-    </div>
+    <AuthLayout
+      org={me.org}
+      title="غيّر كلمة المرور المؤقتة"
+      description={`${me.user.full_name}، كلمة مرورك الحالية وضعها مدير النظام. اختر كلمة تعرفها وحدك، ثم تُفتح شاشاتك مباشرة.`}
+      bar={<StatusBars />}
+    >
+      <PasswordForm />
+      <Button
+        variant="quiet"
+        disabled={offline}
+        loading={logout.isPending}
+        onClick={() => logout.mutate(undefined)}
+      >
+        تسجيل الخروج
+      </Button>
+    </AuthLayout>
   )
 }
 
