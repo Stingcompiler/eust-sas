@@ -143,7 +143,10 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-OTP_TOTP_ISSUER = env.get("PWA_SHORT_NAME", "المالية")
+# اسما التطبيق، كما في بناء الواجهة. فارغ = الافتراضي.
+PWA_NAME = env.get("PWA_NAME") or "النظام المالي"
+PWA_SHORT_NAME = env.get("PWA_SHORT_NAME") or "المالية"
+OTP_TOTP_ISSUER = PWA_SHORT_NAME
 
 LANGUAGE_CODE = "ar"
 TIME_ZONE = "UTC"

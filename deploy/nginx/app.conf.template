@@ -45,7 +45,36 @@ server {
         include @@SNIPPETS@@/security-headers.conf;
     }
 
+    # أيقونة التطبيق من شعار المؤسسة حين يُرفع (السؤال 273)، وإلا فالملفات الافتراضية من البناء.
+    # عند انقطاع الخلفية يصل الخطأ كما هو: ملف افتراضي عندها يبدّل أيقونة من ثبّت التطبيق.
     location = /manifest.webmanifest {
+        set $app_file $uri;
+        rewrite ^ /api/org/manifest/ break;
+        proxy_pass http://@@BACKEND@@;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto @@FORWARDED_PROTO@@;
+        proxy_intercept_errors on;
+        error_page 404 = @default_app_file;
+        include @@SNIPPETS@@/proxy-headers.conf;
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    location ~ ^/icons/(icon-192|icon-512|icon-maskable-512|apple-touch-icon)\.png$ {
+        set $app_file $uri;
+        rewrite ^/icons/(.*)\.png$ /api/org/icon/$1/ break;
+        proxy_pass http://@@BACKEND@@;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto @@FORWARDED_PROTO@@;
+        proxy_intercept_errors on;
+        error_page 404 = @default_app_file;
+        include @@SNIPPETS@@/proxy-headers.conf;
+        include @@SNIPPETS@@/security-headers.conf;
+    }
+
+    location @default_app_file {
+        try_files $app_file =404;
         default_type application/manifest+json;
         add_header Cache-Control "no-cache";
         include @@SNIPPETS@@/security-headers.conf;

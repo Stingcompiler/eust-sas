@@ -1,13 +1,13 @@
 from django.db import connection
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core import attachments, backup_service, system_status, time
+from core import app_icon, attachments, backup_service, system_status, time
 from core.api.schemas import OrgPublicSerializer
 from core.authentication import SessionAuth
 from core.errors import AppError
@@ -78,6 +78,42 @@ class OrgLogoView(APIView):
         response = HttpResponse(content, content_type=attachments.image_type(content[:16]))
         response["X-Content-Type-Options"] = "nosniff"
         response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
+
+
+def _icon_logo() -> str:
+    """بصمة شعار تُرسم منه الأيقونة. بلا شعار يُقرأ: 404، فيعطي nginx الملف الافتراضي."""
+    sha = OrgSettings.load().logo
+    if not sha or app_icon.render(sha, "icon-512") is None:
+        raise AppError("NOT_FOUND", "لا شعار للمؤسسة.", status_code=404)
+    return sha
+
+
+class AppManifestView(APIView):
+    """ملف تعريف التطبيق بأيقونة المؤسسة. يصله nginx من /manifest.webmanifest (السؤال 273)."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(exclude=True)
+    def get(self, request):
+        return JsonResponse(
+            app_icon.manifest(_icon_logo()), content_type="application/manifest+json"
+        )
+
+
+class AppIconView(APIView):
+    """أيقونة التطبيق المرسومة من الشعار. يصلها nginx من /icons/<kind>.png."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(exclude=True)
+    def get(self, request, kind: str):
+        if kind not in app_icon.KINDS:
+            raise AppError("NOT_FOUND", "لا أيقونة بهذا الاسم.", status_code=404)
+        response = HttpResponse(app_icon.render(_icon_logo(), kind), content_type="image/png")
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
 

@@ -42,7 +42,9 @@ test.describe("الاتجاه والخط والوضعان", () => {
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode)
       await expect(page.locator("html")).toHaveAttribute("dir", "rtl")
       await expect(page.locator("html")).toHaveAttribute("lang", "ar")
-      await expect(page.getByRole("button", { name: "دخول" })).toBeVisible()
+      await expect(page.getByRole("button", { name: "دخول" })).toBeEnabled()
+      // الزر يتلوّن حين يعمل كود الصفحة. التباين يُقاس بعد أن يستقر لونه.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
       const { size, sample } = await minFontSize(page)
       expect(size, `أصغر نص: ${sample}`).toBeGreaterThanOrEqual(14)
       expect(await axe(page)).toEqual([])

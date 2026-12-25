@@ -6,6 +6,7 @@
 type Listener = () => void
 const listeners = new Set<Listener>()
 let expired = false
+let signingOut = false
 
 function set(value: boolean): void {
   if (expired === value) return
@@ -19,8 +20,19 @@ export function subscribeSession(listener: Listener): () => void {
 }
 
 export const sessionExpired = (): boolean => expired
-export const noteUnauthenticated = (): void => set(true)
+export const noteUnauthenticated = (): void => {
+  if (!signingOut) set(true)
+}
 export const noteSessionRenewed = (): void => set(false)
+
+/**
+ * خرج المستخدم بنفسه: طلب في الخلفية يُرفض أثناء الخروج ليس انتهاء جلسة، فلا يحمل من يدخل بعده
+ * على الجهاز نفسه إلى صفحته. صفحة أعادها زر الرجوع تعود إلى حالها.
+ */
+export function noteSigningOut(): void {
+  signingOut = true
+  globalThis.addEventListener?.("pageshow", () => (signingOut = false), { once: true })
+}
 
 /**
  * الصفحة التي يعود إليها بعد الدخول من `?next=`. ما ليس صفحة من هذا الموقع يعيد "/": رابط أُرسل

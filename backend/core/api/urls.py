@@ -30,6 +30,8 @@ urlpatterns = [
     path("auth/password/", auth.PasswordChangeView.as_view()),
     path("org/public/", system.OrgPublicView.as_view()),
     path("org/logo/", system.OrgLogoView.as_view()),
+    path("org/manifest/", system.AppManifestView.as_view()),
+    path("org/icon/<str:kind>/", system.AppIconView.as_view()),
     path("notifications/", system.NotificationsView.as_view()),
     path("notifications/read/", system.NotificationsReadView.as_view()),
     path("push/", push.PushView.as_view()),

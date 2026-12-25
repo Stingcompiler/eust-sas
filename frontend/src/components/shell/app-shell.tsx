@@ -46,6 +46,7 @@ import { retryNow } from "@/lib/pwa/connection"
 import { dropForeignPush } from "@/lib/pwa/push"
 import { activateUpdate } from "@/lib/pwa/update"
 import { applyTheme, currentTheme, subscribeTheme } from "@/lib/theme"
+import { noteSigningOut } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 const MeContext = React.createContext<Me | null>(null)
@@ -112,7 +113,10 @@ function useActiveInView(current: string | null) {
 function useLogout() {
   const queryClient = useQueryClient()
   return useWriteMutation({
-    mutationFn: authApi.logout,
+    mutationFn: () => {
+      noteSigningOut()
+      return authApi.logout()
+    },
     onSettled: () => {
       // عند الخروج تُفرَّغ ذاكرة الاستعلامات، ولا شيء آخر حُفظ (ARCHITECTURE 12.1).
       queryClient.clear()

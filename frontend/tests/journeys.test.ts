@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import { readFilters, writeFilters } from "@/features/vouchers/list-filters"
 import { parseDate, slashDate } from "@/lib/format"
-import { loginHref, nextPage } from "@/lib/session"
+import {
+  loginHref,
+  nextPage,
+  noteSessionRenewed,
+  noteSigningOut,
+  noteUnauthenticated,
+  sessionExpired,
+} from "@/lib/session"
 
 const ORIGIN = "https://finance.example"
 
@@ -29,6 +36,17 @@ describe("العودة إلى الصفحة بعد الدخول", () => {
     ]) {
       expect(nextPage(`?next=${encodeURIComponent(next)}`, ORIGIN), next).toBe("/")
     }
+  })
+})
+
+describe("الخروج باختيار المستخدم", () => {
+  it("is not an expired session, even when a background request is refused meanwhile", () => {
+    noteUnauthenticated()
+    expect(sessionExpired()).toBe(true)
+    noteSessionRenewed()
+    noteSigningOut()
+    noteUnauthenticated()
+    expect(sessionExpired()).toBe(false)
   })
 })
 

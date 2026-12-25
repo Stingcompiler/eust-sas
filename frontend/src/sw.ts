@@ -22,7 +22,8 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope
 
-const NEVER_CACHED = [/^\/api\//, /^\/files\//]
+/** ومعها ملف التعريف وأيقوناته: يعطيها الخادم من شعار المؤسسة، فلا نسخة لها هنا (السؤال 273). */
+const NEVER_CACHED = [/^\/api\//, /^\/files\//, /^\/manifest\.webmanifest$/, /^\/icons\/.*\.png$/]
 
 const serwist = new Serwist({
   precacheEntries: (self.__SW_MANIFEST ?? []).filter((entry) => {

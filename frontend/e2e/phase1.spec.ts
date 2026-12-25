@@ -133,11 +133,27 @@ async function picture(page: Page, width: number, height: number, color: string)
   return { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(data, "base64") }
 }
 
+type AppManifest = { icons: { src: string; sizes: string }[] } & Record<string, unknown>
+
+/** ملف التعريف وملفات أيقوناته كما تصل المتصفح، ومعها أيقونة Apple. */
+async function appIcon(page: Page) {
+  const manifest = (await (await page.request.get("/manifest.webmanifest")).json()) as AppManifest
+  const files: Buffer[] = []
+  for (const src of [...manifest.icons.map((icon) => icon.src), "/icons/apple-touch-icon.png"]) {
+    const response = await page.request.get(src)
+    expect(response.headers()["content-type"], src).toBe("image/png")
+    files.push(await response.body())
+  }
+  const { icons, ...rest } = manifest
+  return { icons: icons.map((icon) => icon.src), rest, files }
+}
+
 test("test_R67_admin_sets_the_institution_logo_from_the_settings", async ({ browser }) => {
   const context = await sessionFor(browser, SYSADMIN)
   const page = await context.newPage()
   await page.goto("/admin/settings/")
   await expect(page.getByText("لا شعار بعد")).toBeVisible()
+  const plain = await appIcon(page)
   const shown = page.locator('nav[aria-label="القائمة الرئيسية"] img')
   await expect(shown).toHaveCount(0)
 
@@ -154,6 +170,24 @@ test("test_R67_admin_sets_the_institution_logo_from_the_settings", async ({ brow
   await expect.poll(size).toEqual([512, 341])
   const first = await shown.getAttribute("src")
 
+  // أيقونة التطبيق تُرسم منه بكل مقاساتها، وبقية ملف التعريف كما بناها الإعداد (السؤال 273).
+  const branded = await appIcon(page)
+  expect(branded.rest).toEqual(plain.rest)
+  const version = first!.split("?")[1]!
+  expect(branded.icons).toEqual(plain.icons.map((src) => `${src}?${version}`))
+  branded.files.forEach((file, index) => expect(file.equals(plain.files[index]!)).toBe(false))
+  await expect(page.getByAltText("أيقونة التطبيق الحالية")).toHaveAttribute(
+    "src",
+    `/icons/icon-192.png?${version}`
+  )
+
+  // المتصفح نفسه يقرأ ملف التعريف الجديد بلا خطأ، من صفحة يديرها عامل الخدمة.
+  await page.reload()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  const browserView = await (await context.newCDPSession(page)).send("Page.getAppManifest")
+  expect(browserView.errors).toEqual([])
+  expect(browserView.data).toContain(version)
+
   // شاشة الدخول تعرضه لمن لم يدخل بعد.
   const visitor = await (await browser.newContext()).newPage()
   await visitor.goto("/login/")
@@ -164,6 +198,7 @@ test("test_R67_admin_sets_the_institution_logo_from_the_settings", async ({ brow
   await dialog(page).getByRole("button", { name: "إزالة الشعار" }).click()
   await expect(dialog(page)).toBeHidden()
   await expect(shown).toHaveCount(0)
+  expect(await appIcon(page)).toEqual(plain)
 
   // يبقى لبقية الاختبارات: كل شاشة ومطبوع بعده يُراجع والشعار فيه.
   await page.getByLabel("رفع الشعار").setInputFiles(await picture(page, 600, 600, "#8a1538"))

@@ -10,6 +10,28 @@ import { OrgLogo } from "@/components/org-logo"
 import { InlineMessage, Skeleton } from "@/components/ui/feedback"
 import { LogoUnreadable, prepareLogo } from "@/lib/logo-file"
 
+/** أيقونة التطبيق كما يرسمها الخادم من الشعار (السؤال 273). رقم الشعار في الرابط، فتتبدّل معه. */
+function AppIcon({ logo }: { logo: string }) {
+  return (
+    <div className="flex items-center gap-4 rounded-md bg-surface-alt p-3">
+      {/* eslint-disable-next-line @next/next/no-img-element -- تصدير ثابت بلا تحسين صور */}
+      <img
+        src={`/icons/icon-192.png?${logo.split("?")[1] ?? "default"}`}
+        alt="أيقونة التطبيق الحالية"
+        className="size-logo-page shrink-0"
+      />
+      <p className="flex min-w-0 flex-col gap-1 text-sm">
+        <span className="font-semibold">أيقونة التطبيق</span>
+        <span className="text-text-secondary">
+          {logo
+            ? "تُرسم من الشعار لمن يثبّت التطبيق. على iPhone يُزال التطبيق ويُضاف من جديد لتظهر."
+            : "الأيقونة الافتراضية. تُرسم من الشعار بعد رفعه."}
+        </span>
+      </p>
+    </div>
+  )
+}
+
 function Form({ org }: { org: Org }) {
   const save = useAccessMutation(async (file: File) => accessApi.saveLogo(await prepareLogo(file)))
   const remove = useAccessMutation(() => accessApi.removeLogo())
@@ -50,6 +72,7 @@ function Form({ org }: { org: Org }) {
             />
           ) : null}
         </div>
+        <AppIcon logo={org.logo} />
         {save.isSuccess && org.logo ? (
           <InlineMessage tone="success">حُفظ الشعار.</InlineMessage>
         ) : null}

@@ -24,6 +24,7 @@
 | `drf-spectacular` | توليد مخطط OpenAPI |
 | `django-otp` | التحقق بخطوتين TOTP |
 | `openpyxl` | تصدير Excel وقراءة ملفات المستورد |
+| `pillow` | رسم أيقونة التطبيق من شعار المؤسسة (`core/app_icon.py` وحده) |
 | `anthropic` | عميل خدمة قراءة المستندات السحابية (`vision_api`)، لا يُستورد إلا عندها |
 | `gunicorn` | خادم الإنتاج |
 | `pywebpush` | تشفير إشعارات الجهاز وتوقيعها وإرسالها (`core/push.py` وحده) |
