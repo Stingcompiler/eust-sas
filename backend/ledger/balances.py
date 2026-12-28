@@ -73,6 +73,47 @@ def balance(account: Account, *, as_of: datetime.date | None = None, payee=None)
     return natural(account.normal_balance, totals.net)
 
 
+def lowest_from(account: Account, start: datetime.date, *, payee=None) -> Decimal:
+    """أدنى رصيد في نهاية أي يوم من `start` إلى آخر حركة: ما يتحمله سطر ينقصه ويؤرَّخ في `start`.
+
+    رصيد اليوم لا يكفي لقيد يؤرَّخ قبله: قد يكفيه اليوم ويجعل يوماً سابقاً سالباً.
+    """
+    held = low = balance(account, as_of=start, payee=payee)
+    lines = JournalLine.objects.filter(account=account, date__gt=start)
+    if payee is not None:
+        lines = lines.filter(of_payee(payee))
+    days = lines.values("date").annotate(debit=Sum("debit"), credit=Sum("credit")).order_by("date")
+    for row in days:
+        held += natural(account.normal_balance, row["debit"] - row["credit"])
+        low = min(low, held)
+    return low
+
+
+def payee_lows(account: Account, *, using: str = "default") -> dict[int, tuple]:
+    """لكل مستفيد خالف رصيده طبيعة الحساب في نهاية يوم: أول يوم وقع فيه ورصيده يومها.
+
+    المدموج يُحسب في أصله.
+    """
+    rows = (
+        JournalLine.objects.using(using)
+        .filter(account=account, payee__isnull=False)
+        .annotate(root=Coalesce("payee__merged_into_id", "payee_id"))
+        .values("root", "date")
+        .annotate(debit=Sum("debit"), credit=Sum("credit"))
+        .order_by("root", "date")
+    )
+    held: dict[int, Decimal] = {}
+    found: dict[int, tuple] = {}
+    for row in rows:
+        root = row["root"]
+        held[root] = held.get(root, ZERO) + natural(
+            account.normal_balance, row["debit"] - row["credit"]
+        )
+        if held[root] < 0 and root not in found:
+            found[root] = (row["date"], held[root])
+    return found
+
+
 def fc_balance(account: Account, *, as_of: datetime.date | None = None) -> Decimal:
     """رصيد حساب العملة الأجنبية بعملته (القسم 13.1): مبلغ العملة في المدين ناقص ما في الدائن."""
     lines = _range(JournalLine.objects.filter(account=account), date_to=as_of)

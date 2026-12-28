@@ -1,5 +1,6 @@
 """R60: حد الرصيد على رصيد المستفيد لا رصيد الحساب، وسطوره تُجمع، والفحص يُعاد عند الترحيل."""
 
+import datetime
 import threading
 from decimal import Decimal
 
@@ -16,6 +17,7 @@ from ledger import balances
 from ledger.models import JournalEntry
 from tests.factories import UserFactory, account, entry, line
 from tests.vouchers.flow import (
+    SIGNERS,
     advance,
     draft_payment,
     entry_lines,
@@ -204,6 +206,118 @@ def test_R60_opening_stamp_liability_is_remitted_once_and_no_manual_deduction_li
     assert check_all() == []
 
 
+# ---------- الرصيد في تاريخ القيد، لا رصيد اليوم (المراجعة 07) ----------
+
+
+def _debt(people, who, amount, on=None):
+    """ذمة على 11303 للمستفيد بتاريخها."""
+    return entry(
+        people.fm, [line("11303", amount, 0, payee=who), line("11104", 0, amount)], date=on
+    )
+
+
+def _owed(who, as_of=None):
+    return balances.balance(account("11303"), payee=who, as_of=as_of)
+
+
+def test_R60_collection_dated_before_the_debt_arose_is_refused(office, invariants_hold):
+    office.clock.to(time.today().replace(month=6, day=10))
+    today = time.today()
+    yesterday = today - datetime.timedelta(days=1)
+    debtor, other = payee(office.clerk, "مدين"), payee(office.clerk, "مدين أخرى")
+    _debt(office, debtor, 300)
+    _debt(office, other, 5000, on=yesterday)
+    entries = JournalEntry.objects.count()
+
+    # الذمة نشأت اليوم: تحصيلها بتاريخ أمس يجعل رصيد أمس سالب 300.
+    early = receipt_body([row("11303", 300, payee=debtor)], effective_date=yesterday)
+    with refused("BALANCE_EXCEEDED") as caught:
+        services.create_voucher(office.revenue, early)
+    assert caught.value.details == {
+        "account": "11303",
+        "payee": debtor.pk,
+        "balance": "0.00",
+        "requested": "300.00",
+        "as_of": yesterday.isoformat(),
+        "line": 1,
+    }
+    assert JournalEntry.objects.count() == entries
+    # ذمة المستفيد الآخر قائمة من أمس: تحصيلها بتاريخه يمر.
+    receipt(office, [row("11303", 5000, payee=other)], effective_date=yesterday)
+    # وبعد نشوء الذمة يُقبل ما دام الرصيد كافياً.
+    paid = receipt(office, [row("11303", 300, payee=debtor)], effective_date=today)
+    assert (paid.status, _owed(debtor), _owed(debtor, yesterday)) == (VoucherStatus.PAID, 0, 0)
+
+
+def test_R60_backdated_collection_that_overdraws_a_later_day_is_refused(office, invariants_hold):
+    """رصيد اليوم موجب، لكن التحصيل بأثر رجعي يجعل رصيد يوم لاحق لتاريخه سالباً."""
+    office.clock.to(time.today().replace(month=6, day=10))
+    today = time.today()
+
+    def ago(days):
+        return today - datetime.timedelta(days=days)
+
+    debtor = payee(office.clerk, "مدين")
+    _debt(office, debtor, 300, on=ago(5))
+    receipt(office, [row("11303", 300, payee=debtor)], effective_date=ago(2))
+    _debt(office, debtor, 300)
+    assert (_owed(debtor, ago(4)), _owed(debtor, ago(2)), _owed(debtor)) == (300, 0, 300)
+
+    backdated = receipt_body([row("11303", 300, payee=debtor)], effective_date=ago(4))
+    with refused("BALANCE_EXCEEDED") as caught:
+        services.create_voucher(office.revenue, backdated)
+    assert caught.value.details["balance"] == "0.00"
+    # بتاريخ اليوم الرصيد 300 ولا يوم بعده: يُقبل.
+    receipt(office, [row("11303", 300, payee=debtor)], effective_date=today)
+    assert _owed(debtor) == 0
+
+
+def test_R60_date_of_the_entry_is_checked_again_when_the_receipt_is_confirmed(office):
+    """سند أُرسل وذمته قائمة، ثم حُصّلت بتاريخ لاحق قبل تأكيده: تأكيده يُرفض بلا رقم ولا قيد."""
+    office.clock.to(time.today().replace(month=6, day=10))
+    today = time.today()
+    debtor = payee(office.clerk, "مدين")
+    _debt(office, debtor, 300, on=today - datetime.timedelta(days=5))
+    waiting = services.create_voucher(
+        office.revenue,
+        receipt_body(
+            [row("11303", 300, payee=debtor)], effective_date=today - datetime.timedelta(days=3)
+        ),
+    )
+    waiting = services.submit(office.revenue, waiting.pk)
+    # تحصيل أمس صفّر الرصيد، ثم نشأت ذمة جديدة اليوم: رصيد اليوم 300 ورصيد أمس صفر.
+    receipt(
+        office,
+        [row("11303", 300, payee=debtor)],
+        effective_date=today - datetime.timedelta(days=1),
+    )
+    _debt(office, debtor, 300)
+    entries = JournalEntry.objects.count()
+    signer = getattr(office, SIGNERS[waiting.current_station])
+    with refused("BALANCE_EXCEEDED"):
+        services.confirm(signer, waiting.pk, version=waiting.version)
+    waiting.refresh_from_db()
+    assert (waiting.number, JournalEntry.objects.count()) == (None, entries)
+
+
+def test_I8_payee_balance_that_was_negative_on_a_past_day_is_reported(office):
+    """رصيد اليوم صفر، ورصيد أمس سالب 300: فحص الرصيد الأخير وحده لا يراه."""
+    office.clock.to(time.today().replace(month=6, day=10))
+    yesterday = time.today() - datetime.timedelta(days=1)
+    debtor = payee(office.clerk, "مدين")
+    assert check_all() == []
+    _debt(office, debtor, 300)
+    entry(
+        office.fm,
+        [line("11104", 300, 0), line("11303", 0, 300, payee=debtor)],
+        date=yesterday,
+    )
+    assert _owed(debtor) == 0
+    (violation,) = check_all()
+    assert (violation.invariant, violation.subject) == ("I8", f"Payee#{debtor.pk}@11303")
+    assert yesterday.strftime("%d/%m/%Y") in violation.message and "300" in violation.message
+
+
 # ---------- التزامن: معاملات تُثبَّت فعلاً ----------
 
 
@@ -267,4 +381,47 @@ def test_R60_two_concurrent_refunds_of_15000_one_succeeds_and_the_other_payee_ke
     assert sorted(v.number or 0 for v in vouchers) == [0, 1]
     assert (_deposit(first), _deposit(second)) == (Decimal("5000"), Decimal("80000"))
     assert JournalEntry.objects.filter(source="PAYMENT").count() == 1
+    assert check_all() == []
+
+
+def test_R60_two_concurrent_collections_of_one_debt_one_succeeds(committed_office):
+    """تحصيلان متزامنان لذمة واحدة 300: ينجح واحد، بخيوط فعلية."""
+    people = committed_office
+    debtor = payee(people.clerk, "مدين")
+    _debt(people, debtor, 300)
+    waiting = [
+        services.submit(
+            people.revenue,
+            services.create_voucher(
+                people.revenue, receipt_body([row("11303", 300, payee=debtor)])
+            ).pk,
+        )
+        for _ in range(2)
+    ]
+    start = threading.Barrier(2)
+    outcomes: list[str] = []
+    errors: list[BaseException] = []
+
+    def confirm(voucher) -> None:
+        try:
+            start.wait(timeout=30)
+            signer = getattr(people, SIGNERS[voucher.current_station])
+            services.confirm(signer, voucher.pk, version=voucher.version)
+            outcomes.append("PAID")
+        except AppError as error:
+            outcomes.append(error.app_code)
+        except BaseException as error:  # noqa: BLE001 - يُعاد رفعه في الخيط الرئيسي
+            errors.append(error)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=confirm, args=(voucher,)) for voucher in waiting]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+    assert not errors, errors
+    assert sorted(outcomes) == ["BALANCE_EXCEEDED", "PAID"]
+    assert _owed(debtor) == 0
+    assert JournalEntry.objects.filter(source="RECEIPT").count() == 1
     assert check_all() == []

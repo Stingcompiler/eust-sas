@@ -138,9 +138,18 @@ class Problem:
         )
 
 
-def check(draft: Draft, *, complete: bool, attachments: int = 0) -> None:
-    """يرفع أول مخالفة. الحفظ يتجاوز النقص، والإرسال والترحيل لا يتجاوزان شيئاً."""
-    for problem in problems(draft, attachments=attachments):
+def check(
+    draft: Draft,
+    *,
+    complete: bool,
+    attachments: int = 0,
+    on_date: datetime.date | None = None,
+) -> None:
+    """يرفع أول مخالفة. الحفظ يتجاوز النقص، والإرسال والترحيل لا يتجاوزان شيئاً.
+
+    `on_date`: تاريخ القيد عند الترحيل. قبله تاريخ المسودة إن كتبه مُعدّها، وإلا اليوم.
+    """
+    for problem in problems(draft, attachments=attachments, on_date=on_date):
         if complete or not problem.incomplete:
             raise problem.error()
 
@@ -345,13 +354,15 @@ def _name(account: Account) -> str:
     return f"{account.code} {account.name}"
 
 
-def problems(draft: Draft, *, attachments: int = 0) -> list[Problem]:
+def problems(
+    draft: Draft, *, attachments: int = 0, on_date: datetime.date | None = None
+) -> list[Problem]:
     if draft.type not in PREPARERS:
         return [Problem("VOUCHER_TYPE_UNAVAILABLE", "هذا النوع من السندات غير متاح بعد.", "type")]
     found: list[Problem] = []
     found += _common(draft)
     found += _journal(draft) if draft.is_journal else _typed(draft)
-    found += _balance_limits(draft)
+    found += _balance_limits(draft, on_date)
     found += _attachments(draft, attachments)
     found += extensions.problems(draft)
     return found
@@ -950,13 +961,17 @@ def _limited(account: Account) -> str | None:
     return None
 
 
-def _balance_limits(draft: Draft) -> list[Problem]:
+def _balance_limits(draft: Draft, on_date: datetime.date | None = None) -> list[Problem]:
     """R60: حد الحساب الذي يلزمه مستفيد على رصيد المستفيد، وسطوره تُجمع.
 
+    الحد رصيد تاريخ القيد لا رصيد اليوم، وما بعده من أيام: تحصيل ذمة قبل نشوئها يجعل رصيد يومه
+    سالباً ولو كفاه رصيد اليوم، وتحصيل بأثر رجعي قد يجعل يوماً لاحقاً سالباً.
     الافتتاحي يُنشئ الأرصدة ولا يستهلكها، فلا حد عليه.
     """
     if draft.system:
         return []
+    today = time.today()
+    date = on_date or draft.effective_date or today
     requested: dict[tuple[int, int | None], Decimal] = {}
     subjects: dict[tuple[int, int | None], tuple] = {}
     for no, line in enumerate(draft.lines, start=1):
@@ -973,22 +988,28 @@ def _balance_limits(draft: Draft) -> list[Problem]:
     found = []
     for key, amount in requested.items():
         account, payee, no = subjects[key]
-        available = balances.balance(account, payee=payee)
+        available = balances.lowest_from(account, date, payee=payee)
         if amount <= available:
             continue
         who = f"رصيد {payee.name} على {_name(account)}" if payee else f"رصيد {_name(account)}"
+        details = {
+            "account": account.code,
+            "payee": payee.pk if payee else None,
+            "balance": _plain(max(available, ZERO)),
+            "requested": _plain(amount),
+        }
+        when = ""
+        if date < today:
+            # قيد يؤرَّخ قبل اليوم: حده أدنى رصيد من تاريخه إلى اليوم.
+            when = f" من {date.strftime('%d/%m/%Y')} إلى اليوم"
+            details["as_of"] = date.isoformat()
         found.append(
             Problem(
                 "BALANCE_EXCEEDED",
-                f"المبلغ {_money(amount)} أكبر من {who}، وهو {_money(max(available, ZERO))}.",
+                f"المبلغ {_money(amount)} أكبر من {who}{when}، وهو {_money(max(available, ZERO))}.",
                 "amount",
                 no,
-                {
-                    "account": account.code,
-                    "payee": payee.pk if payee else None,
-                    "balance": _plain(available),
-                    "requested": _plain(amount),
-                },
+                details,
             )
         )
     return found

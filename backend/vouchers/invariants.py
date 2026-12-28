@@ -96,26 +96,26 @@ def numbers_contiguous(using: str) -> list[Violation]:
 
 @invariant("I8")
 def payee_balances_natural(using: str) -> list[Violation]:
-    """لا رصيد مدين لمستفيد في 21102، ولا دائن في 11301 أو 11303 أو حساب عهدة."""
+    """لا رصيد مدين لمستفيد في 21102، ولا دائن في 11301 أو 11303 أو حساب عهدة.
+
+    في نهاية كل يوم لا في آخر رصيد وحده: ذمة حُصّلت بتاريخ يسبق نشوءها رصيدها اليوم سليم
+    ورصيد يوم تحصيلها مخالف.
+    """
     found = []
     accounts = Account.objects.using(using).filter(is_postable=True)
     accounts = accounts.filter(code__in=NATURAL_PAYEE_ACCOUNTS) | accounts.filter(
         kind=AccountKind.CUSTODY
     )
     for account in accounts.order_by("code"):
-        wrong = {
-            payee_id: amount
-            for payee_id, amount in balances.payee_balances(account, using=using).items()
-            if amount < 0
-        }
+        wrong = balances.payee_lows(account, using=using)
         names = dict(Payee.objects.using(using).filter(pk__in=wrong).values_list("pk", "name"))
-        for payee_id, amount in sorted(wrong.items()):
+        for payee_id, (date, amount) in sorted(wrong.items()):
             found.append(
                 Violation(
                     "I8",
                     f"Payee#{payee_id}@{account.code}",
                     f"رصيد {names.get(payee_id, payee_id)} على الحساب {account.code} يخالف "
-                    f"طبيعته بمبلغ {-amount}.",
+                    f"طبيعته بمبلغ {-amount} في نهاية يوم {date.strftime('%d/%m/%Y')}.",
                 )
             )
     return found

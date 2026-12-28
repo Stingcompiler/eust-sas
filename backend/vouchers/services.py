@@ -1341,8 +1341,8 @@ def pay(
     extensions.gate(voucher, voucher.current_station)
     changed = _change_cash_account(voucher, cash_account, payment_method, reference_no)
     draft = Draft.from_voucher(voucher)
-    # R60: حدود الأرصدة والحسابات المسموحة تُعاد هنا والقفل مأخوذ.
-    rules.check(draft, complete=True, attachments=attachments_count(voucher))
+    # R60: حدود الأرصدة والحسابات المسموحة تُعاد هنا والقفل مأخوذ، على رصيد تاريخ القيد.
+    rules.check(draft, complete=True, attachments=attachments_count(voucher), on_date=date)
     rules.dated_fc_exit_problem(draft, date)
     computed = calc.compute(draft, on_date=date)
     _check_nets(draft, computed)
@@ -1399,8 +1399,8 @@ def _confirm(actor: User, voucher_id: int, version: int | None, ip: str | None):
         if overruns:
             return voucher, overruns
     draft = Draft.from_voucher(voucher)
-    rules.check(draft, complete=True, attachments=attachments_count(voucher))
     date = voucher.effective_date
+    rules.check(draft, complete=True, attachments=attachments_count(voucher), on_date=date)
     rules.dated_fc_exit_problem(draft, date)
     computed = calc.compute(draft, on_date=date)
     posted = _post(voucher, actor, cap, draft, computed, date=date, action=Action.CONFIRM, ip=ip)

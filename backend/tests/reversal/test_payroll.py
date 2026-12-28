@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from core import time
 from core.errors import AppError
 from ledger import balances
 from payroll import advances
@@ -139,8 +140,9 @@ def test_whole_run_is_reversed_for_all_its_employees_at_once(office, invariants_
 def _write_off(people, advance, amount, **changes):
     row = flow.row("11301", credit=amount, payee=advance.employee.payee, staff_advance=advance.pk)
     row.update(changes)
+    # الإعدام يؤرَّخ يوم وقوعه: السلفة صُرفت اليوم، ولا رصيد لها قبله (R60).
     body = flow.journal_body(
-        "WRITE_OFF", [flow.row("54211", debit=amount), row], effective_date=pay.month()
+        "WRITE_OFF", [flow.row("54211", debit=amount), row], effective_date=time.today()
     )
     journal = services.create_voucher(people.fm, body)
     flow.attach(people.fm, journal)
