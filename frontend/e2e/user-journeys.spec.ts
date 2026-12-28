@@ -138,6 +138,30 @@ test("submit right after an edit sends that edit, on the same draft", async ({ b
 
 // ---------- مسودة واحدة في نافذتين (المراجعة 02) ----------
 
+test("a press on send while the draft is being autosaved is not lost", async ({ browser }) => {
+  const { id, first, sent } = await twoWindows(browser, "إرسال أثناء الحفظ التلقائي")
+  let saves = 0
+  await first.route(`**/api/vouchers/${id}/`, async (route) => {
+    if (route.request().method() === "PUT") {
+      saves += 1
+      await new Promise((resolve) => setTimeout(resolve, 800))
+    }
+    await route.continue()
+  })
+  await amount(first).fill("6500")
+  // المعاينة وصلت والتركيز ما زال في الحقل: نزول الزر يُخرجه، فيحين الحفظ التلقائي قبل رفعه.
+  await first.waitForResponse((reply) => reply.url().endsWith("/api/vouchers/preview/"))
+  await expect(send(first)).toBeEnabled()
+  await send(first).hover()
+  await first.mouse.down()
+  await first.waitForTimeout(120)
+  await first.mouse.up()
+  await expect(first).toHaveURL(`/vouchers/view/?id=${id}`)
+  await expect(first.locator("main").getByText("6,500.00").first()).toBeVisible()
+  expect(saves).toBe(1)
+  expect(sent).toEqual([200])
+})
+
 const conflict = (page: Page) => page.getByRole("region", { name: "عُدّلت المسودة من نافذة أخرى" })
 const amount = (page: Page) => page.getByLabel("الإجمالي، السطر 1")
 const send = (page: Page) => button(page, "إرسال للاعتماد")

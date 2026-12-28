@@ -321,12 +321,11 @@ export function VoucherForm({
   const detach = useVoucherMutation((file: number) =>
     changeFiles((id) => voucherApi.detach(id, file))
   )
-  const busy =
-    save.isPending ||
-    submit.isPending ||
-    attach.isPending ||
-    attachScan.isPending ||
-    detach.isPending
+  const sending = submit.isPending || attach.isPending || attachScan.isPending || detach.isPending
+  const busy = save.isPending || sending
+  // الحفظ التلقائي لا يعطّل الإرسال: يبدأ من نفسه لحظة الضغط فتضيع الضغطة بلا رسالة. الإرسال ينتظره
+  // في الدور. مستند ينتظر إرفاقه بعد الحفظ يعطّله، كي لا يُرفق مرتين.
+  const holdsSubmit = sending || (save.isPending && scanned.length > 0)
   const failure = submit.error ?? save.error
 
   // طلب لنا في الطريق قد يصل أثره في قراءة قبل رده: لا يُقال إنه من نافذة أخرى حتى ينتهي.
@@ -1173,7 +1172,7 @@ export function VoucherForm({
         <DisabledReason reason={submitReason}>
           <Button
             loading={submit.isPending}
-            disabled={busy || !fresh}
+            disabled={holdsSubmit || !fresh}
             onClick={() => {
               save.reset()
               submit.mutate(snapshot)
