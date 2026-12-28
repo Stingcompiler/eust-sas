@@ -735,10 +735,14 @@ def _budget_step(voucher: Voucher) -> ApprovalStep | None:
 
 def _check_date(voucher: Voucher, signed_on: datetime.date | None = None) -> datetime.date:
     """يوم فحص الموازنة: اليوم. ولسند صُرف ورقياً ثم أُدخل يوم توقيعه على الورق (القسم 8.5):
-    سنته سنة صرفه الفعلي عند المراجع وعند الترحيل معاً، فلا يُفحص على سنة يوم إدخاله."""
+    سنته سنة صرفه الفعلي عند المراجع وعند الترحيل معاً، فلا يُفحص على سنة يوم إدخاله.
+
+    يوم الصرف الفعلي إن عُرف مقدَّم على يوم التوقيع: سند وُقّع في سنة وصُرف في التي بعدها يعيده
+    الصرف إلى المراجع بتاريخ صرفه (`_paid_in_another_year`)."""
     if not voucher.late_entry:
         return time.today()
-    return signed_on or engine.last_paper_signature(voucher) or time.today()
+    known = voucher.effective_date or signed_on
+    return known or engine.last_paper_signature(voucher) or time.today()
 
 
 def _stored_effect(voucher: Voucher, signed_on: datetime.date | None = None) -> budget.Effect:
@@ -1033,8 +1037,8 @@ def _differs(computed: Computation, approved: dict) -> bool:
 def _distribution_differs(voucher: Voucher, draft: Draft, computed, date) -> bool:
     """R48: توزيع الصرف على البنود غير ما فحصه المراجع وحُفظ مع خطوته.
 
-    اختلاف السنة وحده ليس اختلاف توزيع: سند أُدخل متأخراً يُفحص على سنة صرفه الفعلي (القسم 8.5)،
-    وغيره يعود إلى المراجع في مهمة أول يوم من السنة (القسم 15.5)، فلا يُصرف هنا.
+    اختلاف السنة وحده ليس اختلاف توزيع: السند العادي يعود إلى المراجع في مهمة أول يوم من السنة
+    (القسم 15.5)، فلا يُصرف هنا. وسند أُدخل متأخراً يسبقه `_paid_in_another_year`.
     """
     found = budget.effect(draft, computed.entry, date)
     step = _budget_step(voucher)
@@ -1045,9 +1049,6 @@ def _distribution_differs(voucher: Voucher, draft: Draft, computed, date) -> boo
     if step.fiscal_year_id == _pk(found.year):
         return approved != found.amounts
     if not approved and not found.amounts:
-        return False
-    if voucher.late_entry:
-        control.release(voucher, "أُدخل متأخراً: يُفحص على سنة صرفه الفعلي.")
         return False
     raise AppError(
         "BUDGET_YEAR_CHANGED",
@@ -1162,24 +1163,56 @@ def track_lines(entry) -> None:
         VoucherLine.objects.filter(pk=line_id).update(origin_line=line, bearing_line=line)
 
 
-def _recheck(voucher: Voucher, actor: User, cap, draft: Draft, computed, date, ip) -> Voucher:
-    """D36: الحسبة اختلفت عمّا اعتُمد. لا يُصرف شيء، ونسخة بالأرقام الجديدة تبدأ من المدير المالي."""
+def _paid_in_another_year(voucher: Voucher, draft: Draft, computed, date) -> dict | None:
+    """القسم 8.5 و R48: سند أُدخل متأخراً وفحصه المراجع على سنة غير سنة صرفه الفعلي.
+
+    يوم التوقيع على الورق في سنة ويوم الصرف في التي بعدها: موازنة سنة الصرف لم يفحصها أحد. تعيد
+    ما يُسجَّل مع إعادة الفحص، أو None إن طابقت السنة أو لم يمس السند بنداً في أي منهما.
+    """
+    step = _budget_step(voucher)
+    if not voucher.late_entry or step is None:
+        return None
+    found = budget.effect(draft, computed.entry, date)
+    if step.fiscal_year_id == _pk(found.year):
+        return None
+    if not budget.amounts_of(step.budget_distribution) and not found.amounts:
+        return None
+    signed_on = engine.last_paper_signature(voucher)
+    return {
+        "paid_on": date.isoformat(),
+        "paper_signed_on": signed_on.isoformat() if signed_on else None,
+        "checked_year": step.fiscal_year.year if step.fiscal_year else None,
+        "pay_year": found.year.year if found.year else None,
+    }
+
+
+def _recheck(
+    voucher: Voucher, actor: User, cap, draft: Draft, computed, date, ip, *, moved: dict | None
+) -> Voucher:
+    """D36: الحسبة اختلفت عمّا اعتُمد. لا يُصرف شيء، ونسخة بالأرقام الجديدة تبدأ من المدير المالي.
+
+    `moved`: سند أُدخل متأخراً وصُرف في سنة غير التي فُحص عليها. يُحفظ يوم صرفه الفعلي على السند،
+    فيفحصه المراجع على موازنة سنته.
+    """
+    why = "اختلفت حسبة الصرف"
+    if moved is not None:
+        why = f"تاريخ الصرف الفعلي في سنة {moved['pay_year']}، وفُحص السند على سنة أخرى"
+        voucher.effective_date = date
     engine.record(
         voucher,
         station=voucher.current_station,
         actor=actor,
         cap=cap,
         action=Action.RECHECK,
-        reason="اختلفت حسبة الصرف عن النسخة المعتمدة.",
+        reason=f"{why}.",
     )
     before = _audit_view(voucher)
-    start = reopen_version(
-        voucher, draft, computed, date, reason="اختلفت حسبة الصرف، وفُتحت نسخة جديدة."
-    )
-    _record("VOUCHER_RECHECK", voucher, actor, cap, ip, before=before)
-    engine.notify_arrival(
-        voucher, start, title=f"اختلفت حسبة {_title(voucher)} عند الصرف ويلزم اعتمادها"
-    )
+    start = reopen_version(voucher, draft, computed, date, reason=f"{why}، وفُتحت نسخة جديدة.")
+    _record("VOUCHER_RECHECK", voucher, actor, cap, ip, before=before, extra=moved)
+    title = f"اختلفت حسبة {_title(voucher)} عند الصرف ويلزم اعتمادها"
+    if moved is not None:
+        title = f"صُرف {_title(voucher)} في سنة غير التي فُحص عليها ويلزم اعتماده"
+    engine.notify_arrival(voucher, start, title=title)
     return voucher
 
 
@@ -1260,7 +1293,9 @@ def pay(
     if voucher.path not in paths.PAY_PATHS:
         raise AppError("NOT_PAY_PATH", "هذا السند يُؤكَّد ولا يُصرف.", status_code=409)
     cap = _station_signer(actor, voucher)
-    date = effective_date or time.today()
+    # سند أُدخل متأخراً وعُرف يوم صرفه الفعلي: هو تاريخه ما لم يكتب أمين الخزينة غيره.
+    known = voucher.effective_date if voucher.late_entry else None
+    date = effective_date or known or time.today()
     rules.pay_date_problem(
         voucher, date, engine.last_signature_date(voucher), engine.last_paper_signature(voucher)
     )
@@ -1282,10 +1317,13 @@ def pay(
             acting_for=cap.acting_for,
             ip=ip,
         )
-    if _differs(computed, current_snapshot(voucher)) or _distribution_differs(
-        voucher, draft, computed, date
+    moved = _paid_in_another_year(voucher, draft, computed, date)
+    if (
+        moved is not None
+        or _differs(computed, current_snapshot(voucher))
+        or _distribution_differs(voucher, draft, computed, date)
     ):
-        return _recheck(voucher, actor, cap, draft, computed, date, ip)
+        return _recheck(voucher, actor, cap, draft, computed, date, ip, moved=moved)
     return _post(voucher, actor, cap, draft, computed, date=date, action=Action.PAY, ip=ip)
 
 

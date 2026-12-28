@@ -473,6 +473,112 @@ def test_R39_settlement_whose_cost_changes_after_the_auditor_takes_the_recheck_p
     assert position(fuel, year=new).spent == D("80000")
 
 
+# ---------- إدخال متأخر: سنة الصرف الفعلي عند المراجع وعند الترحيل معاً (المراجعة 04) ----------
+
+
+def _paper_policy() -> None:
+    policy = FinancialPolicy.load()
+    policy.offline_payment_policy = OfflinePaymentPolicy.PAPER_THEN_ENTER
+    policy.save()
+
+
+def _late_payment(people, signed_on):
+    """سند 1,000 على المطبوعات وُقّع على الورق في `signed_on` وأُدخل بعده، ومرّ محطاته."""
+    body = payment_body(
+        [row("54201", 1000)],
+        cash="11101",
+        method="CASH",
+        late_entry=True,
+        late_entry_reason="انقطع الاتصال يوم الصرف",
+        paper_ref="ورقي-31",
+    )
+    voucher = services.create_voucher(people.clerk, body)
+    attach(people.clerk, voucher)
+    return advance(people, services.submit(people.clerk, voucher.pk), paper_signed_on=signed_on)
+
+
+@pytest.mark.parametrize("relinked", [True, False], ids=["another-item", "same-item"])
+def test_R48_late_entry_signed_in_december_and_paid_in_january_returns_for_the_january_check(
+    office, relinked
+):
+    helpers.fund(office)
+    _paper_policy()
+    office.clock.to(day(12, 31))
+    signed_on = time.today()
+    prints, fuel = item_of("54201").code, item_of(FUEL).code
+    fiscal_service.create_next_year(office.fm)
+    if relinked:
+        # المطبوعات تنتقل إلى بند الوقود في موازنة يناير.
+        _relink(office, "54201", FUEL)
+    _next_budget(office)
+    helpers.into_next_year(office, day=5)
+    old, new = signed_on.year, time.today().year
+    paid_on = day(1, 3).replace(year=new)
+    january = fuel if relinked else prints
+
+    voucher = _late_payment(office, signed_on)
+    step = _audit_step(voucher)
+    # وُقّع في ديسمبر، ففُحص على موازنته.
+    assert (step.fiscal_year.year, _items(step)) == (old, {prints: D("1000"), STAMP_ITEM: D("1")})
+
+    # الصرف وقع في يناير: لا يُرحَّل على سنة لم يفحصها المراجع، ولا يُستهلك رقم ولا قيد.
+    entries = JournalEntry.objects.count()
+    voucher = services.pay(office.treasurer, voucher.pk, version=1, effective_date=paid_on)
+    assert (voucher.status, voucher.current_station, voucher.version) == (
+        VoucherStatus.IN_APPROVAL,
+        Station.FINANCE_MANAGER,
+        2,
+    )
+    assert (voucher.number, voucher.effective_date) == (None, paid_on)
+    assert (JournalEntry.objects.count(), _held(voucher)) == (entries, set())
+    logged = AuditLog.objects.filter(action="VOUCHER_RECHECK").latest("id")
+    assert (logged.after["paid_on"], logged.after["checked_year"], logged.after["pay_year"]) == (
+        paid_on.isoformat(),
+        old,
+        new,
+    )
+    with refused("VOUCHER_CHANGED", 409):
+        services.pay(office.treasurer, voucher.pk, version=1, effective_date=paid_on)
+
+    # المراجع يفحص بند يناير، ثم يُرحَّل مرة واحدة على ما فحصه.
+    voucher = advance(office, voucher, paper_signed_on=signed_on)
+    step = _audit_step(voucher)
+    assert (step.version, step.fiscal_year.year) == (2, new)
+    assert _items(step) == {january: D("1000"), STAMP_ITEM: D("1")}
+    assert {(year, code) for year, code, *_ in _held(voucher)} == {
+        (new, STAMP_ITEM),
+        (new, january),
+    }
+    paid = services.pay(office.treasurer, voucher.pk, version=2, effective_date=paid_on)
+    assert (paid.status, paid.fiscal_year.year, paid.journal_entry.date) == (
+        VoucherStatus.PAID,
+        new,
+        paid_on,
+    )
+    assert JournalEntry.objects.count() == entries + 1
+    assert position(january, year=new).spent == D("1000")
+    assert position(prints, year=old).spent == D("0")
+    assert _held(paid) == set()
+
+
+def test_R48_late_entry_paid_in_a_soft_closed_december_posts_nothing(office):
+    """القسم 8.5: يُقبل ما دامت سنة الصرف الفعلي مفتوحة. بعد إقفالها المبدئي لا يُدخل."""
+    helpers.fund(office)
+    _paper_policy()
+    office.clock.to(day(12, 20))
+    paid_on = time.today()
+    ended = helpers.into_next_year(office, day=5)
+    helpers.close(office, ended.year)
+
+    voucher = _late_payment(office, paid_on)
+    entries = JournalEntry.objects.count()
+    with refused("YEAR_SOFT_CLOSED", 409):
+        services.pay(office.treasurer, voucher.pk, version=1, effective_date=paid_on)
+    voucher.refresh_from_db()
+    assert (voucher.status, voucher.number) == (VoucherStatus.READY_TO_PAY, None)
+    assert JournalEntry.objects.count() == entries
+
+
 # ---------- تسوية أُرجعت: حجزها يتبع ما أُرسل، لا ما في المسودة (المراجعة 01) ----------
 
 
