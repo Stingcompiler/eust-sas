@@ -97,10 +97,11 @@ test("wizard step 2: a bank is renamed, a reserved code stays, and the review is
   await page.goto("/accounts/")
   await page.getByRole("button", { name: /11103/ }).click()
   await page.getByLabel("الاسم", { exact: true }).fill("بنك الخليج، فرع الجامعة")
-  // R49: تعديل حساب قائم لا يمس موازنة سنة اعتُمدت، والشاشة تقول ذلك قبل الحفظ.
-  await expect(page.getByText(/وسرى التغيير من موازنة السنة التالية/)).toBeVisible()
   await page.getByRole("button", { name: "حفظ التعديل" }).click()
   await expect(page.getByRole("button", { name: /11103 بنك الخليج، فرع الجامعة/ })).toBeVisible()
+  // R49: تعديل حساب قائم لا يمس موازنة سنة اعتُمدت، والشاشة تقول ذلك تحت حقل البند.
+  await page.getByRole("button", { name: /54201/ }).click()
+  await expect(page.getByText(/وسرى التغيير من موازنة السنة التالية/)).toBeVisible()
   // حساب من الشجرة الأصلية لا يُحذف، وحساب النظام لا يُعطَّل.
   await expect(page.getByRole("button", { name: "حذف" })).toHaveCount(0)
   await page.getByRole("button", { name: /31102/ }).click()
