@@ -29,7 +29,9 @@ CHECKS: dict[str, Check] = {}
 
 def invariant(code: str) -> Callable[[Check], Check]:
     def register(func: Check) -> Check:
-        CHECKS[code] = func
+        first = CHECKS.get(code)
+        # ثابت يفحصه أكثر من تطبيق: كل فحص يضيف ما وجده إلى ما قبله.
+        CHECKS[code] = func if first is None else lambda using: first(using) + func(using)
         return func
 
     return register

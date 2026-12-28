@@ -9,9 +9,10 @@ import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from accounts.models import FiscalYear
+from accounts.models import Account, FiscalYear
 from budgets import availability, control, mapping
 from budgets.models import BudgetItem
+from core.errors import AppError
 from ledger.models import EntrySource
 from ledger.services import BUDGET_SOURCES
 from vouchers.drafts import ZERO, Draft
@@ -60,8 +61,12 @@ def budget_date(draft: Draft, on_date: datetime.date) -> datetime.date:
 
 def effect(draft: Draft, entry, on_date: datetime.date) -> Effect:
     year = control.year_of(budget_date(draft, on_date))
-    opening = draft.journal_purpose == JournalPurpose.OPENING
-    source = EntrySource.OPENING if opening else draft.type
+    return _effect(draft.type, draft.journal_purpose, entry, year)
+
+
+def _effect(kind: str, purpose: str, entry, year: FiscalYear | None) -> Effect:
+    opening = purpose == JournalPurpose.OPENING
+    source = EntrySource.OPENING if opening else kind
     if source not in BUDGET_SOURCES:
         return Effect(year=year)
     accounts = {line.account.pk: line.account for line in entry}
@@ -72,6 +77,36 @@ def effect(draft: Draft, entry, on_date: datetime.date) -> Effect:
         if item_id is not None:
             amounts[item_id] = amounts.get(item_id, ZERO) + line.debit - line.credit
     return Effect(year=year, amounts=amounts, items=BudgetItem.objects.in_bulk(amounts))
+
+
+@dataclass(frozen=True)
+class _SentLine:
+    account: Account
+    debit: Decimal
+    credit: Decimal
+
+
+def sent_effect(voucher, on_date: datetime.date) -> Effect:
+    """أثر نسخة السند الحالية كما أُرسلت، على بنود سنة `on_date`: من قيدها المثبَّت في لقطتها.
+
+    حجز ما خرج ماله يتبع ما أُرسل (R57): سند أُرجع وعُدّلت مسودته ولم تُرسل لا يغيّر حجزه. لقطة
+    ناقصة ترفض العملية ولا تحل المسودة مكانها.
+    """
+    shot = voucher.versions.filter(version=voucher.version).first()
+    rows = shot.snapshot.get("entry") if shot is not None else None
+    accounts = Account.objects.in_bulk({row["account"]["id"] for row in rows or []})
+    if not rows or any(row["account"]["id"] not in accounts for row in rows):
+        raise AppError(
+            "VERSION_SNAPSHOT_INCOMPLETE",
+            f"لقطة النسخة {voucher.version} من السند ناقصة، فلا يُنقل حجزه. راجع مدير النظام.",
+            status_code=409,
+        )
+    entry = [
+        _SentLine(accounts[row["account"]["id"]], Decimal(row["debit"]), Decimal(row["credit"]))
+        for row in rows
+    ]
+    purpose = shot.snapshot.get("journal_purpose") or ""
+    return _effect(shot.snapshot["type"], purpose, entry, control.year_of(on_date))
 
 
 def amounts_of(rows: list[dict] | None) -> dict[int, Decimal] | None:

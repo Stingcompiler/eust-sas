@@ -288,7 +288,9 @@ def test_R58_supplement_for_the_reserve_takes_effect_only_after_the_dean_confirm
     owner = advance(
         desk, submitted_payment(desk.clerk, [row("54201", 150000)]), until=Station.INTERNAL_AUDITOR
     )
-    control.replace_post_fact(owner, control.year_of(time.today()), {item(PRINTS).pk: D("150000")})
+    # الحجز أثر السند كاملاً، بدمغته، كما يحجزه الإرسال (I5).
+    sent = {item(PRINTS).pk: D("150000"), item("2-40").pk: D("1")}
+    control.replace_post_fact(owner, control.year_of(time.today()), sent)
     assert (available(PRINTS), reserve_available()) == (D("-50000"), D("20000"))
     with refused("RESERVE_INSUFFICIENT", 409):
         transfer(desk, PRINTS, 50000)

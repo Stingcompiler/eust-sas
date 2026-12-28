@@ -9,6 +9,15 @@ from django.db import connections
 from django.db.models import Q, Sum
 
 from accounts.models import Account, AccountKind, Payee
+from budgets.models import (
+    Budget,
+    BudgetAccountMap,
+    BudgetItem,
+    BudgetStatus,
+    Commitment,
+    CommitmentKind,
+    CommitmentStatus,
+)
 from core.invariants import Violation, invariant
 from ledger import balances
 from ledger.invariants import entry_numbers_contiguous
@@ -21,6 +30,7 @@ from vouchers.models import (
     ReversalLine,
     ReversalStatus,
     VoucherLine,
+    VoucherVersion,
 )
 
 ZERO = Decimal("0.00")
@@ -108,6 +118,75 @@ def payee_balances_natural(using: str) -> list[Violation]:
                     f"طبيعته بمبلغ {-amount}.",
                 )
             )
+    return found
+
+
+@invariant("I5")
+def post_fact_holds_match_what_was_sent(using: str) -> list[Violation]:
+    """حجز ما خرج ماله يساوي أثر النسخة التي أُرسلت على بنود موازنة سنته المعتمدة (R57).
+
+    يكمّل فحص I5 في الموازنة: ذاك يعدّ الحجوزات، وهذا يقارن مبالغها بمصدرها. حجز ينتظر موازنة
+    سنته يُوزَّع عند اعتمادها، فلا يُقارن قبلها.
+    """
+    held: dict[tuple[int, int, int], dict[int, Decimal]] = {}
+    rows = Commitment.objects.using(using).filter(
+        kind=CommitmentKind.POST_FACT, status=CommitmentStatus.ACTIVE
+    )
+    for row in rows:
+        key = (row.voucher_id, row.version, row.fiscal_year_id)
+        held.setdefault(key, {})[row.item_id] = row.amount
+    found = []
+    for (voucher_id, version, year_id), amounts in sorted(held.items()):
+        budget_id = (
+            Budget.objects.using(using)
+            .filter(fiscal_year_id=year_id, status=BudgetStatus.APPROVED)
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if budget_id is None:
+            continue
+        snapshot = (
+            VoucherVersion.objects.using(using)
+            .filter(voucher_id=voucher_id, version=version)
+            .values_list("snapshot", flat=True)
+            .first()
+        )
+        net: dict[int, Decimal] = {}
+        for line in (snapshot or {}).get("entry") or []:
+            account_id = line["account"]["id"]
+            moved = Decimal(line["debit"]) - Decimal(line["credit"])
+            net[account_id] = net.get(account_id, ZERO) + moved
+        item_of = dict(
+            BudgetAccountMap.objects.using(using)
+            .filter(budget_id=budget_id, account_id__in=net)
+            .values_list("account_id", "item_id")
+        )
+        sent: dict[int, Decimal] = {}
+        for account_id, moved in net.items():
+            if account_id in item_of:
+                item_id = item_of[account_id]
+                sent[item_id] = sent.get(item_id, ZERO) + moved
+        sent = {item_id: amount for item_id, amount in sent.items() if amount > 0}
+        if sent == amounts:
+            continue
+        codes = dict(
+            BudgetItem.objects.using(using)
+            .filter(pk__in={*sent, *amounts})
+            .values_list("pk", "code")
+        )
+        differs = "، ".join(
+            f"البند {codes[item_id]}: الحجز {amounts.get(item_id, ZERO):,.2f} "
+            f"وما أُرسل {sent.get(item_id, ZERO):,.2f}"
+            for item_id in sorted({*sent, *amounts}, key=codes.get)
+            if sent.get(item_id) != amounts.get(item_id)
+        )
+        found.append(
+            Violation(
+                "I5",
+                f"Voucher#{voucher_id}",
+                f"حجز النسخة {version} لا يساوي أثر ما أُرسل. {differs}.",
+            )
+        )
     return found
 
 

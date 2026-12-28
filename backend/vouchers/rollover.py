@@ -23,7 +23,7 @@ from budgets import control, hooks, mapping
 from budgets.models import Commitment, CommitmentKind, CommitmentStatus
 from core import audit, jobs, time
 from core.errors import AppError
-from vouchers import budget, calc, ports, services
+from vouchers import budget, calc, services
 from vouchers.drafts import Draft
 from vouchers.models import Voucher, VoucherStatus
 from workflow import engine
@@ -112,9 +112,8 @@ def roll(voucher_id: int, year: FiscalYear | None = None) -> str | None:
     reason = f"انتهت سنة الحجز، وانتقل السند إلى سنة {current.year}."
     if carried:
         # حجز ما خرج ماله لا يسقط: يُنشأ على السنة الجديدة بتوزيعها قبل أن يتحرر القديم.
-        draft = Draft.from_voucher(voucher)
-        computed = calc.compute(draft, on_date=today, generated=ports.stored_lines(draft, voucher))
-        found = budget.effect(draft, computed.entry, today)
+        # مبلغه ما أُرسل، لا مسودة أُرجعت وعُدّلت ولم تُرسل (R57).
+        found = budget.sent_effect(voucher, today)
         control.replace_post_fact(voucher, current, found.amounts)
     Commitment.objects.filter(pk__in=[row.pk for row in stale], status__in=_HELD).update(
         status=CommitmentStatus.RELEASED, release_reason=reason, updated_at=time.now()
@@ -187,12 +186,7 @@ def _activate_pending(budget_row) -> None:
     current = control.year_of(today)
     for voucher_id in waiting:
         voucher = services._locked(voucher_id)
-        draft = Draft.from_voucher(voucher)
-        on_date = year.start_date
-        computed = calc.compute(
-            draft, on_date=on_date, generated=ports.stored_lines(draft, voucher)
-        )
-        found = budget.effect(draft, computed.entry, on_date)
+        found = budget.sent_effect(voucher, year.start_date)
         control.replace_post_fact(voucher, year, found.amounts)
         if current is None or current.pk != year.pk:
             continue

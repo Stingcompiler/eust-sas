@@ -7,12 +7,21 @@ import pytest
 from accounts import chart_service, fiscal_service
 from budgets.models import Commitment, CommitmentKind, CommitmentStatus
 from core import time
+from core.errors import AppError
+from core.invariants import check_all
 from core.models import AuditLog, FinancialPolicy, OfflinePaymentPolicy, Permission
 from ledger.models import JournalEntry
 from tests.banking.helpers import day
 from tests.budgets.helpers import approved_budget, available, item_of, position
 from tests.closing import helpers
-from tests.custody.helpers import ELECTRICITY, FUEL, custodian, issue, submitted_settlement
+from tests.custody.helpers import (
+    ELECTRICITY,
+    FUEL,
+    custodian,
+    issue,
+    settlement_body,
+    submitted_settlement,
+)
 from tests.factories import account, client_for, grant
 from tests.vouchers.flow import (
     advance,
@@ -462,3 +471,108 @@ def test_R39_settlement_whose_cost_changes_after_the_auditor_takes_the_recheck_p
     paid = services.pay(office.treasurer, advance(office, settlement).pk, version=2)
     assert paid.status == VoucherStatus.PAID
     assert position(fuel, year=new).spent == D("80000")
+
+
+# ---------- تسوية أُرجعت: حجزها يتبع ما أُرسل، لا ما في المسودة (المراجعة 01) ----------
+
+
+def _returned_settlement(desk, holder):
+    """تسوية كهرباء 80,000 أُرسلت في آخر يوم ثم أعادها المدير المالي لاستكمال مرفق."""
+    desk.clock.to(day(12, 31))
+    settlement = submitted_settlement(desk, holder, [(ELECTRICITY, 80000)])
+    settlement = advance(desk, settlement, until=Station.FINANCE_MANAGER)
+    return services.return_voucher(desk.fm, settlement.pk, reason="يُستكمل مرفق الفاتورة", version=1)
+
+
+@pytest.mark.parametrize("late_budget", [False, True], ids=["approved-budget", "late-budget"])
+@pytest.mark.parametrize("edited", [False, True], ids=["untouched", "edited-unsent"])
+def test_R57_returned_settlement_keeps_the_sent_amount_held_across_the_year(
+    desk, late_budget, edited
+):
+    power = item_of(ELECTRICITY).code
+    approved_budget(desk, {power: 100000}, reserve=500000)
+    holder = _custody(desk)
+    settlement = _returned_settlement(desk, holder)
+    if edited:
+        # المُعدّ يعدّل المسودة إلى 100 ويحفظها، ولا يعيد تقديمها.
+        services.update_voucher(
+            desk.clerk, settlement.pk, settlement_body(holder, [(ELECTRICITY, 100)])
+        )
+    old = time.today().year
+    new = old + 1
+    sent = {
+        (old, STAMP_ITEM, D("1"), "POST_FACT", "ACTIVE", 1),
+        (old, power, D("80000"), "POST_FACT", "ACTIVE", 1),
+    }
+    assert _held(settlement) == sent
+    fiscal_service.create_next_year(desk.fm)
+    if not late_budget:
+        _next_budget(desk, {power: 50000}, reserve=500000)
+    helpers.into_next_year(desk, day=1)
+
+    assert rollover.roll_over() == 1
+    if late_budget:
+        assert _held(settlement) == {
+            (new, STAMP_ITEM, D("1"), "POST_FACT", "PENDING_BUDGET", 1),
+            (new, power, D("80000"), "POST_FACT", "PENDING_BUDGET", 1),
+        }
+        approved_budget(desk, {power: 50000}, reserve=500000)
+    # المال خرج بما أُرسل: الحجز 80,000 والعجز 30,000 سواء عُدّلت المسودة أم لا.
+    assert _held(settlement) == {
+        (new, STAMP_ITEM, D("1"), "POST_FACT", "ACTIVE", 1),
+        (new, power, D("80000"), "POST_FACT", "ACTIVE", 1),
+    }
+    assert available(power, year=new) == D("-30000")
+    assert rollover.roll_over() == 0
+    settlement.refresh_from_db()
+    assert (settlement.status, settlement.version) == (VoucherStatus.RETURNED, 1)
+
+
+def test_R57_resubmitting_the_edited_settlement_replaces_the_hold_once(desk):
+    power = item_of(ELECTRICITY).code
+    approved_budget(desk, {power: 100000}, reserve=500000)
+    holder = _custody(desk)
+    settlement = _returned_settlement(desk, holder)
+    fiscal_service.create_next_year(desk.fm)
+    _next_budget(desk, {power: 50000}, reserve=500000)
+    helpers.into_next_year(desk, day=1)
+    assert rollover.roll_over() == 1
+    new = time.today().year
+    moved = {
+        (new, STAMP_ITEM, D("1"), "POST_FACT", "ACTIVE", 1),
+        (new, power, D("80000"), "POST_FACT", "ACTIVE", 1),
+    }
+
+    # إعادة تقديم تفشل لا تمس الحجز القائم: المسودة بلا مرفقها.
+    services.update_voucher(
+        desk.clerk, settlement.pk, settlement_body(holder, [(ELECTRICITY, 100)])
+    )
+    attachment = settlement.attachment_links.get().attachment_id
+    services.remove_attachment(desk.clerk, settlement.pk, attachment)
+    with pytest.raises(AppError):
+        services.submit(desk.clerk, settlement.pk)
+    assert _held(settlement) == moved
+
+    attach(desk.clerk, settlement)
+    sent = services.submit(desk.clerk, settlement.pk)
+    assert sent.version == 2
+    assert _held(sent) == {
+        (new, STAMP_ITEM, D("1"), "POST_FACT", "ACTIVE", 2),
+        (new, power, D("100"), "POST_FACT", "ACTIVE", 2),
+    }
+    assert available(power, year=new) == D("49900")
+
+
+def test_I5_a_hold_that_differs_from_the_version_it_was_made_for_is_reported(desk):
+    power = item_of(ELECTRICITY).code
+    approved_budget(desk, {power: 100000}, reserve=500000)
+    holder = _custody(desk)
+    settlement = _returned_settlement(desk, holder)
+    assert check_all() == []
+    hold = Commitment.objects.get(voucher=settlement, item=item_of(ELECTRICITY), status="ACTIVE")
+    Commitment.objects.filter(pk=hold.pk).update(amount=D("100"))
+    [found] = check_all()
+    assert found.invariant == "I5" and found.subject == f"Voucher#{settlement.pk}"
+    assert "80,000.00" in found.message and "100.00" in found.message
+    Commitment.objects.filter(pk=hold.pk).update(amount=D("80000"))
+    assert check_all() == []
