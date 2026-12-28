@@ -29,8 +29,9 @@ dev: ## يشغّل بيئة التطوير على http://localhost:8080
 seed: ## يزرع قالب الموازنة وشجرة الحسابات وقواعد الاستقطاع ومكوّنات المرتب (يُعاد بلا ضرر)
 	$(LOAD_ENV) cd backend && uv run python manage.py seed_budget_template && uv run python manage.py seed_chart && uv run python manage.py seed_deduction_rules && uv run python manage.py seed_payroll_components
 
-scenario: ## السيناريو المرجعي (يُبنى في مرحلته)
-	@echo "السيناريو المرجعي يُبنى في مرحلته من أمر العمل. لا شيء في المرحلة 0."
+# في قاعدة اختبار تُنشأ وتُحذف: القيود لا تُحذف بعد ترحيلها، فلا تُبنى في قاعدة التطوير.
+scenario: ## يبني السيناريو المرجعي كاملاً في قاعدة اختبار، ويقارنه بالملحق، ويفحص الثوابت عليه
+	$(LOAD_ENV) cd backend && uv run pytest -q tests/closing/test_scenario.py
 
 test: test-backend test-frontend ## اختبارات الخلفية ووحدات الواجهة
 
@@ -70,6 +71,7 @@ ci: ## الفحص المستمر بترتيبه (TOOLING 5)
 	$(MAKE) lint
 	$(MAKE) schema-check
 	$(MAKE) test
+	$(MAKE) scenario
 	$(LOAD_ENV) $(MAKE) build-frontend
 	$(MAKE) e2e
 	$(MAKE) invariants

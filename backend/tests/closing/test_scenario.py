@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from accounts.models import FiscalYear, YearStatus
 from closing.models import ClosingEntryKind, ClosingStatus
+from core.invariants import CHECKS, check_all
 from ledger import balances
 from ledger.models import EntrySource
 from tests.closing import helpers
@@ -46,6 +47,10 @@ def test_scenario_step_f_soft_close_matches_the_appendix(college, invariants_hol
         "31102": (D("0"), D("1037299")),
     }
     assert sum(debit for debit, _ in leaves.values()) == D("53077301")
+    assert sum(credit for _, credit in leaves.values()) == D("53077301")
+    # الثوابت العشرة كلها تُفحص على هذه البيانات، لا بعضها (R61).
+    assert sorted(CHECKS) == sorted(f"I{no}" for no in range(1, 11))
+    assert check_all() == []
 
 
 def test_statements_of_the_closed_year_still_match_the_appendix(college):

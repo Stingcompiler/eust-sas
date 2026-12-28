@@ -27,6 +27,7 @@ jobs:
       - run: make lint
       - run: make schema-check
       - run: make test
+      - run: make scenario
       - run: |
           set -a; . ./.env; set +a
           cd backend && uv run python manage.py migrate --noinput
