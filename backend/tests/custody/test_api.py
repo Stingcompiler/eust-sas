@@ -184,8 +184,9 @@ def test_settlement_through_the_api_and_its_cancellation(funded):
     assert (created["cash_returned"], created["path"]) == ("100.00", "MEDIUM")
     assert created["cancel_needs_proof"] is False
     pk = created["id"]
-    post(client, f"/api/vouchers/{pk}/attachments/", {"attachment": upload(client)})
-    sent = post(client, f"/api/vouchers/{pk}/submit/").json()
+    attached = post(client, f"/api/vouchers/{pk}/attachments/", {"attachment": upload(client)})
+    seen = {"revision": attached.json()["revision"]}
+    sent = post(client, f"/api/vouchers/{pk}/submit/", seen).json()
     assert (sent["status"], sent["cancel_needs_proof"]) == ("IN_APPROVAL", True)
 
     bare = post(client, f"/api/vouchers/{pk}/cancel/")

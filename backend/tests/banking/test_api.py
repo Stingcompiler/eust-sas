@@ -262,7 +262,9 @@ def test_fc_vouchers_carry_their_rate_and_the_server_computes_the_value(office):
     # بلا سعر لا يُحفظ السند.
     missing = post(revenue, "/api/vouchers/", {**body, "fx_rate": None})
     assert (missing.status_code, missing.json()["code"]) == (400, "FX_RATE_REQUIRED")
-    submitted = post(revenue, f"/api/vouchers/{voucher['id']}/submit/", {})
+    submitted = post(
+        revenue, f"/api/vouchers/{voucher['id']}/submit/", {"revision": voucher["revision"]}
+    )
     assert submitted.status_code == 200, submitted.content
     report = client_for(office.fm).get("/api/reports/fc-treasury/").json()
     assert report["accounts"][0]["fc_balance"] == "0.00"

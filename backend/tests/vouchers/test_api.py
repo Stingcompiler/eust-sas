@@ -177,7 +177,12 @@ def test_R64_server_preview_of_a_payment_equals_its_posted_entry_line_by_line(of
         clerk, "post", f"/api/vouchers/{voucher_id}/attachments/", {"attachment": upload(clerk)}
     )
     assert attached.status_code == 200 and attached.json()["preview"]["can_submit"] is True
-    sent = _send(clerk, "post", f"/api/vouchers/{voucher_id}/submit/")
+    sent = _send(
+        clerk,
+        "post",
+        f"/api/vouchers/{voucher_id}/submit/",
+        {"revision": attached.json()["revision"]},
+    )
     assert sent.status_code == 200, sent.content
     state = sent.json()
     for step in range(5):
@@ -311,8 +316,9 @@ def test_pay_and_confirm_resent_with_the_same_key_post_one_entry_and_take_one_nu
     assert (fresh.status_code, fresh.json()["code"]) == (409, "VOUCHER_STATE")
 
     revenue = client_for(office.revenue)
-    receipt_id = _send(revenue, "post", "/api/vouchers/", _receipt()).json()["id"]
-    _send(revenue, "post", f"/api/vouchers/{receipt_id}/submit/")
+    made = _send(revenue, "post", "/api/vouchers/", _receipt()).json()
+    receipt_id = made["id"]
+    _send(revenue, "post", f"/api/vouchers/{receipt_id}/submit/", {"revision": made["revision"]})
     fm = client_for(office.fm)
     url = f"/api/vouchers/{receipt_id}/confirm/"
     assert _send(fm, "post", url, {"version": 1}).json()["code"] == "IDEMPOTENCY_KEY_REQUIRED"
@@ -478,10 +484,18 @@ def test_voucher_return_cancel_and_version_through_the_api(office):
         clerk,
         "put",
         f"/api/vouchers/{voucher.pk}/",
-        _payment([{"account": account("54201").pk, "amount": "75.00"}]),
+        {
+            **_payment([{"account": account("54201").pk, "amount": "75.00"}]),
+            "revision": returned.json()["revision"],
+        },
     )
     assert updated.status_code == 200 and updated.json()["net_total"] == "75.00"
-    resent = _send(clerk, "post", f"/api/vouchers/{voucher.pk}/submit/").json()
+    resent = _send(
+        clerk,
+        "post",
+        f"/api/vouchers/{voucher.pk}/submit/",
+        {"revision": updated.json()["revision"]},
+    ).json()
     assert (resent["version"], resent["current_station"]) == (2, Station.VICE_DEAN_1)
     assert [v["version"] for v in resent["versions"]] == [1, 2]
     route = {r["station"]: r["state"] for r in resent["route"]}
@@ -611,6 +625,32 @@ def test_R48_stale_window_can_neither_save_nor_send_a_draft_changed_elsewhere(of
     again = _send(clerk, "post", f"{url}submit/", {"revision": latest})
     assert again.status_code == 409 and again.json()["code"] == "VOUCHER_STATE"
     assert voucher.versions.count() == 1
+
+
+def test_R48_a_save_or_send_that_does_not_say_which_draft_it_saw_is_refused(office):
+    """طلب بلا رقم المراجعة لا يُعرف ما رآه صاحبه: لا يُحفظ فوق المسودة ولا تُرسل."""
+    clerk = client_for(office.clerk)
+    draft = _send(clerk, "post", "/api/vouchers/", _amount("1000.00")).json()
+    url = f"/api/vouchers/{draft['id']}/"
+    seen = _send(clerk, "post", f"{url}attachments/", {"attachment": upload(clerk)}).json()
+    for method, target, body in (
+        ("put", url, _amount("9000.00")),
+        ("post", f"{url}submit/", {}),
+        ("post", f"{url}submit/", {"revision": None}),
+    ):
+        refused = _send(clerk, method, target, body)
+        assert refused.status_code == 400, (target, refused.content)
+        error = refused.json()
+        assert error["code"] == "VALIDATION_ERROR" and "revision" in error["fields"]
+    voucher = Voucher.objects.get(pk=draft["id"])
+    assert (voucher.status, voucher.net_total, voucher.revision) == (
+        "DRAFT",
+        1000,
+        seen["revision"],
+    )
+    assert not voucher.versions.exists() and not ApprovalStep.objects.filter(voucher=voucher)
+    # الإنشاء لا مسودة قبله، فلا رقم يُطلب له.
+    assert _send(clerk, "post", "/api/vouchers/", _amount("5.00")).status_code == 201
 
 
 def test_R48_changing_only_an_attachment_makes_the_other_window_stale(office):

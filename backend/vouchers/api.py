@@ -249,8 +249,6 @@ class VoucherWriteSerializer(serializers.Serializer):
         choices=JournalPurpose.choices, required=False, allow_blank=True
     )
     corrects_voucher = serializers.IntegerField(min_value=1, required=False, allow_null=True)
-    # للتعديل وحده: مراجعة المسودة التي يراها المُعدّ.
-    revision = serializers.IntegerField(min_value=1, required=False)
     late_entry = serializers.BooleanField(required=False, default=False)
     late_entry_reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
     paper_ref = serializers.CharField(max_length=64, required=False, allow_blank=True)
@@ -278,7 +276,12 @@ class PreviewRequestSerializer(VoucherWriteSerializer):
 
 class RevisionSerializer(serializers.Serializer):
     # مراجعة المسودة التي يراها المُعدّ. إن حُفظت بعدها من نافذة أخرى يُرفض الطلب ويُعاد قراءتها.
-    revision = serializers.IntegerField(min_value=1, required=False)
+    # إلزامية: طلب لا يقول ما رآه صاحبه لا يُحفظ فوق المسودة ولا يرسلها (القسم 8.3).
+    revision = serializers.IntegerField(min_value=1)
+
+
+class VoucherUpdateSerializer(VoucherWriteSerializer, RevisionSerializer):
+    """تعديل مسودة قائمة. الإنشاء لا مسودة قبله، فلا مراجعة له."""
 
 
 class VersionedSerializer(serializers.Serializer):
@@ -821,16 +824,16 @@ class VoucherView(APIView):
 
     @extend_schema(
         operation_id="vouchers_update",
-        request=VoucherWriteSerializer,
+        request=VoucherUpdateSerializer,
         responses={200: VoucherSerializer, **ERRORS},
     )
     def put(self, request, pk: int):
-        data = _valid(VoucherWriteSerializer, request)
+        data = _valid(VoucherUpdateSerializer, request)
         voucher = services.update_voucher(
             request.user,
             pk,
             data,
-            revision=data.pop("revision", None),
+            revision=data.pop("revision"),
             ip=audit.client_ip(request),
         )
         return _detail(request, voucher)
@@ -920,7 +923,7 @@ class VoucherSubmitView(_ActionView):
     def post(self, request, pk: int):
         data = _valid(RevisionSerializer, request)
         voucher = services.submit(
-            request.user, pk, revision=data.get("revision"), ip=audit.client_ip(request)
+            request.user, pk, revision=data["revision"], ip=audit.client_ip(request)
         )
         return _detail(request, voucher)
 
@@ -1197,6 +1200,9 @@ class OpeningRowWriteSerializer(serializers.Serializer):
 
 class OpeningWriteSerializer(serializers.Serializer):
     rows = OpeningRowWriteSerializer(many=True, max_length=500)
+    # مراجعة القيد الافتتاحي التي تعرضها الشاشة، و0 إن لم تعرض قيداً بعد. إن حُفظ أو نشأ من
+    # نافذة أخرى بعدها يُرفض الحفظ ويُعاد قراءته.
+    revision = serializers.IntegerField(min_value=0)
 
 
 class OpeningRowSerializer(serializers.Serializer):
@@ -1222,6 +1228,7 @@ class OpeningVoucherSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=VoucherStatus.choices)
     status_label = serializers.CharField()
     version = serializers.IntegerField()
+    revision = serializers.IntegerField()
     actions = serializers.ListField(child=serializers.ChoiceField(choices=VOUCHER_ACTIONS))
 
 
@@ -1274,6 +1281,7 @@ def _opening_body(user) -> dict:
             "status": voucher.status,
             "status_label": voucher.get_status_display(),
             "version": voucher.version,
+            "revision": voucher.revision,
             "actions": services.actions_for(user, voucher),
         }
         if voucher is not None
@@ -1316,5 +1324,7 @@ class OpeningView(APIView):
     )
     def put(self, request):
         data = _valid(OpeningWriteSerializer, request)
-        opening.save(request.user, data["rows"], ip=audit.client_ip(request))
+        opening.save(
+            request.user, data["rows"], revision=data["revision"], ip=audit.client_ip(request)
+        )
         return Response(OpeningSerializer(_opening_body(request.user)).data)

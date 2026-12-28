@@ -7782,6 +7782,9 @@
           "id": {
             "type": "integer"
           },
+          "revision": {
+            "type": "integer"
+          },
           "status": {
             "$ref": "#/components/schemas/VoucherStatusEnum"
           },
@@ -7795,6 +7798,7 @@
         "required": [
           "actions",
           "id",
+          "revision",
           "status",
           "status_label",
           "version"
@@ -7803,6 +7807,10 @@
       },
       "OpeningWriteRequest": {
         "properties": {
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/OpeningRowWriteRequest"
@@ -7811,6 +7819,7 @@
           }
         },
         "required": [
+          "revision",
           "rows"
         ],
         "type": "object"
@@ -10362,10 +10371,6 @@
             "nullable": true,
             "type": "integer"
           },
-          "revision": {
-            "minimum": 1,
-            "type": "integer"
-          },
           "type": {
             "$ref": "#/components/schemas/VoucherTypeEnum"
           },
@@ -12436,6 +12441,9 @@
             "type": "integer"
           }
         },
+        "required": [
+          "revision"
+        ],
         "type": "object"
       },
       "RoleAssignment": {
@@ -15278,6 +15286,133 @@
         ],
         "type": "string"
       },
+      "VoucherUpdateRequest": {
+        "description": "تعديل مسودة قائمة. الإنشاء لا مسودة قبله، فلا مراجعة له.",
+        "properties": {
+          "advance_first_month": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "advance_installments": {
+            "maximum": 120,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "approval_ref": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "cash_account": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "cash_returned": {
+            "nullable": true,
+            "type": "string"
+          },
+          "corrects_voucher": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "custodian": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "effective_date": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "fx_rate": {
+            "format": "decimal",
+            "nullable": true,
+            "pattern": "^-?\\d{0,12}(?:\\.\\d{0,6})?$",
+            "type": "string"
+          },
+          "journal_purpose": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JournalPurposeEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "late_entry": {
+            "default": false,
+            "type": "boolean"
+          },
+          "late_entry_reason": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineWriteRequest"
+            },
+            "type": "array"
+          },
+          "new_custody_ceiling": {
+            "nullable": true,
+            "type": "string"
+          },
+          "paper_ref": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "party": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "payment_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentMethodEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "reconciliation": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "reference_no": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "replenishes": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/VoucherTypeEnum"
+          }
+        },
+        "required": [
+          "description",
+          "revision",
+          "type"
+        ],
+        "type": "object"
+      },
       "VoucherVersion": {
         "properties": {
           "is_current": {
@@ -15433,10 +15568,6 @@
           "replenishes": {
             "minimum": 1,
             "nullable": true,
-            "type": "integer"
-          },
-          "revision": {
-            "minimum": 1,
             "type": "integer"
           },
           "type": {
@@ -28746,7 +28877,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VoucherWriteRequest"
+                "$ref": "#/components/schemas/VoucherUpdateRequest"
               }
             }
           },
@@ -29695,7 +29826,8 @@
                 "$ref": "#/components/schemas/RevisionRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {

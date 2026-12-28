@@ -4889,11 +4889,13 @@ export interface components {
         OpeningVoucher: {
             actions: components["schemas"]["VoucherActionEnum"][];
             id: number;
+            revision: number;
             status: components["schemas"]["VoucherStatusEnum"];
             status_label: string;
             version: number;
         };
         OpeningWriteRequest: {
+            revision: number;
             rows: components["schemas"]["OpeningRowWriteRequest"][];
         };
         OrgDetail: {
@@ -5649,7 +5651,6 @@ export interface components {
             reconciliation?: number | null;
             reference_no?: string;
             replenishes?: number | null;
-            revision?: number;
             type: components["schemas"]["VoucherTypeEnum"];
             voucher?: number | null;
         };
@@ -6185,7 +6186,7 @@ export interface components {
             target_account?: number | null;
         };
         RevisionRequest: {
-            revision?: number;
+            revision: number;
         };
         RoleAssignment: {
             attachment: components["schemas"]["AttachmentRef"] | null;
@@ -7008,6 +7009,36 @@ export interface components {
          * @enum {string}
          */
         VoucherTypeEnum: "PAYMENT" | "PAYROLL" | "RECEIPT" | "TRANSFER" | "ADVANCE" | "CUSTODY_ISSUE" | "CUSTODY_SETTLEMENT" | "BANK_CHARGE" | "FC_CONVERSION" | "JOURNAL";
+        /** @description تعديل مسودة قائمة. الإنشاء لا مسودة قبله، فلا مراجعة له. */
+        VoucherUpdateRequest: {
+            /** Format: date */
+            advance_first_month?: string | null;
+            advance_installments?: number | null;
+            approval_ref?: string;
+            cash_account?: number | null;
+            cash_returned?: string | null;
+            corrects_voucher?: number | null;
+            custodian?: number | null;
+            description: string;
+            /** Format: date */
+            effective_date?: string | null;
+            /** Format: decimal */
+            fx_rate?: string | null;
+            journal_purpose?: components["schemas"]["JournalPurposeEnum"] | components["schemas"]["BlankEnum"];
+            /** @default false */
+            late_entry: boolean;
+            late_entry_reason?: string;
+            lines?: components["schemas"]["LineWriteRequest"][];
+            new_custody_ceiling?: string | null;
+            paper_ref?: string;
+            party?: string;
+            payment_method?: components["schemas"]["PaymentMethodEnum"] | components["schemas"]["BlankEnum"];
+            reconciliation?: number | null;
+            reference_no?: string;
+            replenishes?: number | null;
+            revision: number;
+            type: components["schemas"]["VoucherTypeEnum"];
+        };
         VoucherVersion: {
             is_current: boolean;
             route: components["schemas"]["RouteStation"][];
@@ -7045,7 +7076,6 @@ export interface components {
             reconciliation?: number | null;
             reference_no?: string;
             replenishes?: number | null;
-            revision?: number;
             type: components["schemas"]["VoucherTypeEnum"];
         };
         /**
@@ -16178,7 +16208,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["VoucherWriteRequest"];
+                "application/json": components["schemas"]["VoucherUpdateRequest"];
             };
         };
         responses: {
@@ -16857,7 +16887,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["RevisionRequest"];
             };

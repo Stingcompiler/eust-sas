@@ -195,7 +195,8 @@ def test_clerk_works_a_month_through_the_api(pair):
         i for p in fresh["employees"] for i in p["items"] if i["source_type"] == "ABSENCE"
     )
     assert absence_item["attachment"]["id"] == absence["attachment"]
-    submitted = post(client, f"/api/vouchers/{run['voucher']['id']}/submit/")
+    seen = {"revision": client.get(base).json()["voucher"]["revision"]}
+    submitted = post(client, f"/api/vouchers/{run['voucher']['id']}/submit/", seen)
     assert submitted.status_code == 200, submitted.content
     assert client.get(base).json()["can_edit"] is False
 

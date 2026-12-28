@@ -211,6 +211,54 @@ def test_opening_needs_the_go_live_date_first(staff, chart, clock):
     assert caught.value.app_code == "GO_LIVE_REQUIRED"
 
 
+def test_R48_opening_balances_changed_in_another_window_are_not_saved_over_or_sent(office):
+    """نافذتان على معالج الأرصدة: ما حفظته الثانية لا تمحوه الأولى، ولا ترسل الأولى ما لم تره."""
+    fm = client_for(office.fm)
+    url = "/api/financial-setup/opening/"
+
+    def save(amount: str, revision=None):
+        body = {"rows": [{"account": account("11104").pk, "amount": amount}]}
+        if revision is not None:
+            body["revision"] = revision
+        return fm.put(url, body, content_type="application/json")
+
+    assert fm.get(url).json()["voucher"] is None
+    # لا قيد بعد: الشاشة تقول إنها لم ترَ قيداً (0). الطلب الذي لا يقول شيئاً يُرفض.
+    assert save("1000.00").status_code == 400
+    assert opening.current() is None
+    first = save("1000.00", 0)
+    assert first.status_code == 200, first.content
+    seen = first.json()["voucher"]["revision"]
+    assert seen >= 1
+    # نافذة أخرى لم ترَ القيد الذي نشأ لا تحفظ فوقه.
+    late = save("7000.00", 0)
+    assert late.status_code == 409, late.content
+    assert (late.json()["code"], late.json()["details"]) == (
+        "VOUCHER_DRAFT_CHANGED",
+        {"revision": seen},
+    )
+
+    # النافذة الثانية تحفظ 9,000 بما رأته، والأولى ما زالت على 1,000: لا حفظ ولا إرسال.
+    second = save("9000.00", seen)
+    assert second.status_code == 200, second.content
+    latest = second.json()["voucher"]["revision"]
+    assert latest > seen
+    submit = f"/api/vouchers/{second.json()['voucher']['id']}/submit/"
+    stale = save("1000.00", seen)
+    sent = fm.post(submit, {"revision": seen}, content_type="application/json")
+    for reply in (stale, sent):
+        assert reply.status_code == 409, reply.content
+        error = reply.json()
+        assert (error["code"], error["details"]) == ("VOUCHER_DRAFT_CHANGED", {"revision": latest})
+    assert save("1000.00").status_code == 400
+    assert fm.post(submit, {}, content_type="application/json").status_code == 400
+    shown = fm.get(url).json()
+    assert (shown["rows"][0]["amount"], shown["voucher"]["revision"]) == ("9000.00", latest)
+    assert shown["voucher"]["status"] == "DRAFT"
+    # الخدمات الداخلية (الزرع والسيناريو) لا نافذة لها، فلا رقم يُطلب منها.
+    assert opening.save(office.fm, _rows(("11104", 5))).revision > latest
+
+
 def test_opening_api_shows_rows_and_generated_equity_line_with_amounts_as_text(office):
     fm = client_for(office.fm)
     empty = fm.get("/api/financial-setup/opening/").json()
@@ -221,10 +269,11 @@ def test_opening_api_shows_rows_and_generated_equity_line_with_amounts_as_text(o
     assert fm.get("/api/financial-setup/").json()["opening_status"] is None
 
     body = {
+        "revision": 0,
         "rows": [
             {"account": account("11104").pk, "amount": "50000000.00"},
             {"account": account("21105").pk, "amount": "500"},
-        ]
+        ],
     }
     response = fm.put("/api/financial-setup/opening/", body, content_type="application/json")
     assert response.status_code == 200, response.content
@@ -237,6 +286,7 @@ def test_opening_api_shows_rows_and_generated_equity_line_with_amounts_as_text(o
     assert saved["total"] == "50000000.00"
     assert saved["voucher"]["status"] == "DRAFT"
     assert saved["voucher"]["actions"] == ["EDIT", "SUBMIT", "DELETE"]
+    body["revision"] = saved["voucher"]["revision"]
     assert fm.get("/api/financial-setup/").json()["opening_status"] == "DRAFT"
 
     # مبلغ رقماً لا نصاً يُرفض، وغير المدير المالي لا يحفظ.

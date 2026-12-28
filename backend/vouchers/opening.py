@@ -180,9 +180,28 @@ def build_lines(rows: list[Row]) -> list[LineInput]:
     return lines
 
 
+def _expect_revision(voucher: Voucher | None, revision: int | None) -> None:
+    """القيد كما عرضته الشاشة: حُفظ أو نشأ من نافذة أخرى بعدها، فلا يُحفظ فوقه. 0: لم تعرض قيداً."""
+    current_revision = voucher.revision if voucher is not None else 0
+    if revision is not None and revision != current_revision:
+        raise AppError(
+            "VOUCHER_DRAFT_CHANGED",
+            "عُدّلت الأرصدة الافتتاحية من نافذة أخرى بعد أن فتحتها. أعد قراءتها وراجع ما تغيّر "
+            "قبل الحفظ.",
+            status_code=409,
+            details={"revision": current_revision},
+        )
+
+
 @transaction.atomic
-def save(actor: User, rows: list[dict], *, ip: str | None = None) -> Voucher:
-    """يحفظ الأرصدة مسودة قيد افتتاحي ويكوّن سطوره. يُرسل ويُؤكَّد بمسار السند نفسه."""
+def save(
+    actor: User, rows: list[dict], *, revision: int | None = None, ip: str | None = None
+) -> Voucher:
+    """يحفظ الأرصدة مسودة قيد افتتاحي ويكوّن سطوره. يُرسل ويُؤكَّد بمسار السند نفسه.
+
+    `revision`: ما عرضته شاشة المعالج، ويُفحص والقيد مقفل قبل أي كتابة. الخدمات الداخلية لا
+    نافذة لها فلا تمرره.
+    """
     cap = authority.require_role(actor, Role.FINANCE_MANAGER)
     go_live = fiscal_service.go_live_date()
     if go_live is None:
@@ -202,7 +221,8 @@ def save(actor: User, rows: list[dict], *, ip: str | None = None) -> Voucher:
                 f"القيد الافتتاحي في حالة «{voucher.get_status_display()}»، فلا تُعدَّل أرصدته.",
                 status_code=409,
             )
-    else:
+    _expect_revision(voucher, revision)
+    if voucher is None:
         voucher = Voucher(
             type=VoucherType.JOURNAL,
             path=rules.PATH_OF[VoucherType.JOURNAL],
