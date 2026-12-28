@@ -16,6 +16,7 @@ from importer.models import (
     Flag,
     HistoricalEntry,
     ImportBatch,
+    WrittenState,
 )
 
 ZERO = Decimal("0.00")
@@ -145,6 +146,21 @@ def _flags(batch: ImportBatch) -> list[dict]:
     return found
 
 
+def _sheet(report: dict) -> dict:
+    """تقرير ورقة. ما حُلّل قبل حفظ الإجمالي المكتوب مستقلاً يُعرض بلا فرق حتى يُعاد تحليله."""
+    if "written_state" in report:
+        return report
+    compared = ("written", "columns", "rows")
+    return {
+        **report,
+        **{f"{name}_total": None for name in compared},
+        **{f"{name}_difference": None for name in compared[1:]},
+        "difference": None,
+        "written_state": WrittenState.NOT_COMPARED.value,
+        "written_cell": None,
+    }
+
+
 def detail(user: User, batch_id: int) -> dict:
     require_reader(user)
     rows = _rows(_counted().filter(pk=batch_id))
@@ -155,7 +171,7 @@ def detail(user: User, batch_id: int) -> dict:
     return {
         **rows[0],
         "actions": _actions(user, batch, rows[0]["waiting"]),
-        "sheets": batch.parse_report.get("sheets", []),
+        "sheets": [_sheet(sheet) for sheet in batch.parse_report.get("sheets", [])],
         "columns": _columns(batch),
         "flags": _flags(batch),
         # الملف نفسه رُفع من قبل، وما هو منشور للسنة نفسها: كلاهما قد يُحسب مرتين.

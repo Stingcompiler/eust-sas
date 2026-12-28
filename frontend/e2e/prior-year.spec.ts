@@ -79,6 +79,7 @@ test("a_past_year_file_is_previewed_then_parsed", async ({ browser }) => {
   await expect(row(page, report, "مارس")).toContainText("5,650.50")
   await expect(row(page, report, "مارس")).toContainText("مطابق")
   await expect(row(page, report, "أبريل")).toContainText("500.00")
+  await expect(row(page, report, "أبريل")).toContainText("600.00")
   await expect(row(page, report, "أبريل")).toContainText("100.00")
   await page.getByText(/ورقة «أبريل»: خلايا لم تُقرأ/).click()
   await expect(page.getByText("كما سبق")).toBeVisible()

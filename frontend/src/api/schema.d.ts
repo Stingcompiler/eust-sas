@@ -4337,15 +4337,21 @@ export interface components {
             row: number;
         };
         HistorySheetReport: {
+            columns_difference: string | null;
+            columns_total: string | null;
             difference: string | null;
             entries: number;
             formulas: number;
             month: number | null;
+            rows_difference: string | null;
+            rows_total: string | null;
             sheet: string;
             total: string;
             total_rows: number[];
             unread: components["schemas"]["HistoryUnread"][];
             unread_count: number;
+            written_cell: string | null;
+            written_state: components["schemas"]["WrittenStateEnum"];
             written_total: string | null;
         };
         HistoryUnread: {
@@ -7042,6 +7048,14 @@ export interface components {
             revision?: number;
             type: components["schemas"]["VoucherTypeEnum"];
         };
+        /**
+         * @description * `READ` - مقروء
+         *     * `MISSING` - غير مكتوب
+         *     * `UNREADABLE` - لا يُقرأ
+         *     * `NOT_COMPARED` - لم يُقارن
+         * @enum {string}
+         */
+        WrittenStateEnum: "READ" | "MISSING" | "UNREADABLE" | "NOT_COMPARED";
         /**
          * @description * `OPEN` - مفتوحة
          *     * `SOFT_CLOSED` - مقفلة مبدئياً

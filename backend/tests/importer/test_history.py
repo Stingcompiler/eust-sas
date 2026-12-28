@@ -313,6 +313,21 @@ def test_same_day_of_the_year_before(day, back):
 # ---------- الـ API والصلاحيات ----------
 
 
+def test_report_saved_before_the_totals_were_separated_shows_no_match(books, clerk):
+    """تقرير قديم حلّ فيه مجموع الأعمدة محل المكتوب: لا يُعرض فرقه الصفري كأنه مؤكَّد."""
+    batch = helpers.parsed(clerk, {"مارس": helpers.march()})
+    path = f"/api/history/{batch.pk}/"
+    now = client_for(clerk).get(path).json()["sheets"][0]
+    assert (now["written_state"], now["written_cell"], now["difference"]) == ("READ", "F9", "0.00")
+    new = ("written_state", "written_cell", "columns_total", "columns_difference")
+    old = {key: value for key, value in batch.parse_report["sheets"][0].items() if key not in new}
+    batch.parse_report = {"sheets": [old]}
+    batch.save(update_fields=["parse_report"])
+    shown = client_for(clerk).get(path).json()["sheets"][0]
+    assert (shown["total"], shown["written_state"]) == ("5650.50", "NOT_COMPARED")
+    assert (shown["written_total"], shown["difference"]) == (None, None)
+
+
 def test_api_from_upload_to_publish(books, clerk):
     client = client_for(clerk)
     content = helpers.book({"مارس": helpers.march()})

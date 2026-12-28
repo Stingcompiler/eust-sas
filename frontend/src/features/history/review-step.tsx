@@ -44,6 +44,52 @@ const FLAG_HINT: Record<HistoryFlag, string> = {
   UNMAPPED_COLUMN: "عمودها بلا حساب. اربطه أدناه، وإلا ظهرت «غير مصنف».",
 }
 
+type SheetReport = HistoryDetail["sheets"][number]
+
+const NOT_READ: Record<SheetReport["written_state"], string> = {
+  READ: "",
+  MISSING: "غير مكتوب",
+  UNREADABLE: "لا يُقرأ",
+  NOT_COMPARED: "أعد تحليل الملف",
+}
+
+/**
+ * مجاميع أخرى كُتبت في الورقة، كلٌّ بمصدره: لا تحل محل الإجمالي المكتوب. تُعرض حين تخالف ما قُرئ،
+ * أو حين لا إجمالي يُقارن به.
+ */
+function OtherTotals({ sheet }: { sheet: SheetReport }) {
+  const rows = [
+    {
+      label: `مجموع خلايا الأعمدة في صف الإجمالي (الصف ${sheet.total_rows.at(-1) ?? ""})`,
+      total: sheet.columns_total,
+      difference: sheet.columns_difference,
+    },
+    {
+      label: "مجموع خانات الإجمالي في صفوف الحركات",
+      total: sheet.rows_total,
+      difference: sheet.rows_difference,
+    },
+  ].flatMap(({ label, total, difference }) =>
+    total !== null && difference !== null && (sheet.difference === null || !isZero(difference))
+      ? [{ label, total, difference }]
+      : []
+  )
+  if (rows.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 text-sm text-text-secondary">
+      <p className="font-semibold">ورقة «{sheet.sheet}»: مجاميع أخرى مكتوبة فيها</p>
+      <ul className="flex flex-col gap-1">
+        {rows.map((row) => (
+          <li key={row.label}>
+            {row.label}: <Amount value={row.total} />، وفرق ما قُرئ عنها{" "}
+            <Amount value={row.difference} tone={isZero(row.difference) ? undefined : "danger"} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** ما قُرئ من كل ورقة، وفرقه عن الإجمالي المكتوب فيها. كل رقم من الخادم (R64). */
 export function SheetsCard({ batch }: { batch: HistoryDetail }) {
   const odd = batch.sheets.filter((sheet) => sheet.unread_count > 0 || sheet.formulas > 0)
@@ -86,14 +132,19 @@ export function SheetsCard({ batch }: { batch: HistoryDetail }) {
                   </td>
                   <td className={tdEnd}>
                     {sheet.written_total === null ? (
-                      <span className="text-text-muted">غير مكتوب</span>
+                      <span className="text-text-muted">{NOT_READ[sheet.written_state]}</span>
                     ) : (
                       <Amount value={sheet.written_total} />
                     )}
+                    {sheet.written_cell ? (
+                      <span className="block text-text-muted">
+                        الخلية <Code>{sheet.written_cell}</Code>
+                      </span>
+                    ) : null}
                   </td>
                   <td className={tdEnd}>
                     {sheet.difference === null ? (
-                      "—"
+                      <span className="text-text-muted">لم يُقارن</span>
                     ) : isZero(sheet.difference) ? (
                       <StatusBadge tone="success">مطابق</StatusBadge>
                     ) : (
@@ -105,6 +156,9 @@ export function SheetsCard({ batch }: { batch: HistoryDetail }) {
             </tbody>
           </table>
         </div>
+        {batch.sheets.map((sheet) => (
+          <OtherTotals key={sheet.sheet} sheet={sheet} />
+        ))}
         {odd.map((sheet) => (
           <div key={sheet.sheet} className="flex flex-col gap-1 text-sm">
             {sheet.unread_count > 0 ? (

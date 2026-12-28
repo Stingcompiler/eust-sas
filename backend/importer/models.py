@@ -70,6 +70,16 @@ class Flag(models.TextChoices):
     UNMAPPED_COLUMN = "UNMAPPED_COLUMN", "عمود بلا حساب"
 
 
+class WrittenState(models.TextChoices):
+    """خلية الإجمالي المكتوب في الورقة. ما لم يُقرأ لا يُقارن، فلا يُقال إنه مطابق."""
+
+    READ = "READ", "مقروء"
+    MISSING = "MISSING", "غير مكتوب"
+    UNREADABLE = "UNREADABLE", "لا يُقرأ"
+    # تقرير حُفظ قبل فصل المكتوب عن مجموع الأعمدة: فرقه لا يُعتمد عليه.
+    NOT_COMPARED = "NOT_COMPARED", "لم يُقارن"
+
+
 DATE_FLAGS = frozenset({Flag.DATE_SWAPPED, Flag.DATE_INFERRED, Flag.DATE_SUSPECT})
 
 

@@ -75,6 +75,61 @@ def test_written_total_that_disagrees_is_reported(tmp_path):
     assert report["written_total"] == "5550.50" and report["difference"] == "100.00"
 
 
+def _totals(tmp_path, *cells) -> dict:
+    """ورقة مارس وحركاتها 5,650.50، وصف إجمالي خلاياه: قرطاسية، صيانة، الإجمالي."""
+    rows = [*helpers.march()[:-1], [None, "الإجمالي", None, *cells]]
+    return parse(tmp_path, {"مارس": rows}, layout()).sheets[0]
+
+
+def test_written_total_is_never_replaced_by_the_sum_of_the_columns(tmp_path):
+    """المراجعة 09: عمودان مجموعهما صحيح، والإجمالي المكتوب ينقص 100. الفرق يظهر."""
+    report = _totals(tmp_path, 1550.5, 4100, 5550.5)
+    assert (report["total"], report["written_total"]) == ("5650.50", "5550.50")
+    assert (report["difference"], report["written_state"]) == ("100.00", "READ")
+    assert report["written_cell"] == "F9"
+    # مجموع الأعمدة قيمة ثالثة بمصدرها، لا بديل عن المكتوب.
+    assert (report["columns_total"], report["columns_difference"]) == ("5650.50", "0.00")
+    # خانات الإجمالي في الصفوف قيمة رابعة.
+    assert (report["rows_total"], report["rows_difference"]) == ("5650.50", "0.00")
+
+
+def test_written_total_equal_or_larger(tmp_path):
+    assert _totals(tmp_path, 1550.5, 4100, 5650.5)["difference"] == "0.00"
+    assert _totals(tmp_path, 1550.5, 4100, 5700.5)["difference"] == "-50.00"
+    # صفر مكتوب رقم يُقارن، لا خلية ناقصة.
+    zero = _totals(tmp_path, 1550.5, 4100, 0)
+    assert (zero["written_state"], zero["difference"]) == ("READ", "5650.50")
+
+
+@pytest.mark.parametrize(
+    ("cell", "state"),
+    [(None, "MISSING"), ("-", "MISSING"), ("=SUM(F3:F8)", "UNREADABLE"), ("راجع", "UNREADABLE")],
+)
+def test_a_total_that_cannot_be_compared_is_not_a_match(tmp_path, cell, state):
+    report = _totals(tmp_path, 1550.5, 4100, cell)
+    assert (report["written_total"], report["difference"]) == (None, None)
+    assert (report["written_state"], report["columns_total"]) == (state, "5650.50")
+
+
+def test_column_totals_with_an_unreadable_cell_are_not_summed(tmp_path):
+    report = _totals(tmp_path, "=SUM(D3:D8)", 4100, 5650.5)
+    assert (report["columns_total"], report["columns_difference"]) == (None, None)
+    assert report["difference"] == "0.00"
+
+
+def test_sheet_without_a_total_row_or_column(tmp_path):
+    report = parse(tmp_path, {"مارس": helpers.march()[:-1]}, layout()).sheets[0]
+    assert (report["written_state"], report["difference"]) == ("MISSING", None)
+    assert (report["rows_total"], report["rows_difference"]) == ("5650.50", "0.00")
+    rows = [row[:5] for row in helpers.march()[:-1]]
+    report = parse(tmp_path, {"مارس": rows}, layout()).sheets[0]
+    assert (report["written_state"], report["rows_total"], report["difference"]) == (
+        "MISSING",
+        None,
+        None,
+    )
+
+
 def test_unlabelled_running_total_is_not_an_entry(tmp_path):
     rows = helpers.march()[:-1] + [[None, None, None, 1550.5, 4100]]
     found = parse(tmp_path, {"مارس": rows}, layout())

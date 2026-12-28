@@ -5765,6 +5765,14 @@
       },
       "HistorySheetReport": {
         "properties": {
+          "columns_difference": {
+            "nullable": true,
+            "type": "string"
+          },
+          "columns_total": {
+            "nullable": true,
+            "type": "string"
+          },
           "difference": {
             "nullable": true,
             "type": "string"
@@ -5778,6 +5786,14 @@
           "month": {
             "nullable": true,
             "type": "integer"
+          },
+          "rows_difference": {
+            "nullable": true,
+            "type": "string"
+          },
+          "rows_total": {
+            "nullable": true,
+            "type": "string"
           },
           "sheet": {
             "type": "string"
@@ -5800,21 +5816,34 @@
           "unread_count": {
             "type": "integer"
           },
+          "written_cell": {
+            "nullable": true,
+            "type": "string"
+          },
+          "written_state": {
+            "$ref": "#/components/schemas/WrittenStateEnum"
+          },
           "written_total": {
             "nullable": true,
             "type": "string"
           }
         },
         "required": [
+          "columns_difference",
+          "columns_total",
           "difference",
           "entries",
           "formulas",
           "month",
+          "rows_difference",
+          "rows_total",
           "sheet",
           "total",
           "total_rows",
           "unread",
           "unread_count",
+          "written_cell",
+          "written_state",
           "written_total"
         ],
         "type": "object"
@@ -15419,6 +15448,16 @@
           "type"
         ],
         "type": "object"
+      },
+      "WrittenStateEnum": {
+        "description": "* `READ` - مقروء\n* `MISSING` - غير مكتوب\n* `UNREADABLE` - لا يُقرأ\n* `NOT_COMPARED` - لم يُقارن",
+        "enum": [
+          "READ",
+          "MISSING",
+          "UNREADABLE",
+          "NOT_COMPARED"
+        ],
+        "type": "string"
       },
       "YearStatusEnum": {
         "description": "* `OPEN` - مفتوحة\n* `SOFT_CLOSED` - مقفلة مبدئياً\n* `CLOSED` - مقفلة نهائياً",

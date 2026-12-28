@@ -12,7 +12,7 @@ from core.api.access import ERRORS, _valid
 from core.api.common import AttachmentRefSerializer, Cursor, MoneyField
 from core.permissions import FinancialWrite
 from importer import reading, services
-from importer.models import BatchStatus, EntryStatus, Flag
+from importer.models import BatchStatus, EntryStatus, Flag, WrittenState
 from importer.workbook import MAX_COLUMNS, SheetLayout
 from vouchers.api import AccountRefSerializer
 
@@ -68,9 +68,16 @@ class HistorySheetReportSerializer(serializers.Serializer):
     month = serializers.IntegerField(allow_null=True)
     entries = serializers.IntegerField()
     total = MoneyField()
-    # الإجمالي المكتوب في الورقة إن وُجد، والفرق بينه وبين المحسوب.
+    # الإجمالي المكتوب في خلية صف الإجمالي، والفرق: مجموع الحركات ناقص المكتوب. بلا قيمة إن لم يُقرأ.
     written_total = MoneyField(allow_null=True)
     difference = MoneyField(allow_null=True)
+    written_state = serializers.ChoiceField(choices=WrittenState.choices)
+    written_cell = serializers.CharField(allow_null=True)
+    # مجموع خلايا أعمدة البنود في صف الإجمالي، ومجموع خانات الإجمالي في صفوف الحركات.
+    columns_total = MoneyField(allow_null=True)
+    columns_difference = MoneyField(allow_null=True)
+    rows_total = MoneyField(allow_null=True)
+    rows_difference = MoneyField(allow_null=True)
     total_rows = serializers.ListField(child=serializers.IntegerField())
     formulas = serializers.IntegerField()
     unread_count = serializers.IntegerField()

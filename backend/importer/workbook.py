@@ -18,7 +18,7 @@ from openpyxl.utils.datetime import from_excel
 
 from core.errors import AppError
 from core.text import normalize_arabic
-from importer.models import Flag
+from importer.models import Flag, WrittenState
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -284,6 +284,11 @@ def clean_date(value, month: int | None, epoch) -> tuple[datetime.date | None, s
     return None, {Flag.DATE_SUSPECT}
 
 
+def _not_a_number(cell: Cell) -> bool:
+    """فيها ما ليس رقماً: نص، أو معادلة لم تُحفظ قيمتها. الفارغة والشرطة ليستا كذلك."""
+    return bool(cell.formula) or (not _blank(cell.value) and shown(cell.value) not in "-–—")
+
+
 class _SheetReader:
     def __init__(self, sheet: Sheet, layout: SheetLayout):
         self.sheet = sheet
@@ -292,8 +297,14 @@ class _SheetReader:
         self.entries: list[Found] = []
         self.sums: dict[int, Decimal] = {}
         self.total_rows: list[int] = []
+        # ثلاث قيم مستقلة، لا تحل واحدة محل أخرى: المكتوب في خلية الإجمالي، ومجموع خلايا الأعمدة في
+        # صفه، ومجموع خانات الإجمالي في صفوف الحركات.
         self.written: Decimal | None = None
+        self.written_state = WrittenState.MISSING
+        self.written_cell: str | None = None
+        self.written_columns: Decimal | None = None
         self.written_rows: Decimal | None = None
+        self.rows_unread = False
         self.unread: list[dict] = []
         self.formulas = 0
         self.last_date: datetime.date | None = None
@@ -348,15 +359,15 @@ class _SheetReader:
                 if amount:
                     amounts[column] = amount
                     formulas += bool(cell.formula)
-            elif cell.formula or (not _blank(cell.value) and shown(cell.value) not in "-–—"):
+            elif _not_a_number(cell):
                 text = shown(cell.value) or "معادلة بلا قيمة محفوظة"
                 unread.append({"cell": f"{get_column_letter(column)}{row}", "text": text[:80]})
         raw = self.sheet.cell(row, layout.date_column).value
         text = shown(self.sheet.cell(row, layout.description_column).value)
         if self._is_total(row, amounts, bare=_blank(raw) and not text and bool(amounts)):
             self.total_rows.append(row)
-            written = _number(self.sheet.cell(row, self.total_column).value)
-            self.written = sum(amounts.values(), ZERO) if amounts else written
+            self._read_written(row)
+            self.written_columns = sum(amounts.values(), ZERO) if amounts and not unread else None
             return
         self.unread += unread
         self.formulas += formulas
@@ -389,20 +400,50 @@ class _SheetReader:
                     flags=set(flags),
                 )
             )
-        side = _number(self.sheet.cell(row, self.total_column).value)
-        if side is not None:
-            self.written_rows = (self.written_rows or ZERO) + side
+        side = self.sheet.cell(row, self.total_column)
+        value = _number(side.value)
+        if value is not None:
+            self.written_rows = (self.written_rows or ZERO) + value
+        elif _not_a_number(side):
+            self.rows_unread = True
+
+    def _read_written(self, row: int) -> None:
+        """خلية الإجمالي في صف الإجمالي. خلية فارغة أو لا تُقرأ ليست صفراً، فلا تُقارن."""
+        self.written, self.written_state, self.written_cell = None, WrittenState.MISSING, None
+        if self.total_column is None:
+            return
+        cell = self.sheet.cell(row, self.total_column)
+        self.written = _number(cell.value)
+        if self.written is not None:
+            self.written_state = WrittenState.READ
+        elif _not_a_number(cell):
+            self.written_state = WrittenState.UNREADABLE
+        else:
+            return
+        self.written_cell = f"{get_column_letter(self.total_column)}{row}"
 
     def report(self) -> dict:
         total = sum(self.sums.values(), ZERO)
-        written = self.written if self.written is not None else self.written_rows
+
+        def compared(name: str, value: Decimal | None) -> dict:
+            """القيمة وفرق مجموع الحركات عنها. ما لا يُقرأ لا فرق له."""
+            return {
+                f"{name}_total": None if value is None else str(value),
+                f"{name}_difference": None if value is None else str(total - value),
+            }
+
+        written = compared("written", self.written)
         return {
             "sheet": self.sheet.name,
             "month": self.month,
             "entries": len(self.entries),
             "total": str(total),
-            "written_total": None if written is None else str(written),
-            "difference": None if written is None else str(total - written),
+            "written_total": written["written_total"],
+            "difference": written["written_difference"],
+            "written_state": self.written_state.value,
+            "written_cell": self.written_cell,
+            **compared("columns", self.written_columns),
+            **compared("rows", None if self.rows_unread else self.written_rows),
             "total_rows": self.total_rows,
             "formulas": self.formulas,
             "unread_count": len(self.unread),
