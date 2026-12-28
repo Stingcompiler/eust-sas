@@ -205,7 +205,7 @@ function EditAccount({ account }: { account: Account }) {
         )}
       </Field>
       {account.budget_linkable ? (
-        <BudgetLinkField draft={draft} onChange={change} error={errors.budget_item?.[0]} />
+        <BudgetLinkField existing draft={draft} onChange={change} error={errors.budget_item?.[0]} />
       ) : null}
       {account.flags_locked ? null : (
         <SpendFields

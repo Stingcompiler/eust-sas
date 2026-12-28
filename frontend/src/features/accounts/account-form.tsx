@@ -48,17 +48,24 @@ export function BudgetLinkField({
   draft,
   onChange,
   error,
+  existing = false,
 }: {
   draft: AccountDraft
   onChange: Change
   error?: string
+  /** حساب قائم: ما ثبت له عند اعتماد موازنة السنة، بنداً كان أو إعفاءً، لا يتغير فيها (R49). */
+  existing?: boolean
 }) {
   const template = useBudgetItems()
   return (
     <Field
       label="بند الموازنة"
       error={error}
-      hint="يسري على ما يُرحَّل بعد الحفظ. ما رُحِّل يبقى على بنده."
+      hint={
+        existing
+          ? "إن اعتُمدت موازنة السنة بقي الحساب فيها على بنده أو إعفائه وقت الاعتماد، وسرى التغيير من موازنة السنة التالية."
+          : "يسري على ما يُرحَّل بعد الحفظ."
+      }
     >
       {(props) => (
         <Select {...props} value={draft.link} onChange={(e) => onChange({ link: e.target.value })}>
