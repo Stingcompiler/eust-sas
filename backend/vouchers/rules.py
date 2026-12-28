@@ -370,8 +370,8 @@ def problems(
 
 def _common(draft: Draft) -> list[Problem]:
     found = []
-    # R4: بيان لا يقل عن خمسة أحرف بعد حذف الفراغات.
-    if len(draft.description.strip()) < 5:
+    # R4: بيان لا يقل عن خمسة أحرف بعد حذف الفراغات كلها، لا ما في طرفيه وحده. النص يُحفظ بفواصله.
+    if len("".join(draft.description.split())) < 5:
         found.append(
             Problem(
                 "DESCRIPTION_TOO_SHORT",

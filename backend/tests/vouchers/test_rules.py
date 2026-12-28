@@ -29,7 +29,7 @@ from tests.vouchers.flow import (
     swap_roles,
 )
 from vouchers import present, rules, services
-from vouchers.models import JournalPurpose, VoucherStatus, VoucherType
+from vouchers.models import JournalPurpose, Voucher, VoucherStatus, VoucherType
 from workflow.paths import Station
 
 DAY = datetime.timedelta(days=1)
@@ -71,6 +71,29 @@ def test_R4_description_shorter_than_five_letters_is_refused_at_save(office, tex
             office.fm,
             journal_body(YEAR_END, [], description=text, effective_date=time.today()),
         )
+
+
+@pytest.mark.parametrize("text", ["أ ب ج", "أب جد", "أ  ب   ج", "أ ب\tج د"])
+def test_R4_spaces_inside_the_description_do_not_count_toward_five_letters(office, text):
+    """المراجعة 11: «أ ب ج» ثلاثة أحرف، والفراغان بينها ليسا حرفين."""
+    with refused("DESCRIPTION_TOO_SHORT"):
+        services.create_voucher(office.clerk, payment_body(description=text))
+    saved = draft_payment(office.clerk)
+    with refused("DESCRIPTION_TOO_SHORT"):
+        services.update_voucher(office.clerk, saved.pk, payment_body(description=text))
+    # والإرسال يعيد الفحص: مسودة قديمة ببيان قصير لا تُرسل.
+    Voucher.objects.filter(pk=saved.pk).update(description=text)
+    attach(office.clerk, saved)
+    with refused("DESCRIPTION_TOO_SHORT"):
+        services.submit(office.clerk, saved.pk)
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"), [("أوراق", "أوراق"), ("شراء ورق", "شراء ورق"), (" أ ب ج د هـ ", "أ ب ج د هـ")]
+)
+def test_R4_exactly_five_letters_pass_and_the_text_keeps_its_spaces(office, text, kept):
+    voucher = services.create_voucher(office.clerk, payment_body(description=text))
+    assert voucher.description == kept
 
 
 def test_R4_description_of_five_letters_is_accepted_and_kept_trimmed(office):
