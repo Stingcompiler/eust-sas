@@ -81,6 +81,11 @@ test("a_past_year_file_is_previewed_then_parsed", async ({ browser }) => {
   await expect(row(page, report, "أبريل")).toContainText("500.00")
   await expect(row(page, report, "أبريل")).toContainText("600.00")
   await expect(row(page, report, "أبريل")).toContainText("100.00")
+  // مجموع الأعمدة لا يحل محل الإجمالي المكتوب: يُذكر بمصدره وفرقه، ولا يُذكر لورقة لا فرق فيها.
+  const columns = page.getByRole("listitem").filter({ hasText: "مجموع خلايا الأعمدة" })
+  await expect(columns).toHaveCount(1)
+  await expect(columns).toContainText("(الصف 4): 450.00")
+  await expect(columns).toContainText("50.00")
   await page.getByText(/ورقة «أبريل»: خلايا لم تُقرأ/).click()
   await expect(page.getByText("كما سبق")).toBeVisible()
   await page.context().close()
