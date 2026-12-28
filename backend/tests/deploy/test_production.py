@@ -95,6 +95,82 @@ def test_production_env_is_complete_random_and_private(tmp_path):
     Vapid02.from_string(values["PUSH_KEY"])
 
 
+# ---------- ترتيب النشر (المراجعة 06) ----------
+
+# docker زائف: يكتب ما طُلب منه، ويفشل عند أمر ينتهي بـ FAIL، ويعيد RUNNING للخدمات العاملة.
+_FAKE_DOCKER = """#!/bin/sh
+echo "$*" >> "$CALLS"
+case "$*" in *" ps "*) printf '%s' "$RUNNING" ;; esac
+[ -z "$FAIL" ] || case "$*" in *"$FAIL") exit 1 ;; esac
+exit 0
+"""
+
+
+def _deploy(tmp_path, *, running: str, fail: str = "") -> tuple[int, list[str]]:
+    for folder in ("scripts", "bin"):
+        (tmp_path / folder).mkdir()
+    shutil.copy(ROOT / "scripts/deploy.sh", tmp_path / "scripts/deploy.sh")
+    (tmp_path / ".env").touch()
+    docker = tmp_path / "bin/docker"
+    docker.write_text(_FAKE_DOCKER, encoding="utf-8")
+    docker.chmod(0o755)
+    calls = tmp_path / "calls"
+    done = subprocess.run(
+        [tmp_path / "scripts/deploy.sh", "abc"],
+        env={
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "RUNNING": running,
+            "FAIL": fail,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode, calls.read_text(encoding="utf-8").splitlines()
+
+
+def _at(calls: list[str], text: str) -> int:
+    return next((n for n, call in enumerate(calls) if text in call), -1)
+
+
+@pytest.mark.parametrize(
+    "running", ["backend\nworker\ndb\nnginx\n", "backend\ndb\nnginx\n", "db\n", ""]
+)
+def test_deploy_never_migrates_before_a_backup_whatever_was_running(tmp_path, running):
+    """العامل المتوقف لا يُسقط النسخة: الأمر نفسه يعرف التركيب الأول من حال القاعدة."""
+    code, calls = _deploy(tmp_path, running=running)
+    assert code == 0
+    stop, take = _at(calls, "stop"), _at(calls, "backup_now")
+    migrate = next(n for n, call in enumerate(calls) if call.endswith("run --rm maintenance"))
+    assert -1 < stop < take < migrate < _at(calls, "up -d --remove-orphans")
+    assert "backend" in calls[stop] and "worker" in calls[stop]
+    # النسخة من الصورة الجديدة، لا من عامل على الإصدار السابق.
+    assert "run --rm maintenance" in calls[take]
+
+
+@pytest.mark.parametrize(
+    ("running", "back"),
+    [("backend\nworker\ndb\n", "start backend worker"), ("backend\ndb\n", "start backend")],
+)
+def test_deploy_without_a_backup_changes_nothing_and_brings_the_services_back(
+    tmp_path, running, back
+):
+    code, calls = _deploy(tmp_path, running=running, fail="backup_now")
+    assert code != 0
+    assert not any(call.endswith("run --rm maintenance") for call in calls)
+    assert _at(calls, "remove-orphans") == -1
+    assert calls[-1].endswith(back)
+
+
+def test_deploy_leaves_the_old_services_stopped_when_the_migration_fails(tmp_path):
+    """قاعدة قد تكون رُحّل بعضها: الإصدار السابق لا يعمل عليها. الرجوع بالدليل."""
+    code, calls = _deploy(tmp_path, running="backend\nworker\ndb\n", fail="run --rm maintenance")
+    assert code != 0
+    assert _at(calls, "backup_now") > -1 and _at(calls, "remove-orphans") == -1
+    assert not any(" start " in call for call in calls)
+
+
 def test_env_behind_a_front_server_names_the_local_port_and_no_certificate(tmp_path):
     done = _env_file(tmp_path, "proxy", "finance.example.test", "8600")
     assert done.returncode == 0, done.stderr

@@ -412,26 +412,152 @@ def test_R63_the_application_refuses_to_start_with_the_owner_role(monkeypatch):
         call_command("check_runtime_role")
 
 
-# ---------- أمر الخادم قبل التحديث ----------
+# ---------- أمر الخادم قبل التحديث (المراجعة 06) ----------
+
+
+@needs_tools
+def test_backup_before_a_deploy_holds_what_was_written_after_an_older_snapshot(
+    committed_db, django_db_blocker, settings, tmp_path, monkeypatch
+):
+    """لقطة قديمة تعذر نقلها ما زالت "جارية"، ثم رُحّل سند وأُرفق ملف: نقطة الرجوع تحملهما."""
+    settings.BACKUP_KEY = "مفتاح-الاختبار"
+    settings.BACKUP_TARGET = str(tmp_path / "outside")
+    with django_db_blocker.unblock():
+        people = _people()
+        scenario.go_live(people)
+        scenario.opening_entry(people)
+        scenario.budget(people)
+        scenario.step_a(people)
+        sending = backup.send
+
+        def unreachable(tick):
+            raise backup.ExternalError("انقطع نقل النسخة إلى الوجهة الخارجية.")
+
+        monkeypatch.setattr(backup, "send", unreachable)
+        old = backup_service.request(people.admin)
+        _run_jobs()
+        old.refresh_from_db()
+        assert old.status == BackupStatus.RUNNING and old.snapshot and old.error
+        monkeypatch.setattr(backup, "send", sending)
+
+        scenario.step_b(people)
+        stored = attachments.store(people.clerk, SimpleUploadedFile("فاتورة.pdf", PDF_BYTES))
+        before = _trial("default")
+
+        out = StringIO()
+        call_command("backup_now", stdout=out)
+        assert old.snapshot[:8] not in out.getvalue()
+        taken = BackupRun.objects.first()
+        assert taken.pk != old.pk and taken.snapshot[:8] in out.getvalue()
+        assert (taken.status, taken.external_at is not None) == (BackupStatus.DONE, True)
+        assert taken.taken_at > old.taken_at
+
+        settings.FILES_DIR = tmp_path / "new-server-files"
+        with _empty_database() as name:
+            call_command("restore_backup", taken.snapshot, stdout=out)
+            for alias in ("default", "owner"):
+                connections[alias].close()
+                connections[alias].settings_dict["NAME"] = name
+            assert _trial("default") == before
+            assert audit.verify_chain() == []
+            assert attachments.path_for(stored.sha256).read_bytes() == PDF_BYTES
+
+
+@needs_tools
+def test_backup_before_a_deploy_needs_no_worker_and_leaves_the_transfer_to_it(
+    committed_db, django_db_blocker, settings, tmp_path, monkeypatch
+):
+    """العامل متوقف: النسخة تؤخذ. والوجهة منقطعة: النسخة على الخادم تكفي، ويكمل العامل نقلها."""
+    settings.BACKUP_KEY = "مفتاح-الاختبار"
+    settings.BACKUP_TARGET = str(tmp_path / "outside")
+    with django_db_blocker.unblock():
+        _people()
+        sending = backup.send
+
+        def unreachable(tick):
+            raise backup.ExternalError("انقطع نقل النسخة إلى الوجهة الخارجية.")
+
+        monkeypatch.setattr(backup, "send", unreachable)
+        out, err = StringIO(), StringIO()
+        call_command("backup_now", stdout=out, stderr=err)
+        run = BackupRun.objects.get()
+        assert run.snapshot[:8] in out.getvalue() and "الخارجية" in err.getvalue()
+        assert (run.status, run.external_at) == (BackupStatus.RUNNING, None)
+        monkeypatch.setattr(backup, "send", sending)
+        _run_jobs()
+        run.refresh_from_db()
+        assert run.status == BackupStatus.DONE and run.external_at is not None
+        assert BackupRun.objects.count() == 1
+
+
+@needs_tools
+def test_backup_before_a_deploy_is_refused_while_someone_can_still_write(
+    committed_db, django_db_blocker, settings, monkeypatch
+):
+    settings.BACKUP_KEY = "مفتاح-الاختبار"
+    with django_db_blocker.unblock():
+        people = _people()
+        # خدمة ما زالت متصلة بدور التشغيل: قد تكتب بعد اللقطة.
+        with (
+            backup._connect("default"),
+            pytest.raises(CommandError, match="ما زال متصلاً"),
+        ):
+            call_command("backup_now", wait=1)
+        assert not BackupRun.objects.exists()
+
+        # كتابة وقعت أثناء الأخذ على اتصال قصير: اللقطة ليست آخر ما في النظام.
+        taking = backup.take
+
+        def interrupted(tick):
+            taken = taking(tick)
+            UserFactory(username="late", role=Role.VIEWER)
+            with transaction.atomic():
+                audit.record(action="TEST", object_type="User", object_id=1, user=people.admin)
+            return taken
+
+        monkeypatch.setattr(backup, "take", interrupted)
+        with pytest.raises(CommandError, match="أثناء أخذ النسخة"):
+            call_command("backup_now")
+
+
+@needs_tools
+def test_backup_before_a_deploy_ends_at_its_time_limit(
+    committed_db, django_db_blocker, settings, monkeypatch
+):
+    settings.BACKUP_KEY = "مفتاح-الاختبار"
+    monkeypatch.setattr(backup, "TICK_SECONDS", 0.001)
+    with django_db_blocker.unblock():
+        _people()
+        with pytest.raises(CommandError, match="المهلة"):
+            call_command("backup_now", timeout=0)
+
+
+def test_backup_before_the_first_install_has_nothing_to_take(
+    committed_db, django_db_blocker, settings
+):
+    """قاعدة بلا جدول: تركيب أول، يمر بلا نسخة. وقاعدة لا يُعرف حالها توقف التحديث."""
+    settings.BACKUP_KEY = "مفتاح-الاختبار"
+    with django_db_blocker.unblock(), _empty_database() as name:
+        connections["default"].close()
+        connections["default"].settings_dict["NAME"] = name
+        out = StringIO()
+        call_command("backup_now", stdout=out)
+        assert "تركيب أول" in out.getvalue()
+
+        # جداول فيها مستخدم وينقصها ما سواه: ليست تركيباً أول ولا نظاماً مكتملاً.
+        with connections["owner"].cursor() as cursor:
+            cursor.execute("CREATE TABLE core_user (id int); INSERT INTO core_user VALUES (1)")
+            cursor.execute("GRANT SELECT ON core_user TO PUBLIC")
+        with pytest.raises(CommandError, match="تعذر تحديد"):
+            call_command("backup_now")
+
+        connections["default"].settings_dict["NAME"] = f"{name}_missing"
+        with pytest.raises(CommandError, match="تعذر الاتصال"):
+            call_command("backup_now")
 
 
 @db
-def test_backup_now_waits_for_the_worker_and_reports(fake, staff, settings, monkeypatch):
-    from core.management.commands import backup_now
-
-    # العامل عملية أخرى: ينفّذ أثناء انتظار الأمر.
-    monkeypatch.setattr(backup_now, "sleep", lambda seconds: _run_jobs())
-    out = StringIO()
-    call_command("backup_now", stdout=out)
-    assert "aaaaaaaa" in out.getvalue()
-
-    def broken(tick):
-        raise backup.BackupError("القرص ممتلئ.")
-
-    monkeypatch.setattr(backup, "take", broken)
-    monkeypatch.setattr(jobs.time, "now", _hurrying(jobs.time.now))
-    with pytest.raises(CommandError, match="القرص ممتلئ"):
-        call_command("backup_now")
+def test_backup_before_a_deploy_needs_its_key(staff, settings):
     settings.BACKUP_KEY = ""
     with pytest.raises(CommandError, match="BACKUP_KEY"):
         call_command("backup_now")

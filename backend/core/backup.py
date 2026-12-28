@@ -15,9 +15,10 @@ import subprocess
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 import psycopg
 from django.conf import settings
@@ -55,6 +56,8 @@ class Taken:
     snapshot: str
     database_bytes: int
     files_count: int
+    # بصمة ما في اللقطة.
+    facts: dict[str, str] = field(default_factory=dict)
 
 
 def _idle() -> None:
@@ -285,6 +288,7 @@ def take(tick: Tick = _idle) -> Taken:
             snapshot=_snapshot_id(out),
             database_bytes=(staging / DUMP).stat().st_size,
             files_count=int(manifest["facts"]["attachments"]),
+            facts=manifest["facts"],
         )
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -310,6 +314,68 @@ def send(tick: Tick = _idle) -> None:
         message="انقطع نقل النسخة إلى الوجهة الخارجية.",
         tick=tick,
     )
+
+
+# ---------- قبل التحديث (scripts/deploy.sh) ----------
+
+
+def first_install() -> bool:
+    """قاعدة لم يُدخل فيها شيء بعد: بلا جداول، أو توقف ترحيلها الأول قبل أول مستخدم.
+
+    ما عدا ذلك نظام قائم. وقاعدة لا يُعرف حالها خطأ: لا يُفترض أنها فارغة.
+    """
+    try:
+        with _connect("default") as connection:
+            names = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                )
+            }
+            if not names:
+                return True
+            if {"core_auditlog", "ledger_journalline", "vouchers_voucher"} <= names:
+                return False
+            if "core_user" not in names:
+                return True
+            if connection.execute("SELECT count(*) FROM core_user").fetchone()[0] == 0:
+                return True
+    except psycopg.OperationalError as error:
+        raise BackupError("تعذر الاتصال بقاعدة البيانات، فلا يُعرف ما فيها.") from error
+    except psycopg.Error as error:
+        raise BackupError("تعذر تحديد حال قاعدة البيانات.") from error
+    raise BackupError("تعذر تحديد حال قاعدة البيانات: فيها مستخدمون وتنقصها جداول.")
+
+
+def wait_for_writers(seconds: float) -> None:
+    """ينتظر انتهاء كل اتصال آخر بدوري النظام: ما بقي متصلاً قد يكتب بعد اللقطة."""
+    connections.close_all()
+    users = [connections[alias].settings_dict["USER"] for alias in settings.DATABASES]
+    deadline = monotonic() + seconds
+    with _connect("default", autocommit=True) as connection:
+        while True:
+            others = connection.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND usename = ANY(%s) AND pid <> pg_backend_pid()",
+                [users],
+            ).fetchone()[0]
+            if not others:
+                return
+            if monotonic() >= deadline:
+                raise BackupError(
+                    "ما زال متصلاً بقاعدة البيانات من قد يكتب فيها. أوقف backend و worker أولاً."
+                )
+            sleep(0.5)
+
+
+def confirm_latest(taken: Taken, started: datetime) -> None:
+    """اللقطة في مخزن الخادم، أُخذت بعد `started`، ولم يُكتب في النظام شيء بعدها."""
+    found = local().snapshots(taken.snapshot)
+    if not found or datetime.fromisoformat(found[-1]["time"]) < started:
+        raise BackupError("لم يُعثر على النسخة الجديدة في مخزن الخادم.")
+    with _connect("default") as connection:
+        if facts(connection) != taken.facts:
+            raise BackupError("كُتب في النظام أثناء أخذ النسخة، فليست آخر ما فيه.")
 
 
 # ---------- الاستعادة ----------

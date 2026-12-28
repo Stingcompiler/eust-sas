@@ -4,16 +4,20 @@
 ساعة حتى يأتي يوم جديد بنسخته.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from time import monotonic
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
 
 from core import audit, authority, backup, jobs, notify, time
 from core.errors import AppError
 from core.models import AuditLog, BackupRun, BackupStatus, Job, Notification, User
 from core.roles import Role
+
+log = logging.getLogger("core.backup")
 
 JOB = "core.backup"
 STALE_AFTER = timedelta(hours=48)
@@ -110,12 +114,70 @@ def request(user: User, *, ip: str | None = None) -> BackupRun:
         return _start(user, ip)
 
 
-def request_from_server() -> BackupRun:
-    """نسخة قبل التحديث (scripts/deploy.sh): الجارية إن وُجدت، وإلا فجديدة. يأخذها العامل."""
-    with transaction.atomic():
-        audit.lock()
-        running = BackupRun.objects.filter(status=BackupStatus.RUNNING).first()
-        return running or _start(None)
+@dataclass(frozen=True)
+class BeforeDeploy:
+    snapshot: str
+    # سبب عدم وصولها الوجهة الخارجية. فارغ: وصلت، أو لا وجهة مضبوطة.
+    external_error: str
+    # هل سُجّلت في شاشة النسخ.
+    logged: bool
+
+
+def take_before_deploy(*, wait: float, timeout: float) -> BeforeDeploy | None:
+    """نسخة قبل التحديث، تُؤخذ هنا لا في طابور العامل. None: تركيب أول لا شيء فيه يُنسخ.
+
+    العامل قد يكون متوقفاً أو على الإصدار السابق، وقد تكون عنده نسخة أقدم من آخر سند ينتظر نقلها.
+    فالمطلوب لقطة هذا التحديث نفسه: بعد أن يتوقف كل من يكتب، ويُتحقق من المخزن أنها آخر ما في النظام.
+
+    يعمل بكود الإصدار الجديد على جداول السابق قبل ترحيلها: الأخذ والتحقق بلا نماذج Django.
+    """
+    if backup.first_install():
+        return None
+    deadline = monotonic() + timeout
+
+    def tick() -> None:
+        if monotonic() >= deadline:
+            raise backup.BackupError("انتهت المهلة قبل أن تكتمل النسخة.")
+
+    backup.wait_for_writers(wait)
+    started = time.now()
+    taken = backup.take(tick)
+    backup.confirm_latest(taken, started)
+
+    external_at, problem = None, ""
+    if backup.external():
+        try:
+            backup.send(tick)
+            external_at = time.now()
+        except backup.BackupError as error:
+            # نقطة الرجوع على الخادم. لا يطول التوقف بوجهة منقطعة: يكمل العامل نقلها بعد التشغيل.
+            problem = str(error)
+    try:
+        with transaction.atomic():
+            audit.lock()
+            run = BackupRun.objects.create(
+                status=BackupStatus.RUNNING if problem else BackupStatus.DONE,
+                snapshot=taken.snapshot,
+                taken_at=started,
+                finished_at=None if problem else time.now(),
+                external_at=external_at,
+                database_bytes=taken.database_bytes,
+                files_count=taken.files_count,
+                error=problem,
+            )
+            audit.record(
+                action="BACKUP_BEFORE_DEPLOY",
+                object_type="Backup",
+                object_id=run.pk,
+                after={"snapshot": run.snapshot[:12], "external": external_at is not None},
+            )
+            if problem:
+                jobs.enqueue(JOB, {"run": run.pk})
+    except DatabaseError:
+        # جدول السجل نفسه ينتظر ترحيل هذا التحديث. النسخة محفوظة ومؤكدة، ولا يوقفها سطر سجلها.
+        log.exception("backup taken before deploy but not logged")
+        return BeforeDeploy(taken.snapshot, problem, logged=False)
+    return BeforeDeploy(taken.snapshot, problem, logged=True)
 
 
 @jobs.daily

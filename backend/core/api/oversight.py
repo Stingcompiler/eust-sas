@@ -63,6 +63,7 @@ ACTION_LABELS = {
     "ORG_LOGO_REMOVED": "إزالة شعار المؤسسة",
     "BACKUP_REQUESTED": "طلب نسخة احتياطية",
     "BACKUP_DONE": "نسخة احتياطية ناجحة",
+    "BACKUP_BEFORE_DEPLOY": "نسخة احتياطية قبل تحديث النظام",
     "BACKUP_FAILED": "فشل نسخة احتياطية",
     "RESTORE_REHEARSED": "تجربة استعادة ناجحة",
     "SYSTEM_UPDATED": "تشغيل بناء جديد",

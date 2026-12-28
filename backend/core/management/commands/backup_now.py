@@ -1,31 +1,42 @@
-from time import monotonic, sleep
-
 from django.core.management.base import BaseCommand, CommandError
 
-from core import backup_service
-from core.models import BackupStatus
+from core import backup, backup_service
 
 
 class Command(BaseCommand):
-    help = "يطلب نسخة احتياطية من العامل وينتظرها. يفشل إن لم تُحفظ نسخة على الخادم."
+    help = (
+        "نسخة احتياطية قبل التحديث، وbackend و worker متوقفان (scripts/deploy.sh). "
+        "يفشل إن لم يثبت أنها آخر ما في النظام."
+    )
+    # يعمل قبل أن توجد جداول.
+    requires_system_checks = []
 
     def add_arguments(self, parser):
-        parser.add_argument("--timeout", type=int, default=3600, help="أقصى انتظار بالثواني.")
+        parser.add_argument(
+            "--wait", type=float, default=60, help="أقصى انتظار لانتهاء ما بدأ من كتابة، بالثواني."
+        )
+        parser.add_argument("--timeout", type=float, default=3600, help="أقصى مدة بالثواني.")
 
     def handle(self, *args, **options):
-        if not backup_service.configured():
-            raise CommandError("BACKUP_KEY غير مضبوط، فلا تُؤخذ نسخة.")
-        run = backup_service.request_from_server()
-        deadline = monotonic() + options["timeout"]
-        while run.status == BackupStatus.RUNNING:
-            if run.snapshot and run.error:
-                # على الخادم، والعامل يعيد نقلها إلى الوجهة الخارجية وحده.
-                self.stderr.write(f"النسخة على الخادم وحده الآن: {run.error}")
-                break
-            if monotonic() >= deadline:
-                raise CommandError("لم تنته النسخة في المهلة. هل العامل يعمل؟")
-            sleep(1)
-            run.refresh_from_db()
-        if run.status == BackupStatus.FAILED:
-            raise CommandError(f"فشلت النسخة: {run.error}")
-        self.stdout.write(f"أُخذت النسخة {run.snapshot[:8]}.")
+        try:
+            if not backup_service.configured():
+                raise CommandError("BACKUP_KEY غير مضبوط، فلا تُؤخذ نسخة.")
+            done = backup_service.take_before_deploy(
+                wait=options["wait"], timeout=options["timeout"]
+            )
+        except backup.BackupError as error:
+            raise CommandError(str(error)) from error
+        if done is None:
+            self.stdout.write("تركيب أول: قاعدة البيانات فارغة، ولا شيء يُنسخ.")
+            return
+        self.stdout.write(f"على الخادم: أُخذت النسخة {done.snapshot[:8]}، وفيها آخر ما كُتب.")
+        if done.external_error:
+            self.stderr.write(
+                f"الوجهة الخارجية: لم تصلها بعد. {done.external_error} يكمل العامل نقلها."
+            )
+        elif backup.external():
+            self.stdout.write("الوجهة الخارجية: وصلتها.")
+        else:
+            self.stderr.write("الوجهة الخارجية: غير مضبوطة. النسخة على الخادم وحده.")
+        if not done.logged:
+            self.stderr.write("لم تُسجَّل في شاشة النسخ: جدولها ينتظر ترحيل هذا التحديث.")

@@ -82,7 +82,9 @@ jobs:
           docker compose run -d --no-deps --name site -e SITE_TLS=off -p 127.0.0.1:8080:80 nginx
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 -H 'Host: example.test' http://127.0.0.1:8080/api/healthz/
           curl -fsS -H 'Host: example.test' http://127.0.0.1:8080/ | grep -q '<html'
-      - run: docker compose exec -T worker python manage.py backup_now
+      # كما في scripts/deploy.sh: الكتابة متوقفة، والنسخة من خدمة الصيانة.
+      - run: docker compose stop --timeout 60 backend worker
+      - run: docker compose run --rm maintenance python manage.py backup_now
       - run: docker compose run --rm maintenance python manage.py restore_backup --rehearse
       - if: failure()
         run: docker compose logs --tail 200
