@@ -422,6 +422,8 @@ def decide_budget(
     control.ensure_lines(budget, BudgetItem.objects.values_list("pk", flat=True))
     budget.status = BudgetStatus.APPROVED
     budget.confirmed_by, budget.confirmed_at = actor, time.now()
+    # والمعفى لحظتها يُسجَّل: يبقى بلا بند في هذه السنة ولو رُبط بعدها.
+    mapping.record_exemptions(budget)
     reserve = _reserve_line(budget)
     earmark = reserve.ceiling - reserve.pre_golive_transfer if reserve is not None else ZERO
     if earmark > 0:

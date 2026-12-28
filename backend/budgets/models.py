@@ -152,7 +152,7 @@ class BudgetLine(Timestamped):
 
 
 class BudgetAccountMap(models.Model):
-    """ربط الحسابات بالبنود لموازنة بعينها (R49). يُثبَّت عند اعتمادها، وبعده يُضاف حساب ولا يُغيَّر."""
+    """ربط الحسابات بالبنود لموازنة بعينها (R49). يُثبَّت عند اعتمادها، وبعده يُضاف حساب جديد وحده."""
 
     budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="account_map")
     account = models.ForeignKey("accounts.Account", on_delete=models.PROTECT, related_name="+")
@@ -161,6 +161,24 @@ class BudgetAccountMap(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["budget", "account"], name="budgetmap_account_unique")
+        ]
+
+
+class BudgetExemptAccount(models.Model):
+    """حساب كان معفى من الموازنة لحظة اعتمادها (R49، القسم 12.1).
+
+    الخريطة لا تحمل صفاً للمعفى، فغيابه عنها لا يميّزه من حساب استُحدث بعد الاعتماد. هذا الصف
+    يميّزه: المعفى عند الاعتماد يبقى بلا بند في سنتها ولو رُبط بعدها، وربطه يسري على الموازنة التالية.
+    """
+
+    budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="exempt_accounts")
+    account = models.ForeignKey("accounts.Account", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["budget", "account"], name="budgetexempt_account_unique"
+            )
         ]
 
 

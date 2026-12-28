@@ -1,16 +1,18 @@
 """الموازنة السنوية: إدخال الوكيل، تأكيد العميد، خريطة الحسابات، وما قبل بدء التشغيل (القسم 12.1)."""
 
+import importlib
 from decimal import Decimal
 
 import pytest
 
-from accounts import fiscal_service
+from accounts import chart_service, fiscal_service
 from accounts.models import Account
 from budgets import budget_service, mapping
 from budgets.models import BudgetAccountMap, BudgetStatus, Commitment, CommitmentStatus
 from core import time
 from core.errors import AppError
 from core.invariants import check_all
+from core.roles import Permission
 from ledger import balances
 from ledger.models import JournalEntry
 from tests.budgets.helpers import (
@@ -25,7 +27,7 @@ from tests.budgets.helpers import (
     reserve_available,
     reserve_item,
 )
-from tests.factories import account
+from tests.factories import account, entry, grant, line
 from tests.vouchers.flow import (
     advance,
     attach,
@@ -226,19 +228,124 @@ def test_R49_remapping_an_account_takes_effect_in_next_years_budget_only(desk, i
     assert BudgetAccountMap.objects.get(budget=budget, account=target).item == old
 
 
-def test_R49_account_added_after_approval_joins_the_approved_map(desk):
+def _chart(people):
+    if not people.fm.permission_grants.filter(permission=Permission.MANAGE_CHART).exists():
+        grant(people.fm, Permission.MANAGE_CHART)
+    return people.fm
+
+
+def _set_link(people, target, *, to=None, exempt=False):
+    """الربط كما يغيّره حامل الصلاحية من شاشة الشجرة."""
+    return chart_service.update_account(
+        _chart(people),
+        target.pk,
+        name=target.name,
+        payment_class=target.payment_class,
+        requires_payee=target.requires_payee,
+        requires_attachment=target.requires_attachment,
+        budget_item_id=to.pk if to is not None else None,
+        budget_exempt=exempt,
+    )
+
+
+def _mapped(budget, target):
+    row_ = BudgetAccountMap.objects.filter(budget=budget, account=target).first()
+    return row_.item if row_ is not None else None
+
+
+def test_R49_account_exempt_at_approval_stays_exempt_until_the_next_budget(desk, invariants_hold):
+    """قرار المالك في المراجعة 10: بعد الاعتماد يُضاف حساب جديد فقط (القسم 12.1)."""
+    exempt, linked = account("54211"), account("54202")
+    assert exempt.budget_exempt
     budget = approved_budget(desk)
-    # حساب لم يكن في الخريطة (كان معفى) يُربط بعد الاعتماد: يُضاف، ولا يُغيَّر ربط قائم.
-    target = account("54211")
-    assert not BudgetAccountMap.objects.filter(budget=budget, account=target).exists()
-    target.budget_exempt, target.budget_item = False, item_of("54201")
-    target.save()
-    mapping.account_changed(target)
-    assert BudgetAccountMap.objects.get(budget=budget, account=target).item == item_of("54201")
-    target.budget_item = item_of("54202")
-    target.save()
-    mapping.account_changed(target)
-    assert BudgetAccountMap.objects.get(budget=budget, account=target).item == item_of("54201")
+    year = budget.fiscal_year
+    kept, other = item_of("54202"), item_of("54201")
+    assert (_mapped(budget, exempt), _mapped(budget, linked)) == (None, kept)
+
+    # المعفى عند الاعتماد يُربط بعده: الربط يُحفظ على الحساب، وسنته المعتمدة لا تأخذه.
+    exempt = _set_link(desk, exempt, to=other)
+    assert (exempt.budget_exempt, exempt.budget_item) == (False, other)
+    assert _mapped(budget, exempt) is None
+    assert mapping.item_for(exempt, year) is None
+    posted = entry(desk.fm, [line("54211", 400, 0), line("11104", 0, 400)], source="PAYMENT")
+    assert posted.lines.get(account=exempt).budget_item_id is None
+    assert position(other.code).spent == D("0")
+    # ولو عُدّل ربطه مرة أخرى أو أُعيد إعفاؤه.
+    _set_link(desk, exempt, exempt=True)
+    exempt = _set_link(desk, exempt, to=kept)
+    assert _mapped(budget, exempt) is None
+
+    # القائم المربوط يحتفظ بربطه.
+    linked = _set_link(desk, linked, to=other)
+    assert (_mapped(budget, linked), mapping.item_for(linked, year)) == (kept, kept)
+
+    # موازنة السنة التالية تأخذ الربطين الجديدين.
+    following = fiscal_service.create_next_year(desk.fm)
+    next_budget = draft_budget(desk, year=following.year)
+    assert (_mapped(next_budget, exempt), _mapped(next_budget, linked)) == (kept, other)
+    # وإن أُعفي قبل اعتمادها ثم اعتُمدت، ثبت إعفاؤه فيها هي.
+    _set_link(desk, exempt, exempt=True)
+    budget_service.submit_budget(desk.vice, following.year)
+    next_budget = budget_service.decide_budget(desk.dean, following.year, confirm=True)
+    exempt = _set_link(desk, exempt, to=kept)
+    assert _mapped(next_budget, exempt) is None
+
+
+def test_R49_account_created_after_approval_joins_the_approved_map(desk):
+    budget = approved_budget(desk)
+    category = account("54201").parent
+    target = chart_service.create_account(
+        _chart(desk),
+        category_id=category.pk,
+        name="حساب استُحدث بعد الاعتماد",
+        payment_class=account("54201").payment_class,
+        budget_item_id=item_of("54201").pk,
+    )
+    assert _mapped(budget, target) == item_of("54201")
+    # صار حساباً قائماً في الخريطة: ربطه لا يتغير في هذه السنة.
+    target = _set_link(desk, target, to=item_of("54202"))
+    assert _mapped(budget, target) == item_of("54201")
+
+
+def test_R49_reserved_account_first_activated_after_approval_counts_as_new(desk):
+    """حساب محجوز: معطَّل بلا ربط ولا إعفاء عند الاعتماد. لا ربط قائماً له يتغير."""
+    reserved = account("54203")
+    Account.objects.filter(pk=reserved.pk).update(is_active=False, budget_item=None)
+    budget = approved_budget(desk)
+    assert _mapped(budget, reserved) is None
+
+    reserved = _set_link(desk, reserved, to=item_of("54201"))
+    chart_service.set_active(_chart(desk), reserved.pk, active=True)
+    assert _mapped(budget, reserved) == item_of("54201")
+
+
+def _by_migration(budget):
+    """خطوة البيانات في ترحيل القاعدة، كما تعمل على قاعدة فيها موازنة معتمدة."""
+    from django.apps import apps
+
+    step = importlib.import_module("budgets.migrations.0003_budget_exempt_accounts")
+    step.record_standing_exemptions(apps, None)
+
+
+@pytest.mark.parametrize(
+    "record", [mapping.record_exemptions, _by_migration], ids=["service", "migration"]
+)
+def test_R49_exemptions_of_a_budget_approved_before_the_rule_are_recorded_as_they_stand(
+    desk, record
+):
+    """موازنة اعتُمدت قبل القاعدة: يُسجَّل إعفاء ما هو معفى اليوم، وما أُعيد ربطه قبلها يبقى بربطه."""
+    budget = approved_budget(desk)
+    still, relinked = account("54211"), account("54202")
+    assert still.budget_exempt and not relinked.budget_exempt
+    # حالها قبل القاعدة: لا إعفاء مسجَّل. وحساب في الخريطة غير معفى اليوم، أياً كان حاله عند الاعتماد.
+    mapping.forget_exemptions(budget)
+    was = _mapped(budget, relinked)
+    assert was is not None
+
+    record(budget)
+    assert _mapped(budget, relinked) == was
+    still = _set_link(desk, still, to=item_of("54201"))
+    assert _mapped(budget, still) is None
 
 
 # ---------- البدء وسط السنة ----------
