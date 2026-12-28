@@ -261,6 +261,57 @@ def test_deposit_and_charge_confirmed_next_month_are_dated_in_their_own_month(
     assert banking.standing(rec).book_balance == D("1094500")
 
 
+def test_R41_stale_save_cannot_erase_the_mark_of_a_charge_posted_meanwhile(office, invariants_hold):
+    """المراجعة 05: كشف رصيده 1,000، ثم عمولة 100 جعلت الدفاتر 900. الفرق 100 يبقى ظاهراً."""
+    office.clock.to(day(5, 20))
+    helpers.deposit(office, BANK, 1000, day(5, 20))
+    office.clock.to(day(6, 2))
+    rec = helpers.open_month(office, BANK, 5)
+    (deposit_line,) = helpers.bank_lines(BANK)
+    rec = helpers.fill(office, rec, 1000, cleared=[deposit_line])
+    seen = rec.version
+    assert banking.standing(rec).unexplained == D("0")
+
+    helpers.charge(office, rec, 100, day(5, 31))
+    charge_line = helpers.bank_lines(BANK).last()
+    rec.refresh_from_db()
+    # العلامة التلقائية تغيير في المطابقة: نسختها تزيد.
+    assert rec.version > seen
+    assert charge_line.reconciled.reconciliation_id == rec.pk
+
+    def stale(version):
+        return banking.update_reconciliation(
+            office.clerk,
+            rec.pk,
+            version=version,
+            statement_balance=D("1000"),
+            statement_file=rec.statement_file_id,
+            cleared=[deposit_line.pk],
+        )
+
+    # النافذة التي فُتحت قبل العمولة لا تحفظ ولا تعتمد.
+    with _refused("RECONCILIATION_CHANGED"):
+        stale(seen)
+    with _refused("RECONCILIATION_CHANGED"):
+        banking.approve(office.fm, rec.pk, version=seen)
+    # وقائمة لا تذكر سطر العمولة لا تمحو علامته ولو حُفظت على النسخة الحالية.
+    saved = stale(rec.version)
+    charge_line.refresh_from_db()
+    assert charge_line.reconciled.reconciliation_id == rec.pk
+    found = banking.standing(saved)
+    assert (found.book_balance, found.payments_outstanding) == (D("900"), D("0"))
+    assert found.unexplained == D("100")
+    with _refused("RECONCILIATION_DIFFERENCE"):
+        helpers.approve(office, saved)
+    saved.refresh_from_db()
+    assert saved.status == ReconciliationStatus.DRAFT
+
+    # يُحسم الفرق برصيد الكشف الصحيح، ثم تُعتمد.
+    fixed = helpers.fill(office, saved, 900)
+    assert banking.standing(fixed).unexplained == D("0")
+    assert helpers.approve(office, fixed).status == ReconciliationStatus.APPROVED
+
+
 def test_R11_only_the_finance_manager_closes_and_reopens_a_period(office):
     period = Period.objects.get(fiscal_year__year=day(3).year, month=3)
     for user in (office.auditor, office.dean, office.clerk, office.fm_deputy):

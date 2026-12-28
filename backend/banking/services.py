@@ -405,17 +405,36 @@ def _mark(rec: BankReconciliation, wanted: set[int]) -> None:
             details={"lines": sorted(unknown)},
         )
     current = {pk for pk, mark in allowed.items() if mark is not None}
+    # علامة سطر سُجّل من الكشف نفسه لا تُمحى بغيابها عن القائمة: ظهوره فيه معلوم من سنده.
+    wanted = wanted | (current & _from_statement(rec))
     ReconciledLine.objects.filter(reconciliation=rec, journal_line_id__in=current - wanted).delete()
     ReconciledLine.objects.bulk_create(
         ReconciledLine(reconciliation=rec, journal_line_id=pk) for pk in sorted(wanted - current)
     )
 
 
+def _from_statement(rec: BankReconciliation) -> set[int]:
+    """سطور البنك في قيود سندات رُبطت بهذه المطابقة: عمولات سُجّلت من كشفها."""
+    return set(
+        JournalLine.objects.filter(
+            account_id=rec.account_id, entry__voucher__reconciliation_id=rec.pk
+        ).values_list("pk", flat=True)
+    )
+
+
 def clear_line(rec: BankReconciliation, journal_line: JournalLine) -> None:
-    """سطر سُجّل من الكشف نفسه (عمولة بسندها المربوط بالمطابقة): ظهوره فيه معلوم."""
-    ReconciledLine.objects.get_or_create(
+    """سطر سُجّل من الكشف نفسه (عمولة بسندها المربوط بالمطابقة): ظهوره فيه معلوم.
+
+    العلامة تغيير في المطابقة كأي حفظ: تُقفل وتزيد نسختها في المعاملة نفسها، فلا تحفظ فوقها
+    ولا تعتمدها نافذة فُتحت قبلها.
+    """
+    rec = _locked(rec.pk)
+    _, created = ReconciledLine.objects.get_or_create(
         journal_line=journal_line, defaults={"reconciliation": rec}
     )
+    if created:
+        rec.version += 1
+        rec.save(update_fields=["version", "updated_at"])
 
 
 @transaction.atomic
