@@ -2,6 +2,7 @@
 
 import datetime
 
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -88,8 +89,8 @@ class TrialBalanceView(APIView):
     @extend_schema(
         operation_id="ledger_trial_balance",
         parameters=[
-            OpenApiParameter("date_from", datetime.date),
-            OpenApiParameter("date_to", datetime.date),
+            OpenApiParameter("date_from", OpenApiTypes.DATE),
+            OpenApiParameter("date_to", OpenApiTypes.DATE),
             OpenApiParameter("level", int),
         ],
         responses={200: TrialBalanceSerializer, **ERRORS},
@@ -160,8 +161,8 @@ class AccountStatementView(APIView):
     @extend_schema(
         operation_id="ledger_account_statement",
         parameters=[
-            OpenApiParameter("date_from", datetime.date),
-            OpenApiParameter("date_to", datetime.date),
+            OpenApiParameter("date_from", OpenApiTypes.DATE),
+            OpenApiParameter("date_to", OpenApiTypes.DATE),
             OpenApiParameter("payee", int),
             OpenApiParameter("offset", int),
             OpenApiParameter("limit", int),

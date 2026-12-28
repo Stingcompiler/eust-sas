@@ -3,8 +3,7 @@
 صرف العهدة وتسويتها من مسارات السندات نفسها (`vouchers/...`). رقيقة: صلاحية، تحقق، استدعاء خدمة.
 """
 
-import datetime
-
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
@@ -224,8 +223,8 @@ class CustodyStatementView(APIView):
     @extend_schema(
         operation_id="custody_statement",
         parameters=[
-            OpenApiParameter("date_from", datetime.date),
-            OpenApiParameter("date_to", datetime.date),
+            OpenApiParameter("date_from", OpenApiTypes.DATE),
+            OpenApiParameter("date_to", OpenApiTypes.DATE),
         ],
         responses={200: CustodyStatementSerializer, **ERRORS},
     )
