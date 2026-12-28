@@ -29,9 +29,9 @@ const as =
   (value: string | number | null | undefined): Shown | null =>
     value === null || value === undefined || value === "" ? null : { kind, value: String(value) }
 /** صفر وفراغ سواء: كلاهما بلا مبلغ. */
-const money = (value: string | null | undefined): Shown | null =>
+export const money = (value: string | null | undefined): Shown | null =>
   value && !isZero(value) ? { kind: "money", value } : null
-const named = (option: { code?: string; name: string } | null | undefined): Shown | null =>
+export const named = (option: { code?: string; name: string } | null | undefined): Shown | null =>
   option ? text(option.code ? `\u2066${option.code}\u2069 ${option.name}` : option.name) : null
 
 export function differencesOf(

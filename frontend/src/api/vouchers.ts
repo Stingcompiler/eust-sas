@@ -175,7 +175,25 @@ export function useOpening() {
   return useQuery({
     queryKey: keys.opening,
     queryFn: ({ signal }) => apiRequest<Opening>("/api/financial-setup/opening/", { signal }),
+    staleTime: 0,
   })
+}
+
+/**
+ * رد كتابة من هذه النافذة يدخل المعروض قبل إعادة القراءة، فلا يُظن أن غيرها كتبه.
+ */
+export function useOpeningReplies() {
+  const queryClient = useQueryClient()
+  return {
+    saved: (opening: Opening) => queryClient.setQueryData(keys.opening, opening),
+    /** مرفق لا يغيّر الصفوف. زادت المراجعة أكثر من واحدة: صفوف غيرنا لم تُقرأ، فتأتي معها لا قبلها. */
+    changed: ({ id, revision }: Voucher) =>
+      queryClient.setQueryData<Opening>(keys.opening, (old) =>
+        old?.voucher?.id === id && old.voucher.revision + 1 === revision
+          ? { ...old, voucher: { ...old.voucher, revision } }
+          : old
+      ),
+  }
 }
 
 // ---------- الكتابة ----------
@@ -189,8 +207,8 @@ export const voucherApi = {
   update: (id: number, revision: number, body: VoucherWrite) =>
     apiRequest<Voucher>(`/api/vouchers/${id}/`, { method: "PUT", body: { ...body, revision } }),
   remove: (id: number) => apiRequest<undefined>(`/api/vouchers/${id}/`, { method: "DELETE" }),
-  submit: (id: number, revision?: number) =>
-    post<Voucher>(`/api/vouchers/${id}/submit/`, revision === undefined ? undefined : { revision }),
+  submit: (id: number, revision: number) =>
+    post<Voucher>(`/api/vouchers/${id}/submit/`, { revision }),
   /** تسوية حجزت أثرها لا تُلغى إلا بسبب ومرفق (القسم 12.5). */
   cancel: (id: number, body?: Schemas["CancelRequest"]) =>
     post<Voucher>(`/api/vouchers/${id}/cancel/`, body),

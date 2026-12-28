@@ -25,12 +25,15 @@ function Value({ shown }: { shown: Shown | null }) {
  */
 export function DraftConflict({
   differences,
-  attachments,
+  attachments = { added: [], removed: [] },
+  note,
   onTheirs,
   onMine,
 }: {
   differences: Difference[]
-  attachments: { added: Voucher["attachments"]; removed: Voucher["attachments"] }
+  /** ما يُقال حين لا فرق يُعرض في الحقول. */
+  note?: string
+  attachments?: { added: Voucher["attachments"]; removed: Voucher["attachments"] }
   onTheirs: () => void
   onMine: () => void
 }) {
@@ -42,6 +45,7 @@ export function DraftConflict({
           حُفظت المسودة من نافذة أخرى بعد أن فتحتها هنا. لم يُحفظ ما في هذه النافذة ولم يُرسل. راجع
           الفرق، ثم احفظ أو أرسل.
         </p>
+        {note && differences.length === 0 ? <p className="text-sm">{note}</p> : null}
         {differences.length > 0 ? (
           <div
             tabIndex={0}

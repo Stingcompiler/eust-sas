@@ -84,6 +84,109 @@ test("wizard step 3: opening balances are entered, submitted, and confirmed by t
   await button(page, "حفظ الأرصدة").click()
   await expect(page.getByText("52,040,000.00")).toHaveCount(0)
 
+  // R48: نافذة أخرى حفظت 51 مليوناً، وهذه ما زالت على 50: لا إرسال ولا حفظ قبل رؤية الفرق.
+  const conflict = (on: Page) => on.getByRole("region", { name: "عُدّلت المسودة من نافذة أخرى" })
+  const other = await open(browser, FM, "/setup/")
+  await expect(line(other, "الرصيد", 1)).toHaveValue("50,000,000.00")
+  await line(other, "الرصيد", 1).fill("51000000")
+  await button(other, "حفظ الأرصدة").click()
+  await expect(other.getByText("53,000,000.00").first()).toBeVisible()
+  await button(page, "إرسال للمراجع الداخلي").click()
+  await dialog(page).getByRole("button", { name: "إرسال الأرصدة" }).click()
+  await expect(dialog(page).getByText(/عُدّلت المسودة من نافذة أخرى/)).toBeVisible()
+  await dialog(page).getByRole("button", { name: "إلغاء" }).click()
+  await expect(conflict(page).getByRole("row", { name: /السطر 1: الرصيد/ })).toContainText(
+    /50,000,000\.00\s*51,000,000\.00/
+  )
+  await expect(button(page, "إرسال للمراجع الداخلي")).toBeDisabled()
+  await expect(line(page, "الرصيد", 1)).toHaveValue("50,000,000.00")
+  await review(page, "phase4-opening-conflict")
+  await button(page, "إبقاء ما كتبته هنا").click()
+  await expect(button(page, "إرسال للمراجع الداخلي")).toBeDisabled()
+  await button(page, "حفظ الأرصدة").click()
+  await expect(page.getByText("52,000,000.00").first()).toBeVisible()
+
+  // والأخرى صارت هي القديمة: حفظها لا يمحو، وتأخذ ما في الخادم.
+  await line(other, "الرصيد", 1).fill("1")
+  await button(other, "حفظ الأرصدة").click()
+  await expect(conflict(other)).toContainText("50,000,000.00")
+  await button(other, "عرض ما في الخادم").click()
+  await expect(conflict(other)).toHaveCount(0)
+  await expect(line(other, "الرصيد", 1)).toHaveValue("50,000,000.00")
+
+  // مستند أُرفق من الأخرى يُرى قبل الإرسال، ولا يُظن في نافذته أن غيرها كتبه.
+  await other.getByLabel("إرفاق مستند").setInputFiles(PDF_FILE)
+  await expect(other.getByText(PDF_FILE.name)).toBeVisible()
+  await expect(button(other, "إرسال للمراجع الداخلي")).toBeEnabled()
+  await expect(conflict(other)).toHaveCount(0)
+  await button(page, "إرسال للمراجع الداخلي").click()
+  await dialog(page).getByRole("button", { name: "إرسال الأرصدة" }).click()
+  await expect(dialog(page).getByText(/عُدّلت المسودة من نافذة أخرى/)).toBeVisible()
+  await dialog(page).getByRole("button", { name: "إلغاء" }).click()
+  await expect(conflict(page)).toContainText("لا فرق في الأرصدة")
+  await expect(page.getByText(PDF_FILE.name)).toBeVisible()
+  await button(page, "راجعتُ التغيير").click()
+
+  // أرفقت هذه بعد حفظ من الأخرى لم تره: لا يُقبل التغيير قبل أن تُعرض صفوفه، ولو تأخرت قراءتها.
+  await other.reload()
+  await line(other, "الرصيد", 1).fill("51000000")
+  await button(other, "حفظ الأرصدة").click()
+  await expect(other.getByText("53,000,000.00").first()).toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route("**/api/financial-setup/opening/", async (route) => {
+    await held
+    await route.continue()
+  })
+  const attached = page.waitForResponse(
+    (reply) => reply.url().endsWith("/attachments/") && reply.request().method() === "POST"
+  )
+  await page.getByLabel("إرفاق مستند").setInputFiles({ ...PDF_FILE, name: "second.pdf" })
+  await attached
+  await expect(page.getByText("second.pdf")).toBeVisible()
+  await expect(button(page, "راجعتُ التغيير")).toHaveCount(0)
+  release()
+  await expect(conflict(page).getByRole("row", { name: /السطر 1: الرصيد/ })).toContainText(
+    /50,000,000\.00\s*51,000,000\.00/
+  )
+  await page.unroute("**/api/financial-setup/opening/")
+  await button(page, "إبقاء ما كتبته هنا").click()
+  await button(page, "حفظ الأرصدة").click()
+  await expect(page.getByText("52,000,000.00").first()).toBeVisible()
+
+  // مرفق اختير والحفظ في الطريق: كتابتان من نافذة واحدة، لا تغيير من غيرها.
+  await page.route("**/api/financial-setup/opening/", async (route) => {
+    if (route.request().method() === "PUT") await new Promise((done) => setTimeout(done, 1500))
+    await route.continue()
+  })
+  await line(page, "الرصيد", 2).fill("2500000")
+  await button(page, "حفظ الأرصدة").click()
+  await page.getByLabel("إرفاق مستند").setInputFiles({ ...PDF_FILE, name: "third.pdf" })
+  await expect(page.getByText("third.pdf")).toBeVisible()
+  await expect(page.getByText("52,500,000.00").first()).toBeVisible()
+  await expect(button(page, "إرسال للمراجع الداخلي")).toBeEnabled()
+  await expect(conflict(page)).toHaveCount(0)
+  await page.unroute("**/api/financial-setup/opening/")
+
+  // حفظ وصل وضاع رده: لا يُسأل صاحبه عن نفسه.
+  await page.route(
+    "**/api/financial-setup/opening/",
+    async (route) => {
+      await route.fetch()
+      await route.abort("connectionreset")
+    },
+    { times: 1 }
+  )
+  await line(page, "الرصيد", 2).fill("3000000")
+  await button(page, "حفظ الأرصدة").click()
+  await expect(page.getByText(/انقطع الاتصال قبل وصول الرد/)).toBeVisible()
+  await page.getByRole("button", { name: "إعادة المحاولة" }).first().click()
+  await expect(page.getByText("53,000,000.00").first()).toBeVisible()
+  await expect(conflict(page)).toHaveCount(0)
+  await line(page, "الرصيد", 2).fill("2000000")
+  await button(page, "حفظ الأرصدة").click()
+  await expect(page.getByText("52,000,000.00").first()).toBeVisible()
+
   await button(page, "إرسال للمراجع الداخلي").click()
   await dialog(page).getByRole("button", { name: "إرسال الأرصدة" }).click()
   await expect(page.getByText("القيد الافتتاحي ينتظر تأكيد المراجع الداخلي.")).toBeVisible()

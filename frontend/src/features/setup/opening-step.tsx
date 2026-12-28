@@ -8,12 +8,14 @@ import { uploadAttachment } from "@/api/access"
 import { errorMessage, fieldErrors } from "@/api/client"
 import {
   useOpening,
+  useOpeningReplies,
   useVoucher,
   useVoucherMutation,
   voucherApi,
   type Opening,
   type OpeningAccount,
   type OpeningWrite,
+  type Voucher,
 } from "@/api/vouchers"
 import { ActionDialog } from "@/components/action-dialog"
 import { Amount, Code, DateText, MonthText } from "@/components/amount"
@@ -27,6 +29,8 @@ import { DisabledReason, InlineMessage } from "@/components/ui/feedback"
 import { Input } from "@/components/ui/field"
 import { AssetCardList, AssetCardsEditor } from "@/features/registers/asset-cards"
 import { cardsOf, newCard, readCards, type CardDraft } from "@/features/registers/cards"
+import { openingDifferences } from "@/features/setup/opening-diff"
+import { DraftConflict } from "@/features/vouchers/draft-conflict"
 import { VoucherBadge, voucherHref } from "@/features/vouchers/shared"
 import { StaffPicker } from "@/features/payroll/staff-picker"
 import { PayeePicker } from "@/features/vouchers/line-table"
@@ -204,13 +208,19 @@ function OpeningTotals({ opening }: { opening: Opening }) {
   )
 }
 
-function OpeningFiles({ id }: { id: number }) {
+function OpeningFiles({
+  id,
+  writeFile,
+}: {
+  id: number
+  writeFile: (write: () => Promise<Voucher>) => Promise<Voucher>
+}) {
   const voucher = useVoucher(id)
   const attach = useVoucherMutation(async (file: File) => {
     const uploaded = await uploadAttachment(file)
-    return voucherApi.attach(id, uploaded.id)
+    return writeFile(() => voucherApi.attach(id, uploaded.id))
   })
-  const detach = useVoucherMutation((file: number) => voucherApi.detach(id, file))
+  const detach = useVoucherMutation((file: number) => writeFile(() => voucherApi.detach(id, file)))
   const files = voucher.data?.attachments.filter((file) => !file.removed) ?? []
   return (
     <div className="flex flex-col gap-2">
@@ -290,20 +300,110 @@ function ScheduleEditor({
   )
 }
 
+/** القيد الذي جاءت منه صفوف الشاشة. 0: لم يُعرض قيد بعد. */
+type Seen = { id: number | null; revision: number }
+const seenOf = (opening: Opening): Seen => ({
+  id: opening.voucher?.id ?? null,
+  revision: opening.voucher?.revision ?? 0,
+})
+
+/**
+ * `seen` مراجعة القيد الذي كُتبت عليه الصفوف، لا آخر ما قُرئ: `opening` تُعاد قراءته والصفوف باقية،
+ * فلو أُرسلت مراجعته لحُفظ القديم فوق الجديد. اختلفتا: يُعرض الفرق ولا حفظ ولا إرسال حتى يُختار.
+ */
 function OpeningEditor({ opening }: { opening: Opening }) {
   const offline = useOfflineReason()
   const [rows, setRows] = React.useState(() => rowsOfOpening(opening))
   const read = readRows(rows, opening.accounts)
   const [savedSignature, setSavedSignature] = React.useState(read.signature)
   const [attempted, setAttempted] = React.useState(false)
+  const [seen, setSeen] = React.useState(() => seenOf(opening))
+  /** آخر ما خرج للحفظ وما بُني عليه. قد يصل الخادم ويضيع رده. */
+  const [sent, setSent] = React.useState<{ signature: string; on: Seen } | null>(null)
+  const replies = useOpeningReplies()
+
+  const now = seenOf(opening)
+  // قراءة أقدم من آخر كتابة لنا ليست تغييراً من غيرنا.
+  const moved =
+    now.id !== seen.id ? now.id !== null || seen.id !== null : now.revision > seen.revision
+  const theirs = React.useMemo(() => {
+    const kept = rowsOfOpening(opening)
+    return { rows: kept, read: readRows(kept, opening.accounts) }
+  }, [opening])
+  // حفظ لنا وصل وضاع رده: يُبنى عليه بلا سؤال.
+  const ours =
+    moved &&
+    sent !== null &&
+    sent.signature === theirs.read.signature &&
+    (sent.on.id === null ? seen.id === null : now.revision === sent.on.revision + 1)
+  if (ours) {
+    setSeen(now)
+    setSavedSignature(theirs.read.signature)
+    setSent(null)
+  }
   const dirty = read.signature !== savedSignature
   useUnsaved(FORM_ID, dirty)
 
-  const save = useVoucherMutation(
-    (shot: ReturnType<typeof readRows>) => voucherApi.saveOpening(shot.body),
-    (_, shot) => setSavedSignature(shot.signature)
+  /**
+   * كتابات هذه النافذة واحدة بعد أخرى، كل منها على المراجعة التي ردّت بها سابقتها: مرفق اختير والحفظ
+   * في الطريق كتابة من هنا، لا تغيير من نافذة أخرى.
+   */
+  const latest = React.useRef(seen)
+  React.useEffect(() => {
+    latest.current = seen
+  }, [seen])
+  const accept = (next: Seen) => {
+    latest.current = next
+    setSeen(next)
+  }
+  const queue = React.useRef<Promise<unknown>>(Promise.resolve())
+  const inTurn = <T,>(write: () => Promise<T>): Promise<T> => {
+    const turn = queue.current.then(write)
+    queue.current = turn.catch(() => undefined)
+    return turn
+  }
+
+  const save = useVoucherMutation((shot: ReturnType<typeof readRows>) =>
+    inTurn(async () => {
+      const on = latest.current
+      setSent({ signature: shot.signature, on })
+      const reply = await voucherApi.saveOpening({ ...shot.body, revision: on.revision })
+      replies.saved(reply)
+      accept(seenOf(reply))
+      setSavedSignature(shot.signature)
+      return reply
+    })
   )
-  const submit = useVoucherMutation(() => voucherApi.submit(opening.voucher?.id ?? 0))
+  const submit = useVoucherMutation(() =>
+    inTurn(async () => {
+      const { id, revision } = latest.current
+      if (id === null) throw new Error("إرسال بلا أرصدة محفوظة")
+      return voucherApi.submit(id, revision)
+    })
+  )
+  /** مرفق من هنا يزيد المراجعة واحدة. إن زادت أكثر فقد كتب غيرنا بينهما، ويُعرض فرقه. */
+  const writeFile = (write: () => Promise<Voucher>) =>
+    inTurn(async () => {
+      const voucher = await write()
+      const { id, revision } = latest.current
+      if (voucher.id === id && voucher.revision === revision + 1)
+        accept({ id, revision: revision + 1 })
+      replies.changed(voucher)
+      return voucher
+    })
+
+  const conflict = moved && !save.isPending
+  const resolve = (choice: "mine" | "theirs") => {
+    if (choice === "theirs") {
+      setRows(theirs.rows)
+      setAttempted(false)
+    }
+    accept(now)
+    setSavedSignature(theirs.read.signature)
+    save.reset()
+    submit.reset()
+  }
+  const blocked = conflict ? "راجع أولاً ما تغيّر من نافذة أخرى." : null
 
   const errors: Record<string, string> = attempted ? { ...read.errors } : {}
   for (const [field, messages] of Object.entries(fieldErrors(save.error))) {
@@ -331,6 +431,14 @@ function OpeningEditor({ opening }: { opening: Opening }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {conflict ? (
+        <DraftConflict
+          differences={openingDifferences({ rows, read }, theirs)}
+          note="لا فرق في الأرصدة. راجع مستنداتها أدناه."
+          onTheirs={() => resolve("theirs")}
+          onMine={() => resolve("mine")}
+        />
+      ) : null}
       <p className="text-sm text-text-secondary">
         اكتب رصيد كل حساب كما هو في{" "}
         {opening.go_live_date ? <DateText value={opening.go_live_date} /> : null}. يضع النظام كل
@@ -508,10 +616,10 @@ function OpeningEditor({ opening }: { opening: Opening }) {
         سطر جديد
       </Button>
       {opening.voucher ? <OpeningTotals opening={opening} /> : null}
-      {opening.voucher ? <OpeningFiles id={opening.voucher.id} /> : null}
+      {opening.voucher ? <OpeningFiles id={opening.voucher.id} writeFile={writeFile} /> : null}
       {save.error ? <InlineMessage tone="danger">{errorMessage(save.error)}</InlineMessage> : null}
       <div className="flex flex-wrap items-start justify-end gap-2">
-        <DisabledReason reason={offline}>
+        <DisabledReason reason={offline ?? blocked}>
           <Button
             variant="secondary"
             loading={save.isPending}
@@ -537,7 +645,9 @@ function OpeningEditor({ opening }: { opening: Opening }) {
             }
             confirmLabel="إرسال الأرصدة"
             mutation={submit}
-            disabledReason={dirty ? "احفظ الأرصدة أولاً." : (opening.issues[0]?.message ?? null)}
+            disabledReason={
+              blocked ?? (dirty ? "احفظ الأرصدة أولاً." : (opening.issues[0]?.message ?? null))
+            }
           />
         ) : null}
       </div>
@@ -559,7 +669,8 @@ export function OpeningStep({ goLive }: { goLive: string | null }) {
       </InlineMessage>
     )
   }
-  if (!opening) return <QueryState query={query} />
+  // الصفوف تُملأ مرة عند الفتح: من الخادم الآن، لا مما قُرئ قبله.
+  if (!opening || !query.isFetchedAfterMount) return <QueryState query={query} />
   if (opening.can_edit) return <OpeningEditor key={goLive} opening={opening} />
   if (!opening.voucher) {
     return <InlineMessage tone="info">لم تُدخل أرصدة بعد. يدخلها المدير المالي.</InlineMessage>
