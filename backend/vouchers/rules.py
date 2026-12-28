@@ -1064,20 +1064,21 @@ def paper_signature(voucher: Voucher, signed_on: datetime.date | None) -> dateti
     return signed_on
 
 
-def late_fc_exit_problem(draft: Draft, date: datetime.date) -> None:
-    """خروج من حساب عملة أُدخل متأخراً يُحسب على رصيد يومه الفعلي `date` (القسم 8.5، السؤال 226).
+def dated_fc_exit_problem(draft: Draft, date: datetime.date) -> None:
+    """خروج من حساب عملة يُحسب على رصيد يوم قيده `date` (القسم 13.1، السؤالان 226 و232).
 
     فلا يتجاوز رصيد ذلك اليوم ولا رصيد أي يوم بعده، ولا يسبق خروجاً مرحَّلاً: سعر ذلك الخروج
-    حُسب على رصيد فيه هذا المبلغ، والقيد لا يُعدَّل.
+    حُسب على رصيد فيه هذا المبلغ، والقيد لا يُعدَّل. يستوي فيه الإدخال المتأخر (القسم 8.5) وسند
+    عادي يُسجَّل صرفه بتاريخ سابق.
     """
     cash = draft.cash_account
-    if not draft.late_entry or not draft.is_fc or draft.type == VoucherType.RECEIPT:
+    if not draft.is_fc or draft.type == VoucherType.RECEIPT:
         return
     if balances.fc_left_after(cash, date):
         raise AppError(
             "FC_LATER_EXIT",
             f"خرجت عملة من {_name(cash)} بتاريخ بعد {date:%d/%m/%Y}، وسعر خروجها حُسب على رصيد "
-            "فيه هذا المبلغ. لا يُدخل قبلها خروج متأخر.",
+            "فيه هذا المبلغ. لا يُؤرَّخ قبلها خروج آخر.",
             status_code=409,
             fields={"effective_date": ["بعده خروج مرحَّل من الحساب."]},
         )

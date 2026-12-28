@@ -1269,7 +1269,7 @@ def pay(
     draft = Draft.from_voucher(voucher)
     # R60: حدود الأرصدة والحسابات المسموحة تُعاد هنا والقفل مأخوذ.
     rules.check(draft, complete=True, attachments=attachments_count(voucher))
-    rules.late_fc_exit_problem(draft, date)
+    rules.dated_fc_exit_problem(draft, date)
     computed = calc.compute(draft, on_date=date)
     _check_nets(draft, computed)
     if changed:
@@ -1324,6 +1324,7 @@ def _confirm(actor: User, voucher_id: int, version: int | None, ip: str | None):
     draft = Draft.from_voucher(voucher)
     rules.check(draft, complete=True, attachments=attachments_count(voucher))
     date = voucher.effective_date
+    rules.dated_fc_exit_problem(draft, date)
     computed = calc.compute(draft, on_date=date)
     posted = _post(voucher, actor, cap, draft, computed, date=date, action=Action.CONFIRM, ip=ip)
     return posted, []

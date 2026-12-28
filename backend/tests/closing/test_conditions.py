@@ -188,6 +188,30 @@ def test_R37_late_conversion_dated_before_the_year_end_clears_the_blocker(office
     assert helpers.balance(HOLDING) == D("60000")
 
 
+def test_R37_conversion_approved_in_december_and_paid_with_its_date_clears_the_blocker(
+    office, invariants_hold
+):
+    """المراجعة 03: تحويل عادي اعتُمد في آخر يوم وسُجّل صرفه في يناير بتاريخ يومه، بعد قبض جديد.
+    يخرج بدفتري ديسمبر كله، فلا يبقى في آخر السنة عملة ولا مقابلها."""
+    office.clock.to(bank.day(12, 31))
+    fc_receipt(office, 100, 500)
+    voucher = vouchers.create_voucher(office.clerk, conversion_body(100, 520))
+    flow.attach(office.clerk, voucher)
+    voucher = flow.advance(office, vouchers.submit(office.clerk, voucher.pk))
+    ended = helpers.into_next_year(office, day=5)
+    fc_receipt(office, 100, 700)
+
+    paid = _pay_on(office, voucher, ended)
+    assert (paid.journal_entry.date, paid.fiscal_year.year) == (ended, ended.year)
+    usd = account(USD)
+    assert (balances.fc_balance(usd, as_of=ended), balances.balance(usd, as_of=ended)) == (
+        D("0"),
+        D("0"),
+    )
+    assert (balances.fc_balance(usd), balances.balance(usd)) == (D("100"), D("70000"))
+    helpers.close(office, ended.year)
+
+
 def test_R37_late_conversion_is_bound_by_the_balance_of_its_day_and_by_later_exits(
     office, invariants_hold
 ):

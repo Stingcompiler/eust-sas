@@ -12,7 +12,7 @@ from ledger import balances
 from ledger.models import JournalLine
 from reports import settlement
 from tests.budgets.helpers import item_of, position
-from tests.factories import account
+from tests.factories import account, entry, line
 from tests.vouchers import flow
 from vouchers import services
 from vouchers.models import VoucherStatus, VoucherType
@@ -264,6 +264,95 @@ def test_R36_late_fc_payment_leaves_at_the_exit_rate_of_its_own_day(office, inva
     assert on_day == (D("0"), D("0"))
     # 21201 يساوي دفتري ما بقي من العملة، كما في مثال القسم 13.3.
     assert balances.balance(account(HOLDING)) == D("60000")
+
+
+def _approved_conversion(people, amount, rate):
+    voucher = services.create_voucher(people.clerk, conversion_body(amount, rate))
+    flow.attach(people.clerk, voucher)
+    voucher = flow.advance(people, services.submit(people.clerk, voucher.pk))
+    assert voucher.status == VoucherStatus.READY_TO_PAY
+    return voucher
+
+
+def test_R36_conversion_paid_with_an_earlier_date_leaves_at_the_rate_of_that_day(
+    office, invariants_hold
+):
+    """المراجعة 03: تحويل اعتُمد في يوم وسُجّل صرفه بعده بتاريخ يومه. ما قُبض بين اليومين لا يدخل
+    في سعر خروجه: يخرج بدفتري يومه كله، ويبقى القبض اللاحق بسعره."""
+    fc_receipt(office, 100, 500)
+    first = time.today()
+    voucher = _approved_conversion(office, 100, 520)
+    office.clock.days(1)
+    fc_receipt(office, 100, 700)
+
+    paid = services.pay(office.treasurer, voucher.pk, version=1, effective_date=first)
+    assert paid.journal_entry.date == first
+    # خرج بسعر 500: دفتريه 50,000 لا متوسط الرصيدين 60,000.
+    assert _fc(paid) == [(D("0"), D("50000"), D("100"), D("500"))]
+    usd = account(USD)
+    assert (balances.fc_balance(usd, as_of=first), balances.balance(usd, as_of=first)) == (
+        D("0"),
+        D("0"),
+    )
+    assert (balances.fc_balance(usd), balances.balance(usd)) == (D("100"), D("70000"))
+
+
+def test_R36_exit_dated_before_a_posted_exit_is_refused_and_posts_nothing(office):
+    """السؤال 232: سعر الخروج المرحَّل حُسب على رصيد فيه هذا المبلغ، والقيد لا يُعدَّل."""
+    fc_receipt(office, 200, 500)
+    first = time.today()
+    voucher = _approved_conversion(office, 100, 520)
+    office.clock.days(1)
+    fc_conversion(office, 50, 520)
+    entries = JournalLine.objects.count()
+    with _refused("FC_LATER_EXIT"):
+        services.pay(office.treasurer, voucher.pk, version=1, effective_date=first)
+    voucher.refresh_from_db()
+    assert (voucher.status, JournalLine.objects.count()) == (VoucherStatus.READY_TO_PAY, entries)
+    # بتاريخ اليوم يُصرف: لا خروج بعده.
+    paid = services.pay(office.treasurer, voucher.pk, version=1)
+    assert paid.status == VoucherStatus.PAID
+
+
+def test_R36_exit_dated_earlier_is_bound_by_the_balance_of_its_day(office):
+    """رصيد اليوم يكفي بما قُبض بعد الاعتماد، ورصيد يوم الصرف لا يكفي."""
+    fc_receipt(office, 100, 500)
+    first = time.today()
+    small = _approved_conversion(office, 100, 520)
+    office.clock.days(1)
+    fc_receipt(office, 100, 700)
+    big = _approved_conversion(office, 150, 520)
+    office.clock.days(1)
+    with _refused("PAY_DATE_BEFORE_APPROVAL"):
+        services.pay(office.treasurer, big.pk, version=1, effective_date=first)
+    # الأول يخرج بتاريخ يومه، فلا يبقى في يوم الثاني إلا 100.
+    services.pay(office.treasurer, small.pk, version=1, effective_date=first)
+    with _refused("FC_BALANCE_EXCEEDED"):
+        services.pay(office.treasurer, big.pk, version=1)
+
+
+def test_I9_fc_balance_that_was_zero_on_a_past_day_with_a_book_balance_is_reported(office):
+    """الثابت يُفحص في نهاية كل يوم تحرّك فيه الحساب، لا في آخره وحده."""
+    first = time.today()
+    entry(
+        office.fm,
+        [line(USD, 50000, 0, fc_amount=D("100"), fx_rate=D("500")), (HOLDING, 0, 50000)],
+    )
+    office.clock.days(1)
+    entry(
+        office.fm,
+        [line(USD, 70000, 0, fc_amount=D("100"), fx_rate=D("700")), (HOLDING, 0, 70000)],
+    )
+    assert check_all() == []
+    # خروج بتاريخ اليوم الأول بمتوسط الرصيدين: في نهاية ذلك اليوم العملة صفر والدفتري −10,000.
+    entry(
+        office.fm,
+        [line(USD, 0, 60000, fc_amount=D("100"), fx_rate=D("600")), (HOLDING, 60000, 0)],
+        date=first,
+    )
+    [found] = check_all()
+    assert (found.invariant, found.subject) == ("I9", f"Account#{USD}")
+    assert f"{first:%d/%m/%Y}" in found.message
 
 
 def test_fc_receipt_always_credits_the_holding_account(office):

@@ -94,8 +94,9 @@ def fc_leaving(
 ) -> FcMove:
     """ما يخرج من حساب العملة بسعر خروجه. إخراج الرصيد كله يُخرج رصيده الدفتري كله (I9).
 
-    `as_of`: لسند أُدخل متأخراً (القسم 8.5) يُحسب السعر على رصيد يوم خروجه الفعلي، فما قُبض بعده
-    يبقى بسعره، ورصيد آخر السنة يصير كما كان لو سُجّل في يومه (R37).
+    `as_of`: يوم القيد. السعر يُحسب على رصيد ذلك اليوم، فما قُبض بعده يبقى بسعره، ورصيد آخر
+    السنة يصير كما كان لو سُجّل الخروج في يومه (R37). يستوي فيه سند أُدخل متأخراً (القسم 8.5)
+    وسند عادي سُجّل صرفه بعد يومه.
     """
     held = balances.fc_balance(cash, as_of=as_of)
     book_balance = balances.balance(cash, as_of=as_of)
@@ -136,9 +137,7 @@ def _fc_entry(
         ]
         entry.extend(_credit_line(draft, line) for line in lines)
         return entry, move
-    move = fc_leaving(
-        cash, fc_total, rate, gross - deductions, as_of=on_date if draft.late_entry else None
-    )
+    move = fc_leaving(cash, fc_total, rate, gross - deductions, as_of=on_date)
     holding = _holding()
     paying = draft.type == VoucherType.PAYMENT
     entry = [_debit_line(draft, line) for line in lines]

@@ -192,29 +192,39 @@ def post_fact_holds_match_what_was_sent(using: str) -> list[Violation]:
 
 @invariant("I9")
 def fc_zero_means_book_zero(using: str) -> list[Violation]:
-    """حساب عملة أجنبية رصيده بالعملة صفر رصيده الدفتري صفر (القسم 13.2)."""
+    """حساب عملة أجنبية رصيده بالعملة صفر رصيده الدفتري صفر (القسم 13.2).
+
+    يُفحص في نهاية كل يوم تحرّك فيه الحساب: خروج أُرّخ قبل قبض لاحق وحُسب سعره عليه يترك يومه
+    بعملة صفر ودفتري غير صفر، ولو بدا آخر الرصيد سليماً. يُذكر أول يوم انكسر فيه.
+    """
     found = []
     for account in Account.objects.using(using).exclude(currency="").filter(is_postable=True):
-        row = (
+        days = (
             JournalLine.objects.using(using)
             .filter(account=account)
-            .aggregate(
+            .values("date")
+            .annotate(
                 debits=Sum("debit"),
                 credits=Sum("credit"),
                 incoming=Sum("fc_amount", filter=Q(debit__gt=0)),
                 outgoing=Sum("fc_amount", filter=Q(credit__gt=0)),
             )
+            .order_by("date")
         )
-        foreign = (row["incoming"] or ZERO) - (row["outgoing"] or ZERO)
-        book = (row["debits"] or ZERO) - (row["credits"] or ZERO)
-        if not foreign and book:
-            found.append(
-                Violation(
-                    "I9",
-                    f"Account#{account.code}",
-                    f"رصيد الحساب {account.code} بالعملة صفر ورصيده الدفتري {book}.",
+        foreign = book = ZERO
+        for day in days:
+            foreign += (day["incoming"] or ZERO) - (day["outgoing"] or ZERO)
+            book += (day["debits"] or ZERO) - (day["credits"] or ZERO)
+            if not foreign and book:
+                found.append(
+                    Violation(
+                        "I9",
+                        f"Account#{account.code}",
+                        f"رصيد الحساب {account.code} بالعملة صفر في {day['date']:%d/%m/%Y} "
+                        f"ورصيده الدفتري {book}.",
+                    )
                 )
-            )
+                break
     return found
 
 
