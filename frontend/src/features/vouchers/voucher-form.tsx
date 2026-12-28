@@ -68,6 +68,8 @@ import {
   CustodySettlementFields,
 } from "@/features/vouchers/custody-fields"
 import { DeductionNote } from "@/features/vouchers/deductions"
+import { DraftConflict } from "@/features/vouchers/draft-conflict"
+import { attachmentChanges, differencesOf } from "@/features/vouchers/draft-diff"
 import { FcCard } from "@/features/vouchers/fc-card"
 import { LineTable } from "@/features/vouchers/line-table"
 import { newVoucherLabel, setFlash, VoucherBadge, voucherHref } from "@/features/vouchers/shared"
@@ -127,6 +129,8 @@ function OriginalPicker({
  * - حفظ تلقائي كل 20 ثانية وعند الخروج من الحقل (ARCHITECTURE 11). عند الانقطاع يتوقف، ويستأنف
  *   بعد العودة بما في النموذج الآن، لا بإعادة طلب سابق (R69).
  * - تغيير لم يُحفظ يمنع تفعيل نسخة جديدة من الواجهة (R70).
+ * - `saved` آخر ما قبلته هذه الشاشة من الخادم، ومراجعته تخرج مع كل حفظ وإرسال. حُفظت المسودة بعدها
+ *   من نافذة أخرى: يبقى ما كُتب هنا، ويُعرض الفرق، ولا حفظ ولا إرسال حتى يُختار (القسم 8.3).
  */
 export function VoucherForm({
   initial,
@@ -162,11 +166,12 @@ export function VoucherForm({
     () => snapshotOf(withOnlyAccount(draft, onlyAccount)),
     [draft, onlyAccount]
   )
-  const dirty = snapshot.signature !== savedSignature
 
   // السند كما هو في الخادم الآن: يُعاد قراءته بعد عودة الاتصال قبل أن تُفعَّل الأزرار.
   const latest = useVoucher(saved?.id ?? null)
-  const current = latest.data ?? saved
+  // قراءة خرجت قبل آخر حفظ قد تصل بعده، فلا تحل محله.
+  const current =
+    latest.data && latest.data.revision >= (saved?.revision ?? 0) ? latest.data : saved
   const locked = current !== null && !current.actions.includes("EDIT")
   const attachments = current?.attachments.filter((file) => !file.removed) ?? []
 
@@ -203,64 +208,105 @@ export function VoucherForm({
   const issues = preview.data?.issues ?? []
   const byField = issuesByField(issues, snapshot.rows)
 
+  // ---------- المسودة تغيّرت من نافذة أخرى ----------
+  /** آخر ما خرج للحفظ. قد يصل الخادم ويضيع رده، فلا يُظن بعدها أن غيرنا كتبه. */
+  const [sent, setSent] = React.useState<{ draft: VoucherDraft; shot: Snapshot } | null>(null)
+  const newer =
+    !locked && saved && latest.data && latest.data.revision > saved.revision ? latest.data : null
+  const theirs = React.useMemo(() => {
+    if (!newer) return null
+    const read = draftOf(newer)
+    return { draft: read, shot: snapshotOf(withOnlyAccount(read, onlyAccount)) }
+  }, [newer, onlyAccount])
+  const files = newer && saved ? attachmentChanges(saved, newer) : null
+  const sameFiles = files !== null && files.added.length + files.removed.length === 0
+  const differences = theirs ? differencesOf({ draft, shot: snapshot }, theirs, options.data) : []
+  // رد حفظنا ضاع ووصل الحفظ نفسه، أو كتبت النافذتان الشيء نفسه: لا شيء يُراجع.
+  const known =
+    !theirs || !sameFiles
+      ? null
+      : differences.length === 0
+        ? snapshot.signature
+        : sent && differencesOf(sent, theirs, options.data).length === 0
+          ? sent.shot.signature
+          : null
+  const dirty = snapshot.signature !== (known ?? savedSignature)
+
   // ---------- الكتابة ----------
-  // كتابة واحدة في كل وقت: الضغط على "حفظ" أو "إرسال" يُخرج التركيز من الحقل فيبدأ الحفظ التلقائي
-  // قبله بلحظة، والحالة `busy` لا تصل إلى الضغطة نفسها. الثانية تنتظر الأولى، فتأخذ ما حفظته إن لم
-  // يتغير شيء، أو تعدّل المسودة نفسها. لا تُنشأ مسودتان، وفشل الأولى فشل للثانية بلا طلب جديد (R69).
-  const writing = React.useRef<{ signature: string; result: Promise<Voucher> } | null>(null)
-  const write = (shot: Snapshot): Promise<Voucher> => {
-    const send = (id: number | undefined) =>
-      id === undefined ? voucherApi.create(shot.body) : voucherApi.update(id, shot.body)
-    const before = writing.current
-    const result = before
-      ? before.result.then((voucher) =>
-          before.signature === shot.signature ? voucher : send(voucher.id)
-        )
-      : send(saved?.id)
-    const entry = { signature: shot.signature, result }
-    writing.current = entry
+  // آخر ما قبلته الشاشة من الخادم، يُقرأ لحظة خروج الطلب: الضغطة قد تسبق رسم رد الحفظ الذي قبلها.
+  const held = React.useRef(initial ? { voucher: initial, signature: savedSignature } : null)
+  const accept = (voucher: Voucher, signature: string) => {
+    held.current = { voucher, signature }
+    setSaved(voucher)
+    setSavedSignature(signature)
+  }
+  // طلب واحد في كل وقت: الضغط على "حفظ" أو "إرسال" يُخرج التركيز من الحقل فيبدأ الحفظ التلقائي
+  // قبله بلحظة، والحالة `busy` لا تصل إلى الضغطة نفسها. الثاني ينتظر الأول ويحمل المراجعة التي عاد
+  // بها. لا تُنشأ مسودتان، وفشل الأول فشل للثاني بلا طلب جديد (R69).
+  const last = React.useRef<Promise<unknown> | null>(null)
+  const inOrder = <T,>(step: () => Promise<T>): Promise<T> => {
+    // حفظ لنا ضاع رده ووصل: يُبنى عليه الطلب التالي.
+    if (newer && known !== null && newer.revision > (held.current?.voucher.revision ?? 0)) {
+      accept(newer, known)
+    }
+    const result = last.current ? last.current.then(step) : step()
+    last.current = result
     const done = () => {
-      if (writing.current === entry) writing.current = null
+      if (last.current === result) last.current = null
     }
     result.then(done, done)
     return result
   }
-  const noteSaved = (voucher: Voucher, shot: Snapshot) => {
-    setSaved(voucher)
-    setSavedSignature(shot.signature)
-    onSaved(voucher)
-  }
+  const write = (shot: Snapshot): Promise<Voucher> =>
+    inOrder(async () => {
+      const at = held.current
+      if (at?.signature === shot.signature) return at.voucher
+      setSent({ draft, shot })
+      const voucher = at
+        ? await voucherApi.update(at.voucher.id, at.voucher.revision, shot.body)
+        : await voucherApi.create(shot.body)
+      accept(voucher, shot.signature)
+      onSaved(voucher)
+      return voucher
+    })
+  /** مرفق أُضيف أو أُزيل من هنا. إن زادت المراجعة أكثر من واحدة فقد كتب غيرنا بينهما، ويُعرض فرقه. */
+  const changeFiles = (change: (id: number) => Promise<Voucher>): Promise<Voucher> =>
+    inOrder(async () => {
+      const at = held.current
+      if (!at) throw new Error("مرفق بلا مسودة محفوظة")
+      const voucher = await change(at.voucher.id)
+      if (voucher.revision === at.voucher.revision + 1) accept(voucher, at.signature)
+      return voucher
+    })
   // مستندات رُفعت لتُقرأ تُرفق بالسند: فوراً إن كان محفوظاً، وإلا مع أول حفظ.
   const [scanned, setScanned] = React.useState<number[]>([])
-  const attachScanned = async (voucher: number, files: number[]) => {
-    let latest: Voucher | null = null
+  const attachScanned = async (files: number[]) => {
+    let voucher: Voucher | null = null
     for (const file of files) {
-      latest = await voucherApi.attach(voucher, file)
+      voucher = await changeFiles((id) => voucherApi.attach(id, file))
       setScanned((old) => old.filter((id) => id !== file))
     }
-    return latest
+    return voucher
   }
-  const attachScan = useVoucherMutation(
-    ({ voucher, files }: { voucher: number; files: number[] }) => attachScanned(voucher, files)
-  )
+  const attachScan = useVoucherMutation(attachScanned)
   const scan = useScan((document) => {
     const files = [...scanned, document.file.id]
     setScanned(files)
-    if (saved && !locked) attachScan.mutate({ voucher: saved.id, files })
+    if (saved && !locked) attachScan.mutate(files)
   })
-  const save = useVoucherMutation(write, (voucher: Voucher, shot: Snapshot) => {
-    noteSaved(voucher, shot)
-    if (scanned.length > 0) attachScan.mutate({ voucher: voucher.id, files: scanned })
+  const save = useVoucherMutation(write, () => {
+    if (scanned.length > 0) attachScan.mutate(scanned)
   })
   const submit = useVoucherMutation(
     async (shot: Snapshot) => {
-      let target = saved
-      if (dirty || !target) {
-        target = await write(shot)
-        noteSaved(target, shot)
-      }
-      await attachScanned(target.id, scanned)
-      return voucherApi.submit(target.id)
+      await write(shot)
+      await attachScanned(scanned)
+      // ما يُرسل هو آخر ما حُفظ من هذه الشاشة، بمراجعته.
+      return inOrder(async () => {
+        const at = held.current
+        if (!at) throw new Error("إرسال بلا مسودة محفوظة")
+        return voucherApi.submit(at.voucher.id, at.voucher.revision)
+      })
     },
     (voucher) => {
       setFlash(voucher.id, `أُرسل السند، وهو الآن عند: ${voucher.current_station_label}.`)
@@ -269,14 +315,12 @@ export function VoucherForm({
   )
   const attach = useVoucherMutation(async (file: File) => {
     const uploaded = await uploadAttachment(file)
-    let target = saved
-    if (!target) {
-      target = await write(snapshot)
-      noteSaved(target, snapshot)
-    }
-    return voucherApi.attach(target.id, uploaded.id)
+    if (!held.current) await write(snapshot)
+    return changeFiles((id) => voucherApi.attach(id, uploaded.id))
   })
-  const detach = useVoucherMutation((id: number) => voucherApi.detach(saved?.id ?? 0, id))
+  const detach = useVoucherMutation((file: number) =>
+    changeFiles((id) => voucherApi.detach(id, file))
+  )
   const busy =
     save.isPending ||
     submit.isPending ||
@@ -284,6 +328,20 @@ export function VoucherForm({
     attachScan.isPending ||
     detach.isPending
   const failure = submit.error ?? save.error
+
+  // طلب لنا في الطريق قد يصل أثره في قراءة قبل رده: لا يُقال إنه من نافذة أخرى حتى ينتهي.
+  const conflict = newer !== null && known === null && !busy
+  const resolve = (choice: "mine" | "theirs") => {
+    if (!newer || !theirs) return
+    if (choice === "theirs") {
+      setDraft(theirs.draft)
+      setTouched(new Set())
+      setAttempted(false)
+    }
+    accept(newer, theirs.shot.signature)
+    save.reset()
+    submit.reset()
+  }
 
   const localError = Object.values(snapshot.errors)[0] ?? null
   // مسودة أُرسل إنشاؤها ولم يصل رده قد تكون حُفظت: لا يُنشئ الحفظ التلقائي ثانية.
@@ -297,6 +355,7 @@ export function VoucherForm({
     !offline &&
     !busy &&
     !locked &&
+    !conflict &&
     !localError &&
     !creationUnknown &&
     !refused &&
@@ -319,7 +378,7 @@ export function VoucherForm({
 
   function saveNow() {
     setAttempted(true)
-    if (offline || busy || locked || localError) return
+    if (offline || busy || locked || conflict || localError) return
     submit.reset()
     save.mutate(snapshot)
   }
@@ -375,6 +434,7 @@ export function VoucherForm({
   const submitReason =
     offline ??
     (locked ? "السند لم يعد مسودة عندك." : null) ??
+    (conflict ? "راجع أولاً ما تغيّر من نافذة أخرى." : null) ??
     localError ??
     errorMessage(preview.error) ??
     issues[0]?.message ??
@@ -494,6 +554,15 @@ export function VoucherForm({
               فتح السند
             </Link>
           </InlineMessage>
+        ) : null}
+
+        {conflict && files ? (
+          <DraftConflict
+            differences={differences}
+            attachments={files}
+            onTheirs={() => resolve("theirs")}
+            onMine={() => resolve("mine")}
+          />
         ) : null}
 
         {route ? (
@@ -993,10 +1062,7 @@ export function VoucherForm({
                       <InlineMessage tone="danger">
                         {errorMessage(attachScan.error)} المستند لم يُرفق بالسند.
                       </InlineMessage>
-                      <Button
-                        variant="secondary"
-                        onClick={() => attachScan.mutate({ voucher: saved.id, files: scanned })}
-                      >
+                      <Button variant="secondary" onClick={() => attachScan.mutate(scanned)}>
                         إرفاقه بالسند
                       </Button>
                     </div>
@@ -1015,7 +1081,7 @@ export function VoucherForm({
                 {attachments.length > 0 ? (
                   <AttachmentList
                     attachments={attachments}
-                    removing={busy}
+                    removing={busy || conflict}
                     onRemove={locked ? undefined : (id) => detach.mutate(id)}
                   />
                 ) : (
@@ -1027,11 +1093,13 @@ export function VoucherForm({
                   reason={
                     locked
                       ? "السند لم يعد مسودة عندك."
-                      : saved
-                        ? null
-                        : (localError ??
-                          issues.find((issue) => issue.blocks_save)?.message ??
-                          (fresh ? null : "تُحسب المعاينة…"))
+                      : conflict
+                        ? "راجع أولاً ما تغيّر من نافذة أخرى."
+                        : saved
+                          ? null
+                          : (localError ??
+                            issues.find((issue) => issue.blocks_save)?.message ??
+                            (fresh ? null : "تُحسب المعاينة…"))
                   }
                   error={errorMessage(attach.error ?? detach.error)}
                 />
@@ -1095,7 +1163,7 @@ export function VoucherForm({
           <Button
             variant="secondary"
             loading={save.isPending}
-            disabled={busy || locked}
+            disabled={busy || locked || conflict}
             aria-keyshortcuts="Control+S"
             onClick={saveNow}
           >

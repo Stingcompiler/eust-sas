@@ -230,15 +230,18 @@ function RunView({ run }: { run: PayrollRun }) {
       cash_account: parseInteger(settings.cash),
       payment_method: settings.method,
       reference_no: settings.reference.trim(),
+      revision: voucher.revision,
     })
   const save = usePayrollMutation(write, () => setEdited(null))
   const submit = useVoucherMutation(
     async () => {
+      // المراجعة من الكشف المعروض، أو من رد حفظه الآن: ما تغيّر في نافذة أخرى لا يُرسل دون أن يُرى.
+      let shown = voucher
       if (dirty) {
-        await write()
+        shown = (await write()).voucher
         setEdited(null)
       }
-      return voucherApi.submit(voucher.id)
+      return voucherApi.submit(shown.id, shown.revision)
     },
     (sent) => announce(`أُرسل الكشف، وهو الآن عند: ${sent.current_station_label}.`)
   )

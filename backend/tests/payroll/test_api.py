@@ -105,7 +105,7 @@ def test_payroll_writes_are_checked_in_the_api(pair):
         (
             "put",
             f"/api/payroll/runs/{run.pk}/",
-            {"description": "كشف", "cash_account": None, "payment_method": ""},
+            {"description": "كشف", "cash_account": None, "payment_method": "", "revision": 1},
         ),
         (
             "post",
@@ -167,6 +167,7 @@ def test_clerk_works_a_month_through_the_api(pair):
         "description": "كشف مرتبات الشهر",
         "cash_account": account("11104").pk,
         "payment_method": "TRANSFER",
+        "revision": run["voucher"]["revision"],
     }
     assert _put(client, base, sent).status_code == 200
     sara = next(p for p in run["employees"] if p["employee"]["id"] == pair.sara.pk)
@@ -351,3 +352,46 @@ def test_voucher_form_of_an_advance_attaches_like_any_voucher(pair):
     attach(pair.clerk, voucher)
     body = client_for(pair.clerk).get(f"/api/vouchers/{voucher.pk}/").json()
     assert body["payroll_run"] is None and body["advance_installments"] == 1
+
+
+def test_R48_a_run_changed_in_another_window_is_not_saved_over_or_sent(pair):
+    """الكشف كما رآه مُعدّه: تعديل بند أو إعادة توليد أو بيان من نافذة أخرى يوقف الحفظ والإرسال القديمين."""
+    run = new_run(pair)
+    client = client_for(pair.payroll)
+    url = f"/api/payroll/runs/{run.pk}/"
+    item = run.lines.first().items.filter(source_type="STRUCTURE").first()
+    settings = {
+        "description": "كشف الشهر كما في النافذة",
+        "cash_account": run.voucher.cash_account_id,
+        "payment_method": "TRANSFER",
+    }
+
+    def send(method: str, path: str, body: dict):
+        return getattr(client, method)(path, body, content_type="application/json")
+
+    changes = [
+        ("put", f"{url}items/{item.pk}/", lambda seen: {"amount": "1.00"}),
+        ("post", f"{url}regenerate/", lambda seen: {}),
+        ("put", url, lambda seen: {**settings, "revision": seen}),
+    ]
+    for method, path, body in changes:
+        seen = client.get(url).json()["voucher"]["revision"]
+        done = send(method, path, body(seen))
+        assert done.status_code == 200, done.json()
+        assert done.json()["voucher"]["revision"] > seen
+        for method_, path_, body_ in (
+            ("put", url, {**settings, "description": "نص قديم", "revision": seen}),
+            ("post", f"/api/vouchers/{run.voucher_id}/submit/", {"revision": seen}),
+        ):
+            refused = send(method_, path_, body_)
+            assert refused.status_code == 409, (path, path_)
+            assert refused.json()["code"] == "VOUCHER_DRAFT_CHANGED"
+    run.voucher.refresh_from_db()
+    assert run.voucher.status == "DRAFT" and not run.voucher.versions.exists()
+    assert run.voucher.description == settings["description"]
+
+    # حفظ بلا رقم مراجعة من واجهة قديمة لا يُقبل. وما رآه مُعدّه الآن يُرسل.
+    assert send("put", url, settings).status_code == 400
+    seen = client.get(url).json()["voucher"]["revision"]
+    sent = send("post", f"/api/vouchers/{run.voucher_id}/submit/", {"revision": seen})
+    assert sent.status_code == 200, sent.json()

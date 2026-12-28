@@ -20,6 +20,7 @@ from payroll.sources import ZERO
 from vouchers import rules
 from vouchers.drafts import Draft
 from vouchers.models import EDITABLE, LineKind, Voucher, VoucherLine, VoucherType
+from vouchers.services import _expect_revision
 
 
 def _audit(action: str, run: PayrollRun, actor, cap, ip, *, before=None, **extra) -> None:
@@ -104,6 +105,7 @@ def _refresh(run: PayrollRun) -> None:
     voucher.gross_total = sum((person.gross for person in pay.employees), ZERO)
     voucher.deductions_total = sum((person.deductions for person in pay.employees), ZERO)
     voucher.net_total = voucher.gross_total - voucher.deductions_total
+    voucher.revision += 1
     voucher.save()
 
 
@@ -228,11 +230,16 @@ def update_run(
     cash_account: int | None,
     payment_method: str,
     reference_no: str = "",
+    revision: int | None = None,
     ip: str | None = None,
 ) -> PayrollRun:
-    """بيان الكشف وحساب صرفه وطريقته. الأرقام لا تُكتب هنا."""
+    """بيان الكشف وحساب صرفه وطريقته. الأرقام لا تُكتب هنا.
+
+    `revision`: مراجعة الكشف التي يراها مُعدّه، كما في حفظ السند.
+    """
     cap, run = _editable(actor, run_id)
     voucher = run.voucher
+    _expect_revision(voucher, revision)
     account = None
     if cash_account is not None:
         account = Account.objects.filter(pk=cash_account).first()
@@ -243,6 +250,7 @@ def update_run(
     voucher.cash_account, voucher.payment_method = account, payment_method
     voucher.reference_no = reference_no.strip()
     rules.check(Draft.from_voucher(voucher), complete=False)
+    voucher.revision += 1
     voucher.save()
     _audit(
         "PAYROLL_RUN_UPDATED",

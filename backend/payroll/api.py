@@ -465,6 +465,8 @@ class PayrollRunUpdateSerializer(serializers.Serializer):
     reference_no = serializers.CharField(
         max_length=64, allow_blank=True, required=False, default=""
     )
+    # مراجعة سند الكشف كما قُرئت. حُفظ بعدها من نافذة أخرى: 409.
+    revision = serializers.IntegerField(min_value=1)
 
 
 class PayrollItemWriteSerializer(serializers.Serializer):

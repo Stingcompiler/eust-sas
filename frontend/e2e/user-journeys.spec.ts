@@ -136,6 +136,147 @@ test("submit right after an edit sends that edit, on the same draft", async ({ b
   await expect(page.locator("main tbody tr")).toHaveCount(1)
 })
 
+// ---------- مسودة واحدة في نافذتين (المراجعة 02) ----------
+
+const conflict = (page: Page) => page.getByRole("region", { name: "عُدّلت المسودة من نافذة أخرى" })
+const amount = (page: Page) => page.getByLabel("الإجمالي، السطر 1")
+const send = (page: Page) => button(page, "إرسال للاعتماد")
+const saveDraft = (page: Page) => page.getByRole("button", { name: /^حفظ مسودة/ }).click()
+
+/** النافذتان على المسودة نفسها، وما أُرسل من الأولى للاعتماد وردود الخادم عليه. */
+async function twoWindows(browser: Browser, text: string) {
+  const [id] = seedVouchers([text], { submit: false })
+  const first = await open(browser, CLERK, `/vouchers/edit/?id=${id}`)
+  const second = await open(browser, CLERK, `/vouchers/edit/?id=${id}`)
+  const sent: number[] = []
+  first.on("response", (reply) => {
+    if (reply.url().endsWith("/submit/")) sent.push(reply.status())
+  })
+  for (const page of [first, second]) await expect(send(page)).toBeEnabled()
+  return { id, first, second, sent }
+}
+
+/** تغيير يُحفظ من النافذة، ويصل رده. */
+async function saveAmount(page: Page, value: string) {
+  await amount(page).fill(value)
+  const saved = page.waitForResponse((reply) => reply.request().method() === "PUT")
+  await saveDraft(page)
+  expect((await saved).status()).toBe(200)
+  await expect(page.getByText("المسودة محفوظة في الخادم.")).toBeVisible()
+}
+
+test("test_R48_the_amount_sent_is_the_amount_on_the_screen", async ({ browser }) => {
+  const { id, first, second, sent } = await twoWindows(browser, "سند في نافذتين")
+  await saveAmount(second, "9000")
+
+  // الأولى تعرض المبلغ القديم: إرسالها يُرفض، ولا يدخل السند الاعتماد.
+  await expect(amount(first)).toHaveValue("125,000.00")
+  await send(first).click()
+  await expect(conflict(first)).toBeVisible()
+  expect(sent).toEqual([409])
+  await expect(first).toHaveURL(/vouchers\/edit/)
+  await expect(first.locator("main header").first()).toContainText("مسودة")
+
+  // ما في النافذة باقٍ، والفرق معروض، ولا إرسال قبل الاختيار.
+  await expect(amount(first)).toHaveValue("125,000.00")
+  await expect(conflict(first)).toContainText("125,000.00")
+  await expect(conflict(first)).toContainText("9,000.00")
+  await expect(send(first)).toBeDisabled()
+  await review(first, "journeys-draft-conflict")
+
+  await button(first, "عرض ما في الخادم").click()
+  await expect(conflict(first)).toHaveCount(0)
+  await expect(amount(first)).toHaveValue("9,000.00")
+  await send(first).click()
+  await expect(first).toHaveURL(`/vouchers/view/?id=${id}`)
+  await expect(first.locator("main").getByText("9,000.00").first()).toBeVisible()
+  expect(sent).toEqual([409, 200])
+})
+
+test("test_R48_an_attachment_added_elsewhere_is_seen_before_sending", async ({ browser }) => {
+  const { id, first, second, sent } = await twoWindows(browser, "سند زاد مرفقه")
+  await second.getByLabel("إرفاق مستند").setInputFiles({ ...PDF_FILE, name: "ثانٍ.pdf" })
+  await expect(second.getByText("ثانٍ.pdf")).toBeVisible()
+
+  await send(first).click()
+  await expect(conflict(first)).toContainText("ثانٍ.pdf")
+  expect(sent).toEqual([409])
+  // لا فرق في الحقول، فلا اختيار بين نسختين.
+  await expect(button(first, "إبقاء ما كتبته هنا")).toHaveCount(0)
+  await button(first, "راجعتُ التغيير").click()
+  await send(first).click()
+  await expect(first).toHaveURL(`/vouchers/view/?id=${id}`)
+  expect(sent).toEqual([409, 200])
+})
+
+test("test_R48_sending_while_a_save_is_on_its_way_sends_what_is_shown_once", async ({
+  browser,
+}) => {
+  const { id, first, second, sent } = await twoWindows(browser, "سند أُرسل أثناء حفظه")
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await first.route(`**/api/vouchers/${id}/`, async (route) => {
+    if (route.request().method() === "PUT") await held
+    await route.continue()
+  })
+  const saving = first.waitForRequest((call) => call.method() === "PUT")
+  await amount(first).fill("7000")
+  await amount(first).blur()
+  await saving
+  await saveAmount(second, "9000")
+  release()
+
+  // حفظ الأولى خرج قبل حفظ الثانية ووصل بعده: لا يُكتب فوقه، ولا يُرسل.
+  await expect(conflict(first)).toContainText("9,000.00")
+  await expect(amount(first)).toHaveValue("7,000.00")
+  expect(sent).toEqual([])
+  await button(first, "إبقاء ما كتبته هنا").click()
+  await expect(amount(first)).toHaveValue("7,000.00")
+  await expect(send(first)).toBeEnabled()
+  await send(first).click()
+  await expect(first).toHaveURL(`/vouchers/view/?id=${id}`)
+  await expect(first.locator("main").getByText("7,000.00").first()).toBeVisible()
+  expect(sent).toEqual([200])
+})
+
+test("test_R69_a_draft_changed_while_offline_is_shown_on_return", async ({ browser }) => {
+  const { first, second, sent } = await twoWindows(browser, "سند تغيّر أثناء الانقطاع")
+  await first.context().setOffline(true)
+  await amount(first).fill("6000")
+  await expect(send(first)).toBeDisabled()
+  await saveAmount(second, "9000")
+  // العودة يكتشفها الشريط بنفسه، فتُقرأ المسودة من جديد.
+  await first.context().setOffline(false)
+
+  await expect(conflict(first)).toContainText("9,000.00", { timeout: 20_000 })
+  await expect(amount(first)).toHaveValue(/^6,?000/)
+  await expect(send(first)).toBeDisabled()
+  expect(sent).toEqual([])
+})
+
+test("test_R69_a_save_whose_reply_was_lost_is_not_a_conflict_with_oneself", async ({ browser }) => {
+  const { id, first, sent } = await twoWindows(browser, "سند ضاع رد حفظه")
+  // يصل الحفظ إلى الخادم ولا يصل رده.
+  await first.route(
+    `**/api/vouchers/${id}/`,
+    async (route) => {
+      await route.fetch()
+      await route.abort("connectionreset")
+    },
+    { times: 1 }
+  )
+  await amount(first).fill("8000")
+  await saveDraft(first)
+  await expect(first.getByText(/انقطع الاتصال قبل وصول الرد/)).toBeVisible()
+  await first.getByRole("button", { name: "إعادة المحاولة" }).first().click()
+  await expect(send(first)).toBeEnabled()
+  await expect(conflict(first)).toHaveCount(0)
+  await send(first).click()
+  await expect(first).toHaveURL(`/vouchers/view/?id=${id}`)
+  await expect(first.locator("main").getByText("8,000.00").first()).toBeVisible()
+  expect(sent).toEqual([200])
+})
+
 test("session expired over unsaved work: sign in on the spot, and the text is still there", async ({
   browser,
 }) => {

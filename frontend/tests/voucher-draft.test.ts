@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError, ConnectionLostError } from "@/api/client"
-import { voucherApi, type PreviewIssue } from "@/api/vouchers"
+import { voucherApi, type PreviewIssue, type Voucher } from "@/api/vouchers"
 import {
   emptyDraft,
   fieldKey,
@@ -11,6 +11,7 @@ import {
   withOnlyAccount,
   withCustodian,
 } from "@/features/vouchers/draft"
+import { attachmentChanges, differencesOf } from "@/features/vouchers/draft-diff"
 import { latinDigits, parseAmount, parseRate } from "@/lib/format"
 import { resetConnectionForTests } from "@/lib/pwa/connection"
 
@@ -260,5 +261,54 @@ describe("مفتاح عدم التكرار (R69)", () => {
     )
     await voucherApi.pay(3, { version: 1, reference_no: "2" })
     expect(new Set(keys).size).toBe(3)
+  })
+})
+
+describe("مسودة تغيّرت من نافذة أخرى", () => {
+  const side = (patch: Partial<ReturnType<typeof emptyDraft>>) => {
+    const draft = { ...emptyDraft("PAYMENT"), ...patch }
+    return { draft, shot: snapshotOf(draft) }
+  }
+  const row = (amount: string, id = 1) => ({ ...newLine(), account: account(id), amount })
+  const names = {
+    cash_accounts: [],
+    payment_methods: [{ value: "CASH" as const, label: "نقداً" }],
+    purposes: [],
+  }
+
+  it("test_R48_shows_each_changed_field_with_both_values", () => {
+    const mine = side({ description: "قرطاسية", method: "CASH", lines: [row("1000")] })
+    const theirs = side({ description: "قرطاسية المكتبة", lines: [row("9,000.00"), row("5", 2)] })
+    const found = differencesOf(mine, theirs, names)
+    expect(found.map((item) => [item.label, item.mine?.value, item.theirs?.value])).toEqual([
+      ["البيان", "قرطاسية", "قرطاسية المكتبة"],
+      ["الطريقة", "نقداً", undefined],
+      ["السطر 1: المبلغ", "1000.00", "9000.00"],
+      ["السطر 2: الحساب", undefined, "\u20662\u2069 حساب"],
+      ["السطر 2: المبلغ", undefined, "5.00"],
+    ])
+  })
+
+  it("does not call spacing, a formatted amount or an empty row a difference", () => {
+    const mine = side({ description: " صيانة  مكيف ", lines: [row("1000"), newLine()] })
+    const theirs = side({ description: "صيانة مكيف", lines: [row("1,000.00")] })
+    expect(differencesOf(mine, theirs, names)).toEqual([])
+  })
+
+  it("names the attachments added and removed since this window last read the draft", () => {
+    const file = (id: number, removed = false) => ({
+      id,
+      original_name: `${id}.pdf`,
+      mime: "application/pdf",
+      size: 1,
+      removed,
+    })
+    const voucher = (files: ReturnType<typeof file>[]) => ({ attachments: files }) as Voucher
+    const found = attachmentChanges(
+      voucher([file(1), file(2)]),
+      voucher([file(1), file(2, true), file(3)])
+    )
+    expect(found.added.map((item) => item.id)).toEqual([3])
+    expect(found.removed.map((item) => item.id)).toEqual([2])
   })
 })

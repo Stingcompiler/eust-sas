@@ -9353,12 +9353,17 @@
             "default": "",
             "maxLength": 64,
             "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
           "cash_account",
           "description",
-          "payment_method"
+          "payment_method",
+          "revision"
         ],
         "type": "object"
       },

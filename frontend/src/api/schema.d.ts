@@ -5387,6 +5387,7 @@ export interface components {
             payment_method: components["schemas"]["PaymentMethodEnum"] | components["schemas"]["BlankEnum"];
             /** @default  */
             reference_no: string;
+            revision: number;
         };
         PayrollRuns: {
             can_create: boolean;

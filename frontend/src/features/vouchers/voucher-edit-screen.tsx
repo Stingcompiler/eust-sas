@@ -36,7 +36,8 @@ export function VoucherEditScreen() {
   const failed =
     options.error || !options.data
       ? options
-      : !isNew && !voucher.data
+      : // المسودة كما هي في الخادم الآن، لا كما قُرئت قبل فتحها. إن تعذرت القراءة تُفتح بما عندنا.
+        !isNew && !(voucher.data && voucher.isFetchedAfterMount)
         ? voucher
         : from !== null && !reconciliation.data
           ? reconciliation

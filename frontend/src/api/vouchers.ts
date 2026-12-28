@@ -182,10 +182,15 @@ export function useOpening() {
 
 export const voucherApi = {
   create: (body: VoucherWrite) => post<Voucher>("/api/vouchers/", body),
-  update: (id: number, body: VoucherWrite) =>
-    apiRequest<Voucher>(`/api/vouchers/${id}/`, { method: "PUT", body }),
+  /**
+   * `revision`: مراجعة المسودة التي تعرضها الشاشة. حُفظت بعدها من نافذة أخرى فالخادم يرفض، ولا
+   * يُحفظ فوقها ولا يُرسل ما لم يره صاحبها.
+   */
+  update: (id: number, revision: number, body: VoucherWrite) =>
+    apiRequest<Voucher>(`/api/vouchers/${id}/`, { method: "PUT", body: { ...body, revision } }),
   remove: (id: number) => apiRequest<undefined>(`/api/vouchers/${id}/`, { method: "DELETE" }),
-  submit: (id: number) => post<Voucher>(`/api/vouchers/${id}/submit/`),
+  submit: (id: number, revision?: number) =>
+    post<Voucher>(`/api/vouchers/${id}/submit/`, revision === undefined ? undefined : { revision }),
   /** تسوية حجزت أثرها لا تُلغى إلا بسبب ومرفق (القسم 12.5). */
   cancel: (id: number, body?: Schemas["CancelRequest"]) =>
     post<Voucher>(`/api/vouchers/${id}/cancel/`, body),
