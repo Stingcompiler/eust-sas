@@ -104,7 +104,6 @@ def _refresh(run: PayrollRun) -> None:
     voucher.gross_total = sum((person.gross for person in pay.employees), ZERO)
     voucher.deductions_total = sum((person.deductions for person in pay.employees), ZERO)
     voucher.net_total = voucher.gross_total - voucher.deductions_total
-    voucher.revision += 1
     voucher.save()
 
 

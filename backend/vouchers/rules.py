@@ -17,7 +17,7 @@ from core import time
 from core.errors import AppError
 from core.models import FinancialPolicy, OfflinePaymentPolicy
 from core.roles import Role
-from ledger import balances
+from ledger import balances, dates
 from vouchers import extensions
 from vouchers.drafts import ZERO, Draft, LineInput
 from vouchers.models import (
@@ -669,7 +669,7 @@ def _effective_date(draft: Draft, label: str) -> list[Problem]:
                 "DATE_FUTURE", "التاريخ هو يوم الحركة الفعلي، فلا يكون قادماً.", "effective_date"
             )
         ]
-    early = fiscal_service.before_go_live(draft.effective_date)
+    early = dates.before_go_live(draft.effective_date)
     if early is not None:
         return [Problem(early.app_code, early.message, "effective_date", details=early.details)]
     return []
@@ -1127,7 +1127,7 @@ def pay_date_problem(
     """يوم الصرف لا يسبق آخر موافقة، إلا سنداً صُرف ورقياً ثم أُدخل (القسم 8.5)."""
     if date > time.today():
         raise AppError("DATE_FUTURE", "تاريخ الصرف هو يوم الصرف الفعلي، فلا يكون قادماً.")
-    early = fiscal_service.before_go_live(date)
+    early = dates.before_go_live(date)
     if early is not None:
         raise early
     if not voucher.late_entry and date < approved_on:
