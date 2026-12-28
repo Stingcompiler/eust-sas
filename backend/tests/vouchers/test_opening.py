@@ -1,18 +1,29 @@
 """الأرصدة الافتتاحية: الخطوة 3 من القسم المالي في المعالج (القسم 19.1 و8.6)."""
 
+import datetime
 from decimal import Decimal
 
 import pytest
 
+from accounts import fiscal_service
 from core import time
 from core.errors import AppError
 from core.invariants import check_all
 from core.models import AuditLog
 from ledger import balances
 from ledger.models import JournalEntry
-from tests.factories import account, client_for
+from tests.factories import account, client_for, entry, line
 from tests.payroll.helpers import hire
-from tests.vouchers.flow import attach, journal_body, payee, refused, row
+from tests.vouchers.flow import (
+    SIGNERS,
+    attach,
+    journal_body,
+    payee,
+    receipt,
+    receipt_body,
+    refused,
+    row,
+)
 from vouchers import opening, services
 from vouchers.models import JournalPurpose, Voucher, VoucherStatus
 from workflow.paths import Station
@@ -244,3 +255,68 @@ def test_opening_api_shows_rows_and_generated_equity_line_with_amounts_as_text(o
     )
     for user in (office.clerk, office.admin, office.viewer):
         assert client_for(user).get("/api/financial-setup/opening/").status_code == 403
+
+
+# ---------- يوم بدء التشغيل حد يومي، لا شهري (المراجعة 08) ----------
+
+
+def _go_live_on(people, number: int):
+    """بدء التشغيل في يوم من الشهر الجاري، والساعة بعده بيومين."""
+    start = time.today().replace(day=number)
+    people.clock.to(start + datetime.timedelta(days=2))
+    fiscal_service.set_go_live(people.fm, start)
+    return start
+
+
+def _dated_receipt(on):
+    return receipt_body([row("41101", 1000)], effective_date=on)
+
+
+@pytest.mark.parametrize("number", [10, 1], ids=["mid-month", "first-of-month"])
+def test_R5_voucher_dated_before_the_go_live_day_is_refused(desk, number):
+    """ما سبق يوم البدء في الأرصدة الافتتاحية: سند بتاريخه يكرر الحركة."""
+    start = _go_live_on(desk, number)
+    before = start - datetime.timedelta(days=1)
+
+    found = services.preview(desk.revenue, _dated_receipt(before)).problems
+    assert [problem.code for problem in found] == ["DATE_BEFORE_GO_LIVE"]
+    with refused("DATE_BEFORE_GO_LIVE"):
+        services.create_voucher(desk.revenue, _dated_receipt(before))
+    # خدمة الترحيل المركزية ترفضه أياً كان مصدره.
+    with refused("DATE_BEFORE_GO_LIVE"):
+        entry(desk.fm, [line("11104", 500, 0), line("41101", 0, 500)], date=before)
+    assert not JournalEntry.objects.exists()
+
+    # يوم البدء وما بعده يمران.
+    for on in (start, start + datetime.timedelta(days=1)):
+        paid = receipt(desk, [row("41101", 1000)], effective_date=on)
+        assert (paid.status, paid.journal_entry.date) == (VoucherStatus.PAID, on)
+
+
+def test_R5_voucher_waiting_when_the_go_live_day_moves_past_its_date_posts_nothing(desk):
+    """سند أُرسل ثم صُحّح يوم البدء إلى ما بعد تاريخه: تأكيده لا يأخذ رقماً ولا يرحّل قيداً."""
+    desk.clock.to(time.today().replace(day=12))
+    fiscal_service.set_go_live(desk.fm, time.today().replace(day=1))
+    ninth = time.today().replace(day=9)
+    waiting = services.create_voucher(desk.revenue, _dated_receipt(ninth))
+    waiting = services.submit(desk.revenue, waiting.pk)
+    fiscal_service.set_go_live(desk.fm, time.today().replace(day=10))
+
+    signer = getattr(desk, SIGNERS[waiting.current_station])
+    with refused("DATE_BEFORE_GO_LIVE"):
+        services.confirm(signer, waiting.pk, version=waiting.version)
+    waiting.refresh_from_db()
+    assert (waiting.number, waiting.status) == (None, VoucherStatus.IN_APPROVAL)
+    assert not JournalEntry.objects.exists()
+
+
+def test_opening_entry_is_posted_once_on_a_mid_month_go_live_day(desk):
+    start = _go_live_on(desk, 10)
+    voucher = opening.save(desk.fm, _rows(("11104", 1000)))
+    voucher = services.submit(desk.fm, voucher.pk)
+    voucher = services.confirm(desk.auditor, voucher.pk, version=voucher.version)
+    assert (voucher.journal_entry.date, voucher.journal_entry.source) == (start, "OPENING")
+    with refused("OPENING_LOCKED", 409):
+        opening.save(desk.fm, _rows(("11104", 2000)))
+    assert JournalEntry.objects.filter(source="OPENING").count() == 1
+    assert check_all() == []

@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
+from accounts import fiscal_service
 from accounts.models import Account, FiscalYear, Payee, Period, PeriodStatus, YearStatus
 from budgets import mapping
 from core import audit, authority, time
@@ -106,6 +107,10 @@ def _period_for(
     )
     if period is None:
         raise AppError("PERIOD_NOT_FOUND", "لا سنة مالية في النظام تضم هذا التاريخ.")
+    # القيد الافتتاحي تاريخه يوم البدء نفسه، فلا استثناء له ولا لغيره.
+    early = fiscal_service.before_go_live(date)
+    if early is not None:
+        raise early
     fiscal_year = period.fiscal_year
     closing = source in CLOSING_SOURCES or year_close
     if fiscal_year.status == YearStatus.CLOSED:
