@@ -78,6 +78,9 @@ class Voucher(Timestamped):
     path = models.CharField(max_length=12, choices=Path.choices)
     # تبدأ 1 وتزيد مع كل إعادة تقديم (R21) ومع كل إعادة حسبة عند الصرف (D36).
     version = models.PositiveIntegerField(default=1)
+    # مراجعة المسودة: تزيد مع كل حفظ لحقولها أو سطورها أو مرفقاتها. بها يُرفض حفظ أو إرسال من
+    # نافذة لم ترَ آخر ما حُفظ. غير `version`: تلك نسخة الاعتماد.
+    revision = models.PositiveIntegerField(default=1)
     status = models.CharField(
         max_length=16, choices=VoucherStatus.choices, default=VoucherStatus.DRAFT
     )

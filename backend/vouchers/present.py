@@ -48,6 +48,7 @@ def summary(voucher: Voucher) -> dict:
         "status": voucher.status,
         "status_label": voucher.get_status_display(),
         "version": voucher.version,
+        "revision": voucher.revision,
         "number": voucher.number,
         "year": voucher.fiscal_year.year if voucher.fiscal_year_id else None,
         "payment_order_no": voucher.payment_order_no,

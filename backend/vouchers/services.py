@@ -83,6 +83,21 @@ def _expect(voucher: Voucher, version: int | None, statuses) -> None:
         )
 
 
+def _expect_revision(voucher: Voucher, revision: int | None) -> None:
+    """المسودة كما رآها مُعدّها: حُفظت من نافذة أخرى بعدها، فلا يُحفظ فوقها ولا يُرسل ما لم يره.
+
+    تُفحص والسجل مقفل في المعاملة، قبل أي كتابة أو تثبيت نسخة أو حجز.
+    """
+    if revision is not None and voucher.revision != revision:
+        raise AppError(
+            "VOUCHER_DRAFT_CHANGED",
+            "عُدّلت المسودة من نافذة أخرى بعد أن فتحتها. أعد قراءتها وراجع ما تغيّر قبل الحفظ "
+            "أو الإرسال.",
+            status_code=409,
+            details={"revision": voucher.revision},
+        )
+
+
 def _require_preparer(actor: User, voucher: Voucher):
     if voucher.created_by_id != actor.pk:
         raise AppError("NOT_PREPARER", "السند يعدّله ويرسله مُعدّه وحده.", status_code=403)
@@ -185,6 +200,8 @@ def _write(voucher: Voucher, draft: Draft) -> None:
     voucher.gross_total = computed.gross_total
     voucher.deductions_total = computed.deductions_total
     voucher.net_total = computed.net_total
+    if voucher.pk is not None:
+        voucher.revision += 1
     voucher.save()
     voucher.lines.all().delete()
     VoucherLine.objects.bulk_create(
@@ -264,12 +281,20 @@ def create_voucher(actor: User, data: dict, *, ip: str | None = None) -> Voucher
 
 
 @transaction.atomic
-def update_voucher(actor: User, voucher_id: int, data: dict, *, ip: str | None = None) -> Voucher:
+def update_voucher(
+    actor: User,
+    voucher_id: int,
+    data: dict,
+    *,
+    revision: int | None = None,
+    ip: str | None = None,
+) -> Voucher:
     audit.lock()
     voucher = _locked(voucher_id)
     cap = _require_preparer(actor, voucher)
     _entered_by_form(voucher.type)
     _expect(voucher, None, EDITABLE)
+    _expect_revision(voucher, revision)
     if voucher.journal_purpose == JournalPurpose.OPENING:
         raise AppError(
             "OPENING_FROM_WIZARD", "الأرصدة الافتتاحية تُعدَّل من معالج الإعداد.", status_code=409
@@ -371,6 +396,12 @@ def will_recheck(voucher: Voucher) -> bool:
 # ---------- المرفقات ----------
 
 
+def _revised(voucher: Voucher) -> None:
+    """مرفق أُضيف أو أُزيل: المسودة تغيّرت كما تتغيّر بحفظ سطورها."""
+    voucher.revision += 1
+    voucher.save(update_fields=["revision", "updated_at"])
+
+
 @transaction.atomic
 def add_attachment(
     actor: User, voucher_id: int, attachment_id: int, *, ip: str | None = None
@@ -384,6 +415,7 @@ def add_attachment(
     link = VoucherAttachment.objects.create(
         voucher=voucher, attachment=attachment, added_by=actor, added_version=voucher.version
     )
+    _revised(voucher)
     audit.record(
         action="VOUCHER_ATTACHMENT_ADDED",
         object_type="Voucher",
@@ -420,6 +452,7 @@ def remove_attachment(
         link.delete()
         attachment.content_type, attachment.object_id = None, None
         attachment.save(update_fields=["content_type", "object_id"])
+    _revised(voucher)
     audit.record(
         action="VOUCHER_ATTACHMENT_REMOVED",
         object_type="Voucher",
@@ -671,12 +704,18 @@ def _title(voucher: Voucher) -> str:
 
 
 @transaction.atomic
-def submit(actor: User, voucher_id: int, *, ip: str | None = None) -> Voucher:
-    """يرسل السند للاعتماد ويثبّت نسخته. إعادة تقديم سند مُرجَع نسخة جديدة من المحطة الأولى (R21)."""
+def submit(
+    actor: User, voucher_id: int, *, revision: int | None = None, ip: str | None = None
+) -> Voucher:
+    """يرسل السند للاعتماد ويثبّت نسخته. إعادة تقديم سند مُرجَع نسخة جديدة من المحطة الأولى (R21).
+
+    `revision`: مراجعة المسودة التي يراها المُعدّ. إن حُفظت بعدها من نافذة أخرى لا يُرسل شيء.
+    """
     audit.lock()
     voucher = _locked(voucher_id)
     cap = _require_preparer(actor, voucher)
     _expect(voucher, None, EDITABLE)
+    _expect_revision(voucher, revision)
     draft = Draft.from_voucher(voucher)
     extensions.gate(voucher, Station.PREPARER)
     rules.check(draft, complete=True, attachments=attachments_count(voucher))

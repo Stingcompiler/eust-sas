@@ -249,6 +249,8 @@ class VoucherWriteSerializer(serializers.Serializer):
         choices=JournalPurpose.choices, required=False, allow_blank=True
     )
     corrects_voucher = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    # للتعديل وحده: مراجعة المسودة التي يراها المُعدّ.
+    revision = serializers.IntegerField(min_value=1, required=False)
     late_entry = serializers.BooleanField(required=False, default=False)
     late_entry_reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
     paper_ref = serializers.CharField(max_length=64, required=False, allow_blank=True)
@@ -272,6 +274,11 @@ class VoucherWriteSerializer(serializers.Serializer):
 class PreviewRequestSerializer(VoucherWriteSerializer):
     # السند المحفوظ الذي تُعاين مسودته، ليُحسب معه مرفقاته وما سبقه.
     voucher = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+
+
+class RevisionSerializer(serializers.Serializer):
+    # مراجعة المسودة التي يراها المُعدّ. إن حُفظت بعدها من نافذة أخرى يُرفض الطلب ويُعاد قراءتها.
+    revision = serializers.IntegerField(min_value=1, required=False)
 
 
 class VersionedSerializer(serializers.Serializer):
@@ -322,6 +329,7 @@ class VoucherSummarySerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=VoucherStatus.choices)
     status_label = serializers.CharField()
     version = serializers.IntegerField()
+    revision = serializers.IntegerField()
     # R20: فارغان حتى الصرف أو التأكيد.
     number = serializers.IntegerField(allow_null=True)
     year = serializers.IntegerField(allow_null=True)
@@ -818,7 +826,13 @@ class VoucherView(APIView):
     )
     def put(self, request, pk: int):
         data = _valid(VoucherWriteSerializer, request)
-        voucher = services.update_voucher(request.user, pk, data, ip=audit.client_ip(request))
+        voucher = services.update_voucher(
+            request.user,
+            pk,
+            data,
+            revision=data.pop("revision", None),
+            ip=audit.client_ip(request),
+        )
         return _detail(request, voucher)
 
     @extend_schema(operation_id="vouchers_delete", responses={204: None, **ERRORS})
@@ -899,10 +913,15 @@ def _held(error: AppError) -> Response | None:
 
 class VoucherSubmitView(_ActionView):
     @extend_schema(
-        operation_id="vouchers_submit", request=None, responses={200: VoucherSerializer, **ERRORS}
+        operation_id="vouchers_submit",
+        request=RevisionSerializer,
+        responses={200: VoucherSerializer, **ERRORS},
     )
     def post(self, request, pk: int):
-        voucher = services.submit(request.user, pk, ip=audit.client_ip(request))
+        data = _valid(RevisionSerializer, request)
+        voucher = services.submit(
+            request.user, pk, revision=data.get("revision"), ip=audit.client_ip(request)
+        )
         return _detail(request, voucher)
 
 

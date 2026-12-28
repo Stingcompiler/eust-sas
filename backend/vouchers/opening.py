@@ -231,6 +231,7 @@ def save(actor: User, rows: list[dict], *, ip: str | None = None) -> Voucher:
     voucher.gross_total = computed.gross_total
     voucher.deductions_total = ZERO
     voucher.net_total = computed.gross_total
+    voucher.revision += 1
     voucher.save()
     voucher.lines.all().delete()
     VoucherLine.objects.bulk_create(

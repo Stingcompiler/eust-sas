@@ -4376,6 +4376,7 @@ export interface components {
             number: number | null;
             payment_order_no: number | null;
             payment_order_year: number | null;
+            revision: number;
             status: components["schemas"]["VoucherStatusEnum"];
             status_label: string;
             type: components["schemas"]["VoucherTypeEnum"];
@@ -5641,6 +5642,7 @@ export interface components {
             reconciliation?: number | null;
             reference_no?: string;
             replenishes?: number | null;
+            revision?: number;
             type: components["schemas"]["VoucherTypeEnum"];
             voucher?: number | null;
         };
@@ -6174,6 +6176,9 @@ export interface components {
             recovered_to_account?: number | null;
             scope: components["schemas"]["ReversalScopeEnum"];
             target_account?: number | null;
+        };
+        RevisionRequest: {
+            revision?: number;
         };
         RoleAssignment: {
             attachment: components["schemas"]["AttachmentRef"] | null;
@@ -6841,6 +6846,7 @@ export interface components {
             reference_no: string;
             replenishes: components["schemas"]["CorrectedVoucher"] | null;
             reversals: components["schemas"]["VoucherReversalRef"][];
+            revision: number;
             route: components["schemas"]["RouteStation"][];
             status: components["schemas"]["VoucherStatusEnum"];
             status_label: string;
@@ -6971,6 +6977,7 @@ export interface components {
             number: number | null;
             payment_order_no: number | null;
             payment_order_year: number | null;
+            revision: number;
             status: components["schemas"]["VoucherStatusEnum"];
             status_label: string;
             type: components["schemas"]["VoucherTypeEnum"];
@@ -7031,6 +7038,7 @@ export interface components {
             reconciliation?: number | null;
             reference_no?: string;
             replenishes?: number | null;
+            revision?: number;
             type: components["schemas"]["VoucherTypeEnum"];
         };
         /**
@@ -16834,7 +16842,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RevisionRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {

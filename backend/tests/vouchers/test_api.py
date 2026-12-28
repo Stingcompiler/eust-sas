@@ -7,6 +7,7 @@ import pytest
 
 from accounts.models import FiscalYear
 from core import time
+from core.errors import AppError
 from core.models import IdempotencyKey, OrgSettings
 from core.roles import Permission
 from ledger.models import JournalEntry, JournalLine
@@ -563,3 +564,97 @@ def test_print_data_and_form_options_come_from_the_server(office):
         == "RECEIPT"
     )
     assert client_for(office.admin).get("/api/vouchers/options/").status_code == 403
+
+
+# ---------- المسودة كما رآها مُعدّها (المراجعة 02) ----------
+
+
+def _amount(value: str) -> dict:
+    return _payment([{"account": account("54201").pk, "amount": value}])
+
+
+def test_R48_stale_window_can_neither_save_nor_send_a_draft_changed_elsewhere(office):
+    """نافذتان على مسودة واحدة: الأولى تعرض 1,000، والثانية حفظت 9,000. الأولى لا ترسل ما لم تره."""
+    clerk = client_for(office.clerk)
+    draft = _send(clerk, "post", "/api/vouchers/", _amount("1000.00")).json()
+    url = f"/api/vouchers/{draft['id']}/"
+    seen = draft["revision"]
+    assert seen == 1
+    attached = _send(clerk, "post", f"{url}attachments/", {"attachment": upload(clerk)}).json()
+    first = attached["revision"]
+    assert first > seen
+
+    # النافذة الثانية تحفظ 9,000 بما رأته.
+    second = _send(clerk, "put", url, {**_amount("9000.00"), "revision": first})
+    assert second.status_code == 200
+    latest = second.json()["revision"]
+    assert latest > first
+
+    # الأولى ما زالت على 1,000: لا إرسال ولا حفظ، ولا نسخة اعتماد ولا خطوة.
+    for method, target, body in (
+        ("post", f"{url}submit/", {"revision": first}),
+        ("put", url, {**_amount("1000.00"), "revision": first}),
+    ):
+        refused = _send(clerk, method, target, body)
+        assert refused.status_code == 409, refused.content
+        error = refused.json()
+        assert (error["code"], error["details"]) == ("VOUCHER_DRAFT_CHANGED", {"revision": latest})
+    voucher = Voucher.objects.get(pk=draft["id"])
+    assert (voucher.status, voucher.net_total) == ("DRAFT", 9000)
+    assert not voucher.versions.exists() and not ApprovalStep.objects.filter(voucher=voucher)
+
+    # بعد قراءة ما تغيّر تُرسل 9,000 مرة واحدة.
+    shown = clerk.get(url).json()
+    assert (shown["revision"], shown["net_total"]) == (latest, "9000.00")
+    sent = _send(clerk, "post", f"{url}submit/", {"revision": latest})
+    assert sent.status_code == 200 and sent.json()["status"] == "IN_APPROVAL"
+    again = _send(clerk, "post", f"{url}submit/", {"revision": latest})
+    assert again.status_code == 409 and again.json()["code"] == "VOUCHER_STATE"
+    assert voucher.versions.count() == 1
+
+
+def test_R48_changing_only_an_attachment_makes_the_other_window_stale(office):
+    clerk = client_for(office.clerk)
+    draft = _send(clerk, "post", "/api/vouchers/", _amount("1000.00")).json()
+    url = f"/api/vouchers/{draft['id']}/"
+    kept, extra = upload(clerk), upload(clerk, content=b"%PDF-1.4 other\n")
+    seen = _send(clerk, "post", f"{url}attachments/", {"attachment": kept}).json()["revision"]
+
+    added = _send(clerk, "post", f"{url}attachments/", {"attachment": extra}).json()["revision"]
+    assert added > seen
+    refused = _send(clerk, "post", f"{url}submit/", {"revision": seen})
+    assert refused.status_code == 409 and refused.json()["code"] == "VOUCHER_DRAFT_CHANGED"
+    removed = clerk.delete(f"{url}attachments/?attachment={extra}").json()["revision"]
+    assert removed > added
+    refused = _send(clerk, "post", f"{url}submit/", {"revision": added})
+    assert refused.status_code == 409 and refused.json()["details"] == {"revision": removed}
+    assert _send(clerk, "post", f"{url}submit/", {"revision": removed}).status_code == 200
+
+
+def test_R57_stale_window_cannot_send_a_settlement_and_reserves_nothing(desk):
+    """ما خرج ماله يُحجز عند الإرسال: إرسال بمراجعة قديمة لا ينشئ حجزاً."""
+    from budgets.models import Commitment
+    from tests.budgets.helpers import approved_budget, item_of
+    from tests.custody.helpers import (
+        ELECTRICITY,
+        custodian,
+        draft_settlement,
+        issue,
+        settlement_body,
+    )
+
+    approved_budget(desk, {item_of(ELECTRICITY).code: 100000}, reserve=500000)
+    holder = custodian(desk)
+    issue(desk, holder, 100000, ceiling=100000)
+    voucher = draft_settlement(desk, holder, [(ELECTRICITY, 1000)])
+    voucher.refresh_from_db()
+    seen = voucher.revision
+    services.update_voucher(
+        desk.clerk, voucher.pk, settlement_body(holder, [(ELECTRICITY, 9000)]), revision=seen
+    )
+    with pytest.raises(AppError, check=lambda error: error.app_code == "VOUCHER_DRAFT_CHANGED"):
+        services.submit(desk.clerk, voucher.pk, revision=seen)
+    assert not Commitment.objects.filter(voucher=voucher).exists()
+    voucher.refresh_from_db()
+    sent = services.submit(desk.clerk, voucher.pk, revision=voucher.revision)
+    assert Commitment.objects.get(voucher=sent, item=item_of(ELECTRICITY)).amount == 9000

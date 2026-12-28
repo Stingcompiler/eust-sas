@@ -5928,6 +5928,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "revision": {
+            "type": "integer"
+          },
           "status": {
             "$ref": "#/components/schemas/VoucherStatusEnum"
           },
@@ -5971,6 +5974,7 @@
           "number",
           "payment_order_no",
           "payment_order_year",
+          "revision",
           "status",
           "status_label",
           "type",
@@ -10324,6 +10328,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "type": {
             "$ref": "#/components/schemas/VoucherTypeEnum"
           },
@@ -12385,6 +12393,15 @@
           "reason",
           "scope"
         ],
+        "type": "object"
+      },
+      "RevisionRequest": {
+        "properties": {
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "RoleAssignment": {
@@ -14626,6 +14643,9 @@
             },
             "type": "array"
           },
+          "revision": {
+            "type": "integer"
+          },
           "route": {
             "items": {
               "$ref": "#/components/schemas/RouteStation"
@@ -14721,6 +14741,7 @@
           "reference_no",
           "replenishes",
           "reversals",
+          "revision",
           "route",
           "status",
           "status_label",
@@ -15151,6 +15172,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "revision": {
+            "type": "integer"
+          },
           "status": {
             "$ref": "#/components/schemas/VoucherStatusEnum"
           },
@@ -15193,6 +15217,7 @@
           "number",
           "payment_order_no",
           "payment_order_year",
+          "revision",
           "status",
           "status_label",
           "type",
@@ -15374,6 +15399,10 @@
           "replenishes": {
             "minimum": 1,
             "nullable": true,
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1,
             "type": "integer"
           },
           "type": {
@@ -29615,6 +29644,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
