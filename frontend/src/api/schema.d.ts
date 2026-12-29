@@ -4544,10 +4544,8 @@ export interface components {
             voucher: components["schemas"]["RegisterVoucher"];
         };
         LeaseOption: {
-            deposit_amount: string;
             deposit_held: string;
             id: number;
-            monthly_rent: string;
             months: components["schemas"]["LeaseOptionMonth"][];
             premises: string;
             status: components["schemas"]["LeaseStatusEnum"];

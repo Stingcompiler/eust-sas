@@ -5,7 +5,16 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-import { PDF_FILE, VIEWER, login, minFontSize, password, review, sessionFor } from "./helpers"
+import {
+  expectNoAccess,
+  PDF_FILE,
+  VIEWER,
+  login,
+  minFontSize,
+  password,
+  review,
+  sessionFor,
+} from "./helpers"
 import { seedStaff } from "./seed"
 
 const SYSADMIN = "e2e_sysadmin"
@@ -345,10 +354,9 @@ test("test_R52_viewer_reads_aggregate_but_not_an_attachment_by_direct_link", asy
   const file = await page.request.get(`/files/${financialAttachment}/`)
   expect(file.status()).toBe(404)
   expect(file.headers()["cache-control"]).toBe("no-store")
-  // لا بند إدارة في قائمته، والشاشة نفسها ترفضه لو كتب عنوانها.
+  // لا بند إدارة في قائمته، ولا تُفتح شاشته لو كتب عنوانها.
   await expect(page.getByRole("link", { name: "المستخدمون" })).toHaveCount(0)
-  await page.goto("/admin/users/")
-  await expect(page.getByText("ليست لديك صلاحية لهذه الشاشة.")).toBeVisible()
+  await expectNoAccess(page, "/admin/users/", "/api/users/")
 })
 
 test("test_R31_sysadmin_writes_no_financial_table_and_sees_no_values", async ({ browser }) => {
@@ -384,6 +392,36 @@ test("test_R31_sysadmin_writes_no_financial_table_and_sees_no_values", async ({ 
     expect(html).not.toContain(forbidden)
   await dean.goto("/api/sys-panel/")
   await expect(dean).toHaveURL(/\/login\/$/)
+})
+
+test("test_R52_a_page_outside_the_menu_says_so_and_asks_for_no_data", async ({ browser }) => {
+  // السؤال 290: من كتب عنوان صفحة ليست في قائمته لا تُفتح له، ولا يُطلب من بياناتها شيء.
+  const page = await (await sessionFor(browser, FM)).newPage()
+  const asked: string[] = []
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname))
+  for (const path of ["/admin/users/", "/admin/access/"]) {
+    await page.goto(path)
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("لا صلاحية لهذه الصفحة")
+    await expect(page.locator("main")).not.toContainText("e2e_")
+  }
+  await page.waitForLoadState("networkidle")
+  for (const path of ["users", "role-assignments", "permission-grants", "access/catalog"])
+    expect(asked).not.toContain(`/api/${path}/`)
+  expect((await page.request.get("/api/users/")).status()).toBe(403)
+
+  for (const mode of ["light", "dark"] as const) {
+    await page.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode)
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+    expect((await minFontSize(page)).size).toBeGreaterThanOrEqual(14)
+    const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()
+    expect(result.violations.map((v) => v.id)).toEqual([])
+    await page.screenshot({ path: `test-results/phase1-no-access-${mode}.png`, fullPage: true })
+  }
+  await page.locator("main").getByRole("link", { name: "العودة إلى لوحة التحكم" }).click()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("لوحة التحكم")
+  // ما يخصه وحده يُفتح ولو لم يكن في القائمة.
+  await page.goto("/account/")
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("حسابي")
 })
 
 test.describe("شاشات المرحلة 1 في الوضعين", () => {

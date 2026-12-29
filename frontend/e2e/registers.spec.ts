@@ -4,7 +4,7 @@
  */
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test"
 
-import { login, PDF_FILE, review, sessionFor } from "./helpers"
+import { expectNoAccess, login, PDF_FILE, review, sessionFor } from "./helpers"
 import {
   approveUntil,
   confirmElsewhere,
@@ -326,8 +326,6 @@ test("test_R52_the_viewer_opens_neither_register", async ({ page }) => {
   for (const name of ["عقود الإيجار", "الأصول الثابتة"]) {
     await expect(nav.getByRole("link", { name })).toHaveCount(0)
   }
-  await page.goto("/leases/")
-  await expect(page.getByText(/ليست لديك صلاحية/)).toBeVisible()
-  await page.goto("/assets/")
-  await expect(page.getByText(/ليست لديك صلاحية/).first()).toBeVisible()
+  await expectNoAccess(page, "/leases/", "/api/leases/")
+  await expectNoAccess(page, "/assets/", "/api/assets/")
 })

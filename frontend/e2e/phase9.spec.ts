@@ -4,7 +4,7 @@
  */
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test"
 
-import { PDF_FILE, review, sessionFor } from "./helpers"
+import { expectNoAccess, PDF_FILE, review, sessionFor } from "./helpers"
 import {
   approveUntil,
   confirmElsewhere,
@@ -448,6 +448,5 @@ test("test_R52_the_viewer_sees_totals_only", async ({ browser }) => {
   await expect(nav.getByRole("link", { name: "العملة الأجنبية" })).toBeVisible()
   await expect(nav.getByRole("link", { name: "الذمم المدينة" })).toHaveCount(0)
   await expect(nav.getByRole("link", { name: "مطابقة البنك" })).toHaveCount(0)
-  await page.goto("/receivables/")
-  await expect(page.getByText(/ليست لديك صلاحية/)).toBeVisible()
+  await expectNoAccess(page, "/receivables/", "/api/reports/receivables/")
 })

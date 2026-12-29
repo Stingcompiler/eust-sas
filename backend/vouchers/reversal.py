@@ -1093,7 +1093,10 @@ def can_request(user: User, voucher: Voucher) -> bool:
 
 
 def voucher_for(user: User, voucher_id: int) -> Voucher:
-    """السند الذي يُطلب عكسه: ما يراه المستخدم، أو سند مرحَّل يُعدّ نوعه بدوره (القسم 14.3)."""
+    """السند الذي يُطلب عكسه: ما يراه المستخدم، أو سند مرحَّل يُعدّ نوعه بدوره (القسم 14.3).
+
+    ما لا يُعكس نوعه لا يُفتح لزميل مُعدّه: لا طلب يحتاجه (السؤال 290).
+    """
     voucher = (
         Voucher.objects.select_related("cash_account", "created_by", "fiscal_year")
         .filter(pk=voucher_id)
@@ -1102,7 +1105,8 @@ def voucher_for(user: User, voucher_id: int) -> Voucher:
     if voucher is not None and not reading.can_read(user, voucher):
         role = authority.capacity(user).role
         posted = voucher.status in (VoucherStatus.PAID, VoucherStatus.REVERSED)
-        if not (posted and role in rules.PREPARERS.get(voucher.type, ())):
+        asks = voucher.type in REVERSIBLE and role in rules.PREPARERS[voucher.type]
+        if not (posted and asks):
             voucher = None
     if voucher is None:
         raise AppError("NOT_FOUND", "السند غير موجود.", status_code=404)

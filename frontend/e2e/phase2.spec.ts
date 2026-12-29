@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 
-import { minFontSize, sessionFor } from "./helpers"
+import { expectNoAccess, minFontSize, sessionFor } from "./helpers"
 import { seedFinance } from "./seed"
 
 const SYSADMIN = "e2e_sysadmin"
@@ -200,8 +200,7 @@ test("test_R31_sysadmin_reaches_no_phase2_screen_or_data", async ({ browser }) =
   for (const path of ["accounts", "fiscal-years", "budget-items", "payees", "financial-setup"]) {
     expect((await get(page, `/api/${path}/`)).status, path).toBe(403)
   }
-  await page.goto("/accounts/")
-  await expect(page.getByText("ليست لديك صلاحية لهذه الشاشة.")).toBeVisible()
+  await expectNoAccess(page, "/accounts/", "/api/accounts/")
 })
 
 test("test_R69_offline_edit_keeps_the_text_and_disables_saving", async ({ browser }) => {

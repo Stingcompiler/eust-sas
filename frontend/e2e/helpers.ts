@@ -257,3 +257,13 @@ export async function review(page: Page, name: string): Promise<void> {
   }
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"))
 }
+
+/**
+ * صفحة ليست في قائمة المستخدم فُتحت بعنوانها (السؤال 290): الشاشة تقول "لا صلاحية"، والخادم يرفض
+ * مسار بياناتها نفسه، فلا تكون الشاشة وحدها هي الحماية.
+ */
+export async function expectNoAccess(page: Page, path: string, data: string): Promise<void> {
+  await page.goto(path)
+  await expect(page.getByRole("heading", { level: 1 }), path).toHaveText("لا صلاحية لهذه الصفحة")
+  expect((await page.request.get(data)).status(), data).toBe(403)
+}

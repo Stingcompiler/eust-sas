@@ -3,7 +3,7 @@
 from core import attachments, authority
 from core.errors import AppError
 from core.models import Attachment, User
-from core.roles import FINANCIAL_ROLES, Role
+from core.roles import Role
 
 _DENIED = "ليست لديك صلاحية لهذه الشاشة."
 
@@ -32,10 +32,13 @@ def require_assets(user: User) -> None:
         raise _denied()
 
 
-def require_preparer_view(user: User) -> None:
-    """ما يحتاجه مُعدّ السند ليربط سطره بعقد: الأدوار المالية وحدها."""
-    if authority.reading_role(user) not in FINANCIAL_ROLES:
-        raise _denied()
+def deposits_only(user: User) -> bool:
+    """يربط سطر السند بعقد من يقرأ العقود، وموظف المصروفات ليردّ تأميناً: ما بقي تأمينه وحده."""
+    if can_read_leases(user):
+        return False
+    if authority.reading_role(user) == Role.EXPENSE_CLERK:
+        return True
+    raise _denied()
 
 
 @attachments.policy("registers.lease")

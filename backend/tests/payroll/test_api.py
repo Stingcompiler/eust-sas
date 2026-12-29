@@ -84,12 +84,13 @@ def test_viewer_with_details_only_opens_no_payroll_attachment_or_export(pair):
     assert AuditLog.objects.filter(action="PAYROLL_EXPORTED", user=pair.viewer).count() == 1
 
 
-def test_treasurer_opens_the_run_but_not_the_advances_list(pair):
+def test_treasurer_opens_the_run_but_not_the_lists_behind_it(pair):
     run = submitted_run(pair)
     client = client_for(pair.treasurer)
     assert client.get(f"/api/payroll/runs/{run.pk}/").status_code == 200
     assert client.get("/api/payroll/structure/").status_code == 200
-    assert client.get("/api/payroll/advances/").status_code == 403
+    for path in ("advances", "employees", "records"):
+        assert client.get(f"/api/payroll/{path}/").status_code == 403, path
 
 
 def test_payroll_writes_are_checked_in_the_api(pair):

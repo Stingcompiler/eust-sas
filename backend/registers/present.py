@@ -122,15 +122,29 @@ def lease_detail(user: User, lease: Lease) -> dict:
     }
 
 
-def lease_options(exclude_voucher=None) -> list[dict]:
-    """عقود يُربط بها سطر السند، وشهور كل عقد وما بقي من كل شهر لهذا السند."""
+def _open_months(lease: Lease, exclude_voucher) -> list[dict]:
+    pending = leases.pending_by_month(lease, exclude=exclude_voucher)
+    return [
+        {
+            "month": row.month,
+            "due_on": row.due_on,
+            "remaining": max(row.remaining - pending.get(row.month, leases.ZERO), leases.ZERO),
+        }
+        for row in leases.months(lease)
+    ]
+
+
+def lease_options(exclude_voucher=None, *, deposits_only: bool = False) -> list[dict]:
+    """عقود يُربط بها سطر السند، وشهور كل عقد وما بقي من كل شهر لهذا السند.
+
+    `deposits_only` لمن يردّ التأمين: العقود التي بقي تأمينها، بلا شهورها ولا إيجارها.
+    """
     found = []
     for lease in leases.rows().filter(status__in=leases.COLLECTABLE):
-        pending = leases.pending_by_month(lease, exclude=exclude_voucher)
-        months = []
-        for row in leases.months(lease):
-            left = max(row.remaining - pending.get(row.month, leases.ZERO), leases.ZERO)
-            months.append({"month": row.month, "due_on": row.due_on, "remaining": left})
+        held = max(leases.deposit_held(lease), leases.ZERO)
+        if deposits_only and not held:
+            continue
+        months = [] if deposits_only else _open_months(lease, exclude_voucher)
         found.append(
             {
                 "id": lease.pk,
@@ -138,9 +152,7 @@ def lease_options(exclude_voucher=None) -> list[dict]:
                 "premises": lease.premises.name,
                 "status": lease.status,
                 "status_label": lease.get_status_display(),
-                "monthly_rent": lease.monthly_rent,
-                "deposit_amount": lease.deposit_amount,
-                "deposit_held": max(leases.deposit_held(lease), leases.ZERO),
+                "deposit_held": held,
                 "months": months,
             }
         )

@@ -16,6 +16,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Code, DateText, DateTimeText } from "@/components/amount"
 import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
+import { useCanOpen } from "@/components/shell/app-shell"
 import { Card } from "@/components/ui/card"
 import { EmptyState, InlineMessage } from "@/components/ui/feedback"
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/field"
@@ -189,6 +190,7 @@ function ChangeLines({ change }: { change: PolicyChange }) {
 
 /** السياسة المالية (القسم 4.1): القيم السارية، وطلب تغييرها، وتاريخ ما تغيّر. */
 export function PolicyScreen() {
+  const canOpen = useCanOpen()
   const query = useFinancialPolicy()
   const cash = useCashAccounts()
   const policy = query.data
@@ -226,10 +228,12 @@ export function PolicyScreen() {
               <Detail label="تاريخ بدء التشغيل">
                 {policy.go_live_date ? (
                   <DateText value={policy.go_live_date} />
-                ) : (
+                ) : canOpen("/setup/") ? (
                   <Link href="/setup/" className="font-semibold text-primary underline">
                     لم يُحدد بعد
                   </Link>
+                ) : (
+                  "لم يُحدد بعد"
                 )}
               </Detail>
               <Detail label="حد التنبيه عند اقتراب السقف">

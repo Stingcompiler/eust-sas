@@ -33,6 +33,7 @@ import { AuthLayout } from "@/components/shell/auth-layout"
 import { navIcon } from "@/components/shell/icons"
 import { LeaveGuard } from "@/components/shell/leave-guard"
 import { MenuDrawer } from "@/components/shell/menu-drawer"
+import { NoAccess } from "@/components/shell/no-access"
 import { PushControl } from "@/components/shell/push-control"
 import { OfflineState, StatusBars, useConnectionState } from "@/components/shell/connection"
 import { SessionGate, toLogin } from "@/components/shell/session-gate"
@@ -41,6 +42,7 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { EmptyState, Skeleton } from "@/components/ui/feedback"
 import { PasswordForm } from "@/features/account/password-form"
 import { formatCount } from "@/lib/format"
+import { canOpenPage } from "@/lib/page-access"
 import { useCurrentPageTitle, usePageTitle, useTitleCount } from "@/lib/page-title"
 import { retryNow } from "@/lib/pwa/connection"
 import { dropForeignPush } from "@/lib/pwa/push"
@@ -58,11 +60,19 @@ export function useCurrentUser(): Me {
   return me
 }
 
+/** رابط إلى صفحة ليست لمن يقرأ الشاشة لا يُعرض له. */
+export function useCanOpen(): (path: string) => boolean {
+  const { nav } = useCurrentUser()
+  return (path) => canOpenPage(nav, path)
+}
+
 const iconButton =
   "inline-flex size-control shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-hover hover:bg-surface-alt hover:text-text disabled:cursor-not-allowed disabled:text-text-muted disabled:hover:bg-transparent"
 
 /** بند القائمة المفتوح: أطول مسار يبدأ به العنوان، فلا يُعلَّم `/budget/` مع `/budget/reserve/`. */
 function activeHref(me: Me, pathname: string): string | null {
+  // `/payroll/records/` لمن له `/payroll/` وحدها: لا بند من قائمته مفتوح.
+  if (!canOpenPage(me.nav, pathname)) return null
   return me.nav
     .flatMap((group) => group.items.map((item) => item.href))
     .filter((href) => (href === "/" ? pathname === "/" : pathname.startsWith(href)))
@@ -554,6 +564,7 @@ function useAccountWeight(weight: UiWeight | undefined) {
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const me = useMe()
+  const pathname = usePathname()
   const main = React.useRef<HTMLElement>(null)
 
   React.useEffect(() => {
@@ -620,7 +631,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             tabIndex={-1}
             className="mx-auto w-full max-w-content-max flex-1 px-content-x py-content-y outline-none print:p-0"
           >
-            {children}
+            {canOpenPage(me.data.nav, pathname) ? children : <NoAccess />}
           </main>
         </div>
       </div>

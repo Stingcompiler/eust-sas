@@ -6,7 +6,7 @@
  */
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test"
 
-import { PDF_FILE, review, sessionFor } from "./helpers"
+import { expectNoAccess, PDF_FILE, review, sessionFor } from "./helpers"
 import {
   adjustEndedYear,
   allowPaperEntry,
@@ -352,7 +352,7 @@ test("test_R52_the_screen_is_closed_to_those_who_do_not_read_vouchers_of_all", a
   browser,
 }) => {
   const page = await closing(browser, CLERK)
-  await expect(page.getByText("ليست لديك صلاحية لهذه الشاشة.")).toBeVisible()
+  await expectNoAccess(page, "/closing/", "/api/closing/")
   await expect(
     page
       .getByRole("navigation", { name: "القائمة الرئيسية" })

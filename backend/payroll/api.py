@@ -123,7 +123,7 @@ class EmployeesView(_WriteView):
         responses={200: EmployeesSerializer, **ERRORS},
     )
     def get(self, request):
-        reading.require_reader(request.user)
+        reading.require_records(request.user)
         body = {
             "can_edit": _is(request.user, Role.PAYROLL_CLERK),
             "salary_accounts": staff.salary_accounts(),
@@ -901,7 +901,7 @@ class RecordsView(APIView):
         responses={200: RecordsSerializer, **ERRORS},
     )
     def get(self, request):
-        reading.require_reader(request.user)
+        reading.require_records(request.user)
         asked = request.query_params.get("month")
         month = (
             months.of(serializers.DateField().run_validation(asked))

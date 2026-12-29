@@ -18,6 +18,12 @@ def require_reader(user: User) -> None:
         raise AppError("PERMISSION_DENIED", _DENIED, status_code=403)
 
 
+def require_records(user: User) -> None:
+    """بيانات الموظفين وسجلات الشهر: من يقرأ المرتبات. أمين الخزينة يفتح الكشف والهيكل وحدهما."""
+    if not authority.can_read_payroll(user):
+        raise AppError("PERMISSION_DENIED", _DENIED, status_code=403)
+
+
 def require_financial(user: User) -> None:
     """ما يحتاجه مُعدّ السند ليربطه: أسماء الموظفين، والسلف القائمة، والأوامر. بلا مرتب."""
     if authority.reading_role(user) not in FINANCIAL_ROLES:

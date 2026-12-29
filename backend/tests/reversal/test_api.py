@@ -2,7 +2,8 @@
 
 import json
 
-from tests.factories import account, client_for
+from core.roles import Role
+from tests.factories import UserFactory, account, client_for
 from tests.reversal.helpers import BANK, line_of
 from tests.vouchers import flow
 from vouchers.models import ReversalRequest
@@ -218,3 +219,15 @@ def test_reversal_requests_follow_the_reading_limits(office):
     other = client_for(office.clerk2).get(f"/api/vouchers/{voucher.pk}/reversal-options/")
     assert other.status_code == 200
     assert other.json()["lines"][0]["pending_request"] == made["id"]
+
+
+def test_R52_a_colleague_opens_only_what_can_be_reversed(office):
+    """سند قبض زميل لا يُعكس بطلب، فلا تُفتح سطوره من شاشة العكس (السؤال 290)."""
+    receipt = flow.receipt(office, [flow.row("41101", 70000)])
+    other = UserFactory(username="revenue2", role=Role.REVENUE_CLERK)
+    url = f"/api/vouchers/{receipt.pk}/reversal-options/"
+    assert client_for(other).get(url).status_code == 404
+    # من يقرأ السند أصلاً يُقال له لماذا لا يُعكس.
+    for reader in (office.revenue, office.fm):
+        body = client_for(reader).get(url).json()
+        assert body["can_request"] is False and body["blocked_reason"]

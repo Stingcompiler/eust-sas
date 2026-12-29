@@ -155,9 +155,8 @@ class LeaseOptionSerializer(serializers.Serializer):
     premises = serializers.CharField()
     status = serializers.ChoiceField(choices=LeaseStatus.choices)
     status_label = serializers.CharField()
-    monthly_rent = MoneyField()
-    deposit_amount = MoneyField()
     deposit_held = MoneyField()
+    # فارغة لمن يردّ التأمين ولا يقبض الإيجار.
     months = LeaseOptionMonthSerializer(many=True)
 
 
@@ -274,10 +273,11 @@ class LeaseOptionsView(APIView):
         responses={200: LeaseOptionSerializer(many=True), **ERRORS},
     )
     def get(self, request):
-        reading.require_preparer_view(request.user)
+        deposits = reading.deposits_only(request.user)
         raw = request.query_params.get("voucher", "")
         voucher = Voucher.objects.filter(pk=int(raw)).first() if raw.isdigit() else None
-        return Response(LeaseOptionSerializer(present.lease_options(voucher), many=True).data)
+        rows = present.lease_options(voucher, deposits_only=deposits)
+        return Response(LeaseOptionSerializer(rows, many=True).data)
 
 
 # ---------- أشكال الأصول ----------

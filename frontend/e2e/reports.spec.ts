@@ -4,7 +4,7 @@
  */
 import { expect, test, type Browser, type Page } from "@playwright/test"
 
-import { lightToken, login, review, sessionFor } from "./helpers"
+import { expectNoAccess, lightToken, login, review, sessionFor } from "./helpers"
 import {
   payAll,
   seedBankMonth,
@@ -230,8 +230,7 @@ test("test_R52_the_viewer_reads_totals_without_their_parts", async ({ page }) =>
     .locator("table a")
     .evaluateAll((found) => found.map((link) => new URL((link as HTMLAnchorElement).href).search))
   expect(links.filter((query) => !query.startsWith("?report=income&"))).toEqual([])
-  await page.goto("/ledger/")
-  await expect(page.getByText(/ليست لديك صلاحية/)).toBeVisible()
+  await expectNoAccess(page, "/ledger/", "/api/reports/view/journal/")
 })
 
 test("the dashboard shows each role its own figures", async ({ browser, page }) => {

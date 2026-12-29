@@ -191,3 +191,22 @@ def test_asset_register_search_change_and_disposal_over_the_api(office):
     assert gone["status"] == "DISPOSED" and gone["actions"] == []
     match = fm.get("/api/assets/match/").json()
     assert match["matched"] and match["cards_total"] == match["ledger_total"] == "3000.00"
+
+
+def test_R52_a_deposit_refund_shows_the_clerk_no_rent(office):
+    """القابض يرى الإيجار، ومن يردّ التأمين يرى ما بقي تأمينه وحده (السؤال 290)."""
+    held = helpers.active_lease(office)
+    helpers.pay_deposit(office, held)
+    helpers.active_lease(office, helpers.tenant(office, "كشك"))
+    url = "/api/leases/options/"
+    for reader in (office.revenue, office.fm, office.auditor):
+        rows = client_for(reader).get(url).json()
+        assert len(rows) == 2 and all(row["months"] for row in rows)
+    clerk = client_for(office.clerk).get(url)
+    assert "monthly_rent" not in clerk.json()[0]
+    assert [(row["id"], row["months"]) for row in clerk.json()] == [(held.pk, [])]
+    for stranger in (office.payroll, office.treasurer, office.viewer, office.admin):
+        assert client_for(stranger).get(url).status_code == 403, stranger.username
+    # رُدّ التأمين كله: لا عقد يُربط به.
+    flow.paid_payment(office, [flow.row("21102", 100000, payee=held.tenant.root, lease=held.pk)])
+    assert client_for(office.clerk).get(url).json() == []

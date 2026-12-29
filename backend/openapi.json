@@ -6514,17 +6514,11 @@
       },
       "LeaseOption": {
         "properties": {
-          "deposit_amount": {
-            "type": "string"
-          },
           "deposit_held": {
             "type": "string"
           },
           "id": {
             "type": "integer"
-          },
-          "monthly_rent": {
-            "type": "string"
           },
           "months": {
             "items": {
@@ -6546,10 +6540,8 @@
           }
         },
         "required": [
-          "deposit_amount",
           "deposit_held",
           "id",
-          "monthly_rent",
           "months",
           "premises",
           "status",

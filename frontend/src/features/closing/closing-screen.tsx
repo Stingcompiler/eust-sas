@@ -16,6 +16,7 @@ import { Amount, Code, DateText, DateTimeText } from "@/components/amount"
 import { AttachmentLink } from "@/components/attachment"
 import { ActionBar, PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
+import { useCanOpen } from "@/components/shell/app-shell"
 import { Steps, type StepState } from "@/components/steps"
 import { buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -239,6 +240,7 @@ function waiting(detail: ClosingDetail): string {
 }
 
 function ClosingView({ detail, picker }: { detail: ClosingDetail; picker: React.ReactNode }) {
+  const canOpen = useCanOpen()
   const [outcome, setOutcome] = React.useState<string | null>(null)
   const stage = detail.pending?.stage ?? detail.next_stage
   const [first, second, third] = stepStates(detail)
@@ -264,9 +266,11 @@ function ClosingView({ detail, picker }: { detail: ClosingDetail; picker: React.
           }
           actions={
             <>
-              <Link href="/years/" className={buttonClass("quiet")}>
-                السنوات والفترات
-              </Link>
+              {canOpen("/years/") ? (
+                <Link href="/years/" className={buttonClass("quiet")}>
+                  السنوات والفترات
+                </Link>
+              ) : null}
               {picker}
             </>
           }

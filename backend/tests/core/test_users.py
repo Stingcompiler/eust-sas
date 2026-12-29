@@ -94,7 +94,6 @@ def test_admin_scope_is_closed_to_other_roles(staff):
         assert client_for(person).get("/api/users/").status_code == 403
         assert client_for(person).get("/api/role-assignments/").status_code == 403
         assert client_for(person).get("/api/access/catalog/").status_code == 403
-    assert client_for(staff.dean).get("/api/users/").status_code == 200
 
 
 def test_user_creation_rules(staff):

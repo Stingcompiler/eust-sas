@@ -37,15 +37,15 @@ from core.totp import has_confirmed_device
 from custody.models import PathDecision
 from ocr import providers
 
-# نطاق مدير النظام يقرؤه هو ومن يؤكد ومن يراجع.
-_ACCESS_READERS = frozenset(
-    {Role.SYS_ADMIN, Role.DEAN, Role.VICE_DEAN, Role.FINANCE_MANAGER, Role.INTERNAL_AUDITOR}
-)
 ERRORS = {400: ErrorSerializer, 403: ErrorSerializer, 404: ErrorSerializer, 409: ErrorSerializer}
 
 
 def require_access_reader(user) -> None:
-    if authority.reading_role(user) not in _ACCESS_READERS:
+    """المستخدمون والأدوار والصلاحيات لمدير النظام وحده (17.1، السؤال 290).
+
+    من يؤكد يقرأ طلبه في `ConfirmationsView`، ومن يراجع يقرأ سجل التدقيق.
+    """
+    if authority.reading_role(user) != Role.SYS_ADMIN:
         raise AppError("PERMISSION_DENIED", "ليست لديك صلاحية لهذه الشاشة.", status_code=403)
 
 

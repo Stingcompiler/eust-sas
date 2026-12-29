@@ -23,6 +23,7 @@ import { Amount, Code, DateTimeText } from "@/components/amount"
 import { AttachmentInput, AttachmentLink } from "@/components/attachment"
 import { ActionBar, PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
+import { useCanOpen } from "@/components/shell/app-shell"
 import { useOfflineReason } from "@/components/shell/connection"
 import { SummaryTile, SummaryTiles } from "@/components/summary-tile"
 import { AmountInput } from "@/components/typed-inputs"
@@ -519,6 +520,7 @@ function BudgetForm({
   years: BudgetYear[]
   picker: (locked?: boolean) => React.ReactNode
 }) {
+  const canOpen = useCanOpen()
   const offline = useOfflineReason()
   const [edits, setEdits] = React.useState<BudgetEdits>(NO_EDITS)
   const [saved, setSaved] = React.useState(false)
@@ -622,7 +624,7 @@ function BudgetForm({
                   </span>
                   <span>
                     {blocker.message}
-                    {blocker.accounts.length > 0 ? (
+                    {blocker.accounts.length > 0 && canOpen("/accounts/") ? (
                       <>
                         {" "}
                         <Link
@@ -823,6 +825,7 @@ function CreateBudget({ row }: { row: BudgetYear }) {
 }
 
 export function BudgetScreen() {
+  const canOpen = useCanOpen()
   const { query, years, row, picker } = useBudgetYear()
   const budget = useBudget(row?.year ?? 0, Boolean(row?.status))
   if (row?.status && budget.data) {
@@ -848,9 +851,13 @@ export function BudgetScreen() {
         <Card>
           <EmptyState title="لا سنة مالية بعد">
             تُنشأ السنة حين يحدد المدير المالي تاريخ بدء التشغيل في{" "}
-            <Link href="/setup/" className="font-semibold underline underline-offset-2">
-              معالج الإعداد المالي
-            </Link>
+            {canOpen("/setup/") ? (
+              <Link href="/setup/" className="font-semibold underline underline-offset-2">
+                معالج الإعداد المالي
+              </Link>
+            ) : (
+              "معالج الإعداد المالي"
+            )}
             .
           </EmptyState>
         </Card>

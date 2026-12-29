@@ -20,6 +20,7 @@ import { AttachmentLink, AttachmentList } from "@/components/attachment"
 import { JournalTable } from "@/components/journal-table"
 import { ActionBar, PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
+import { useCanOpen } from "@/components/shell/app-shell"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -208,6 +209,7 @@ function DeferredCard({ run }: { run: PayrollRun }) {
 }
 
 function RunView({ run }: { run: PayrollRun }) {
+  const canOpen = useCanOpen()
   const offline = useOfflineReason()
   const { voucher } = run
   const [outcome, setOutcome] = React.useState(() => peekFlash(voucher.id))
@@ -281,9 +283,11 @@ function RunView({ run }: { run: PayrollRun }) {
         }
         actions={
           <>
-            <Link href={recordsHref(month)} className={buttonClass("quiet")}>
-              سجلات الشهر
-            </Link>
+            {canOpen("/payroll/records/") ? (
+              <Link href={recordsHref(month)} className={buttonClass("quiet")}>
+                سجلات الشهر
+              </Link>
+            ) : null}
             <Link href={insuranceHref(run.id)} className={buttonClass("secondary")}>
               كشف التأمينات
             </Link>
