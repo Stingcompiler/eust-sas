@@ -27,7 +27,13 @@ export type Employees = Schemas["Employees"]
 export type Structure = Schemas["Structure"]
 export type StructureRow = Schemas["StructureRow"]
 export type StructureChange = Schemas["StructureChange"]
-export type StructureChangeWrite = Schemas["StructureChangeWriteRequest"]
+export type StaffCategory = Schemas["PayrollGroup"]["category"] & ("STAFF" | "FACULTY")
+export type Grade = Schemas["Grade"]
+export type Grades = Schemas["Grades"]
+export type GradeOption = Schemas["GradeOption"]
+export type PayChange = Schemas["PayChange"]
+export type PayRequest = Schemas["SalaryRequest"]
+export type PayrollGroup = Schemas["PayrollGroup"]
 export type StructureAnnual = Schemas["StructureAnnual"]
 export type AdvanceSummary = Schemas["AdvanceSummary"]
 export type Advance = Schemas["Advance"]
@@ -73,6 +79,7 @@ export const useInsurance = (id: number | null) =>
 export const usePayrollOptions = (enabled: boolean) =>
   usePayrollRead<PayrollOptions>(["options"], "/api/payroll/options/", { enabled })
 
+export const useGrades = () => usePayrollRead<Grades>(["grades"], "/api/payroll/grades/")
 export const useStructure = () =>
   usePayrollRead<Structure>(["structure"], "/api/payroll/structure/")
 export const useStructureAnnual = (year: number, enabled: boolean) =>
@@ -166,7 +173,15 @@ export const payrollApi = {
     post<Employee>("/api/payroll/employees/", body),
   updateEmployee: (id: number, body: Schemas["EmployeeUpdateRequest"]) =>
     put<Employee>(`/api/payroll/employees/${id}/`, body),
-  changeStructure: (body: StructureChangeWrite) => post<Structure>("/api/payroll/structure/", body),
+  createGrade: (body: Schemas["GradeCreateRequest"]) => post<Grades>("/api/payroll/grades/", body),
+  updateGrade: (id: number, body: Schemas["GradeUpdateRequest"]) =>
+    put<Grades>(`/api/payroll/grades/${id}/`, body),
+  submitPay: (body: Schemas["SalaryRequestWriteRequest"]) =>
+    post<Structure>("/api/payroll/pay-requests/", body),
+  approvePay: (id: number) => post<Structure>(`/api/payroll/pay-requests/${id}/approve/`),
+  returnPay: (id: number, reason: string) =>
+    post<Structure>(`/api/payroll/pay-requests/${id}/return/`, { reason }),
+  withdrawPay: (id: number) => post<Structure>(`/api/payroll/pay-requests/${id}/withdraw/`),
   defer: (installment: number, body: Schemas["DeferRequest"]) =>
     post<Advance>(`/api/payroll/installments/${installment}/defer/`, body),
   recordAbsence: (body: Schemas["AbsenceWriteRequest"]) =>
@@ -196,6 +211,7 @@ export function usePayrollMutation<TData, TVariables = undefined>(
       ["budgets"],
       ["payees"],
       accessKeys.audit,
+      accessKeys.confirmations,
       authKeys.notifications,
     ]) {
       void queryClient.invalidateQueries({ queryKey: key })

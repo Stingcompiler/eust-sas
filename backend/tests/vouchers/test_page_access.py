@@ -40,6 +40,7 @@ READS = {
     "payees": "/api/payees/",
     "leases": "/api/leases/",
     "assets": "/api/assets/",
+    "staff-grades": "/api/payroll/grades/",
     "employees": "/api/payroll/employees/",
     "salary-structure": "/api/payroll/structure/",
     "financial-setup": "/api/financial-setup/",

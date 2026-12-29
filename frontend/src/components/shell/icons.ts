@@ -3,6 +3,7 @@
  * اسم لا يُعرف يأخذ أيقونة عامة ولا يكسر القائمة.
  */
 import {
+  AwardIcon,
   BanknoteIcon,
   BookOpenIcon,
   BookOpenTextIcon,
@@ -78,6 +79,7 @@ const ICONS: Record<string, LucideIcon> = {
   "scroll-text": ScrollTextIcon,
   "calendar-clock": CalendarClockIcon,
   "hand-coins": HandCoinsIcon,
+  award: AwardIcon,
   "id-card": IdCardIcon,
   layers: LayersIcon,
   "wallet-cards": WalletCardsIcon,

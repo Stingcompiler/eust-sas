@@ -5,17 +5,19 @@ from decimal import Decimal
 from core import authority, time
 from core.models import OrgSettings, User
 from core.roles import Role
-from payroll import advances, compute, matching, months, sources, staff
+from payroll import advances, compute, matching, months, pay_requests, sources, staff
 from payroll.extension import item_label
 from payroll.models import (
     AbsenceRecord,
     AdvanceInstallment,
     ItemKind,
     OvertimeOrder,
+    PayRequestStatus,
     PayrollAdjustment,
     PayrollRun,
     SourceType,
     StaffAdvance,
+    StaffCategory,
     VarianceKind,
     VarianceLevel,
 )
@@ -33,10 +35,29 @@ def employee_ref(employee) -> dict:
     }
 
 
+def category_label(category: str) -> str:
+    return StaffCategory(category).label if category else "غير مصنَّف"
+
+
+def _rank(category: str) -> int:
+    """الموظفون، ثم هيئة التدريس، ثم من لم يُصنَّف."""
+    known = StaffCategory.values
+    return known.index(category) if category else len(known)
+
+
+def employee_class(employee) -> dict:
+    return {
+        "category": employee.category,
+        "category_label": category_label(employee.category),
+        "grade": employee.grade_id,
+        "grade_name": employee.grade_name,
+    }
+
+
 def employee_row(employee) -> dict:
     return {
         **employee_ref(employee),
-        "grade": employee.grade,
+        **employee_class(employee),
         "hire_date": employee.hire_date,
         "is_active": employee.is_active,
         "salary_account": employee.salary_account,
@@ -207,6 +228,40 @@ def _columns(people: list[dict], field: str) -> list[dict]:
     return list(found.values())
 
 
+def _totals(people: list[dict]) -> dict:
+    keys = {"structure": "structure_total"} | {
+        key: key for key in ("gross", "deductions", "net", "employer")
+    }
+    return {key: sum((p[source] for p in people), ZERO) for key, source in keys.items()}
+
+
+# عنوان القسم وعنوان مجموعه.
+_GROUP_TITLES = {
+    StaffCategory.STAFF: ("الموظفون", "مجموع الموظفين"),
+    StaffCategory.FACULTY: ("هيئة التدريس", "مجموع هيئة التدريس"),
+    "": ("غير مصنَّفين", "مجموع غير المصنَّفين"),
+}
+
+
+def _groups(people: list[dict]) -> list[dict]:
+    """قسم لكل تصنيف في الكشف بمجاميعه (السؤال 293)، بترتيب ظهوره."""
+    found: dict[str, list[dict]] = {}
+    for person in people:
+        found.setdefault(person["category"], []).append(person)
+    return [
+        {
+            "category": category,
+            "label": _GROUP_TITLES[category][0],
+            "total_label": _GROUP_TITLES[category][1],
+            "employees": len(rows),
+            "earning_columns": _columns(rows, "earnings_by_component"),
+            "deduction_columns": _columns(rows, "deductions_by_kind"),
+            "totals": _totals(rows),
+        }
+        for category, rows in found.items()
+    ]
+
+
 def run_detail(user: User, run: PayrollRun) -> dict:
     pay = pay_of(run)
     source = sources.load(run.period)
@@ -220,7 +275,9 @@ def run_detail(user: User, run: PayrollRun) -> dict:
         people.append(
             {
                 "employee": employee_ref(person.line.employee),
-                "grade": person.line.employee.grade,
+                "category": person.line.category,
+                "category_label": category_label(person.line.category),
+                "grade_name": person.line.grade_name,
                 "structure_total": person.line.structure_total,
                 "gross": person.gross,
                 "deductions": person.deductions,
@@ -235,6 +292,7 @@ def run_detail(user: User, run: PayrollRun) -> dict:
                 "has_unexplained": any(not row.explained for row in rows),
             }
         )
+    people.sort(key=lambda row: _rank(row["category"]))
     editable = _can_edit(user, run)
     return {
         "id": run.pk,
@@ -248,13 +306,8 @@ def run_detail(user: User, run: PayrollRun) -> dict:
         "employees": people,
         "earning_columns": _columns(people, "earnings_by_component"),
         "deduction_columns": _columns(people, "deductions_by_kind"),
-        "totals": {
-            "structure": sum((p["structure_total"] for p in people), ZERO),
-            "gross": sum((p["gross"] for p in people), ZERO),
-            "deductions": sum((p["deductions"] for p in people), ZERO),
-            "net": sum((p["net"] for p in people), ZERO),
-            "employer": sum((p["employer"] for p in people), ZERO),
-        },
+        "groups": _groups(people),
+        "totals": _totals(people),
         "unexplained_count": sum(1 for p in people if p["has_unexplained"]),
         "left_out": [
             {**employee_ref(row.employee), "has_records": row.has_records}
@@ -327,6 +380,12 @@ def structure_line(line) -> dict:
     }
 
 
+def _prepared_by(change) -> str:
+    """من أعدّ الطلب. فارغ لقرار سُجّل قبل طلبات الاعتماد."""
+    request = getattr(change, "request", None)
+    return request.created_by.full_name if request is not None else ""
+
+
 def structure_change(change) -> dict:
     return {
         "id": change.pk,
@@ -334,6 +393,7 @@ def structure_change(change) -> dict:
         "effective_from": change.effective_from,
         "note": change.note,
         "created_by": change.created_by.full_name,
+        "prepared_by": _prepared_by(change),
         "created_at": change.created_at,
         "attachment": change.attachment,
         "lines": [
@@ -342,18 +402,73 @@ def structure_change(change) -> dict:
     }
 
 
+def _pay_change(employee, category: str, grade_name: str, rows) -> dict:
+    """مرتب موظف كله قبل وبعد. `rows`: كل مكوّناته، ما تغيّر منها وما لم يتغير."""
+    before = sum((row.before for row in rows), ZERO)
+    after = sum((row.after for row in rows), ZERO)
+    return {
+        "employee": employee_ref(employee),
+        "category_label": category_label(category),
+        "grade_name": grade_name,
+        "before": before,
+        "after": after,
+        "difference": after - before,
+        "lines": [
+            {"component": row.component, "before": row.before, "after": row.after} for row in rows
+        ],
+    }
+
+
+def pay_request(request) -> dict:
+    """الطلب بما أُرسل، ولو تغيّرت الدرجات بعده."""
+    waiting = request.status == PayRequestStatus.PENDING
+    grouped: dict[int, list] = {}
+    for line in request.lines.select_related("employee__payee", "grade", "component"):
+        grouped.setdefault(line.employee_id, []).append(line)
+    people = [
+        _pay_change(lines[0].employee, lines[0].grade.category, lines[0].grade.name, lines)
+        for lines in grouped.values()
+    ]
+    return {
+        "id": request.pk,
+        "status": request.status,
+        "status_label": request.get_status_display(),
+        "decision_ref": request.decision_ref,
+        "effective_from": request.effective_from,
+        "note": request.note,
+        "attachment": request.attachment,
+        "created_by": request.created_by.full_name,
+        "created_at": request.created_at,
+        "decided_by": request.decided_by.full_name if request.decided_by else "",
+        "reason": request.reason,
+        # تغيّرت درجة أو مبالغها بعد الإرسال: يُرجع ولا يُعتمد.
+        "stale": waiting and not pay_requests.is_current(request),
+        "people": people,
+        "difference": sum((row["difference"] for row in people), ZERO),
+    }
+
+
 def structure_table() -> dict:
     """الهيكل الساري هذا الشهر لكل موظف نشط، وما تغيّر منذ آخر كشف."""
     month = months.of(time.today())
     employees = list(staff.search(active=True))
     lines = staff.current_structure(employees, month)
-    rows = []
+    standings = {row.employee.pk: row for row in pay_requests.standings(employees)}
+    employees.sort(key=lambda row: _rank(row.category))
+    rows, proposals = [], []
     for employee in employees:
+        standing = standings[employee.pk]
+        if standing.state == pay_requests.PayState.DIFFERS:
+            proposals.append(
+                _pay_change(employee, employee.category, employee.grade_name, standing.parts)
+            )
         own = lines.get(employee.pk, [])
         rows.append(
             {
                 "employee": employee_ref(employee),
-                "grade": employee.grade,
+                **employee_class(employee),
+                "state": standing.state,
+                "state_label": pay_requests.PayState(standing.state).label,
                 "salary_account": employee.salary_account.code,
                 "lines": [structure_line(line) for line in own],
                 "total": sum((line.amount for line in own), ZERO),
@@ -369,6 +484,9 @@ def structure_table() -> dict:
         ),
         "rows": rows,
         "total": sum((row["total"] for row in rows), ZERO),
+        # من يختلف مرتبه عن درجته ولم يُرسل بعد، وما ينتظر الوكيل أو أرجعه.
+        "proposals": proposals,
+        "requests": [pay_request(row) for row in pay_requests.shown()],
         "changes": [structure_change(row) for row in staff.changes_since_last_run()],
     }
 

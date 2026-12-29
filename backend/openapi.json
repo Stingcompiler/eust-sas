@@ -2389,6 +2389,14 @@
         ],
         "type": "object"
       },
+      "CategoryEnum": {
+        "description": "* `STAFF` - موظف\n* `FACULTY` - هيئة تدريس",
+        "enum": [
+          "STAFF",
+          "FACULTY"
+        ],
+        "type": "string"
+      },
       "Choice": {
         "properties": {
           "label": {
@@ -3092,14 +3100,15 @@
         "type": "object"
       },
       "ConfirmationKindEnum": {
-        "description": "* `ROLE` - دور\n* `PERMISSION` - صلاحية\n* `DELEGATION` - إنابة\n* `BUDGET_ITEM` - بند موازنة\n* `POLICY` - السياسة المالية\n* `CUSTODY_PATH` - مسار تسوية العهدة",
+        "description": "* `ROLE` - دور\n* `PERMISSION` - صلاحية\n* `DELEGATION` - إنابة\n* `BUDGET_ITEM` - بند موازنة\n* `POLICY` - السياسة المالية\n* `CUSTODY_PATH` - مسار تسوية العهدة\n* `PAY_REQUEST` - مرتبات",
         "enum": [
           "ROLE",
           "PERMISSION",
           "DELEGATION",
           "BUDGET_ITEM",
           "POLICY",
-          "CUSTODY_PATH"
+          "CUSTODY_PATH",
+          "PAY_REQUEST"
         ],
         "type": "string"
       },
@@ -4292,8 +4301,26 @@
         "type": "string"
       },
       "Employee": {
+        "description": "التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً.",
         "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "category_label": {
+            "type": "string"
+          },
           "grade": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "grade_name": {
             "type": "string"
           },
           "hire_date": {
@@ -4320,7 +4347,10 @@
           }
         },
         "required": [
+          "category",
+          "category_label",
           "grade",
+          "grade_name",
           "hire_date",
           "id",
           "is_active",
@@ -4333,14 +4363,16 @@
       },
       "EmployeeCreateRequest": {
         "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CategoryEnum"
+          },
           "confirm_similar": {
             "default": false,
             "type": "boolean"
           },
           "grade": {
-            "default": "",
-            "maxLength": 100,
-            "type": "string"
+            "minimum": 1,
+            "type": "integer"
           },
           "hire_date": {
             "format": "date",
@@ -4368,6 +4400,8 @@
           }
         },
         "required": [
+          "category",
+          "grade",
           "hire_date",
           "staff_no"
         ],
@@ -4398,10 +4432,21 @@
       },
       "EmployeeUpdateRequest": {
         "properties": {
-          "grade": {
+          "category": {
             "default": "",
-            "maxLength": 100,
-            "type": "string"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "grade": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
           },
           "hire_date": {
             "format": "date",
@@ -4433,6 +4478,12 @@
           "can_edit": {
             "type": "boolean"
           },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/GradeOption"
+            },
+            "type": "array"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/Employee"
@@ -4448,6 +4499,7 @@
         },
         "required": [
           "can_edit",
+          "grades",
           "rows",
           "salary_accounts"
         ],
@@ -4969,6 +5021,202 @@
         },
         "required": [
           "go_live_date"
+        ],
+        "type": "object"
+      },
+      "Grade": {
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/GradeAmount"
+            },
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CategoryEnum"
+          },
+          "category_label": {
+            "type": "string"
+          },
+          "holders": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "total": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amounts",
+          "category",
+          "category_label",
+          "holders",
+          "id",
+          "is_active",
+          "name",
+          "position",
+          "revision",
+          "total"
+        ],
+        "type": "object"
+      },
+      "GradeAmount": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "component": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "component"
+        ],
+        "type": "object"
+      },
+      "GradeAmountWriteRequest": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "component": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "component"
+        ],
+        "type": "object"
+      },
+      "GradeCreateRequest": {
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/GradeAmountWriteRequest"
+            },
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CategoryEnum"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amounts",
+          "category",
+          "name",
+          "position"
+        ],
+        "type": "object"
+      },
+      "GradeOption": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CategoryEnum"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "id",
+          "is_active",
+          "name"
+        ],
+        "type": "object"
+      },
+      "GradeUpdateRequest": {
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/GradeAmountWriteRequest"
+            },
+            "type": "array"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "maximum": 999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amounts",
+          "is_active",
+          "name",
+          "position",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "Grades": {
+        "properties": {
+          "can_edit": {
+            "type": "boolean"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Grade"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "can_edit",
+          "components",
+          "rows"
         ],
         "type": "object"
       },
@@ -8851,6 +9099,63 @@
         ],
         "type": "object"
       },
+      "PayChange": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "category_label": {
+            "type": "string"
+          },
+          "difference": {
+            "type": "string"
+          },
+          "employee": {
+            "$ref": "#/components/schemas/EmployeeRef"
+          },
+          "grade_name": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PayChangeLine"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "after",
+          "before",
+          "category_label",
+          "difference",
+          "employee",
+          "grade_name",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "PayChangeLine": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "component": {
+            "$ref": "#/components/schemas/Component"
+          }
+        },
+        "required": [
+          "after",
+          "before",
+          "component"
+        ],
+        "type": "object"
+      },
       "PayRequest": {
         "properties": {
           "cash_account": {
@@ -9163,6 +9468,54 @@
         ],
         "type": "object"
       },
+      "PayrollGroup": {
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "deduction_columns": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollColumn"
+            },
+            "type": "array"
+          },
+          "earning_columns": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollColumn"
+            },
+            "type": "array"
+          },
+          "employees": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "total_label": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PayrollTotals"
+          }
+        },
+        "required": [
+          "category",
+          "deduction_columns",
+          "earning_columns",
+          "employees",
+          "label",
+          "total_label",
+          "totals"
+        ],
+        "type": "object"
+      },
       "PayrollItem": {
         "properties": {
           "account": {
@@ -9319,6 +9672,19 @@
       },
       "PayrollPerson": {
         "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "category_label": {
+            "type": "string"
+          },
           "deductions": {
             "type": "string"
           },
@@ -9340,7 +9706,7 @@
           "employer": {
             "type": "string"
           },
-          "grade": {
+          "grade_name": {
             "type": "string"
           },
           "gross": {
@@ -9375,12 +9741,14 @@
           }
         },
         "required": [
+          "category",
+          "category_label",
           "deductions",
           "deductions_by_kind",
           "earnings_by_component",
           "employee",
           "employer",
-          "grade",
+          "grade_name",
           "gross",
           "has_unexplained",
           "items",
@@ -9453,6 +9821,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollGroup"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "integer"
           },
@@ -9498,6 +9872,7 @@
           "earning_columns",
           "employees",
           "generated_at",
+          "groups",
           "id",
           "label",
           "left_out",
@@ -13027,6 +13402,133 @@
         ],
         "type": "string"
       },
+      "SalaryRequest": {
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/AttachmentRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "decided_by": {
+            "type": "string"
+          },
+          "decision_ref": {
+            "type": "string"
+          },
+          "difference": {
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PayChange"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SalaryStatusEnum"
+          },
+          "status_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachment",
+          "created_at",
+          "created_by",
+          "decided_by",
+          "decision_ref",
+          "difference",
+          "effective_from",
+          "id",
+          "note",
+          "people",
+          "reason",
+          "stale",
+          "status",
+          "status_label"
+        ],
+        "type": "object"
+      },
+      "SalaryRequestReturnRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SalaryRequestWriteRequest": {
+        "properties": {
+          "attachment": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "decision_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "type": "string"
+          },
+          "employees": {
+            "items": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_ref",
+          "effective_from",
+          "employees"
+        ],
+        "type": "object"
+      },
+      "SalaryStatusEnum": {
+        "description": "* `PENDING` - بانتظار الوكيل\n* `APPROVED` - معتمد\n* `RETURNED` - مُرجع\n* `WITHDRAWN` - مسحوب",
+        "enum": [
+          "PENDING",
+          "APPROVED",
+          "RETURNED",
+          "WITHDRAWN"
+        ],
+        "type": "string"
+      },
       "ScheduleRequestRequest": {
         "properties": {
           "amount": {
@@ -13772,7 +14274,10 @@
       },
       "Structure": {
         "properties": {
-          "can_change": {
+          "can_decide": {
+            "type": "boolean"
+          },
+          "can_prepare": {
             "type": "boolean"
           },
           "changes": {
@@ -13800,6 +14305,18 @@
             "format": "date",
             "type": "string"
           },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PayChange"
+            },
+            "type": "array"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/SalaryRequest"
+            },
+            "type": "array"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/StructureRow"
@@ -13811,12 +14328,15 @@
           }
         },
         "required": [
-          "can_change",
+          "can_decide",
+          "can_prepare",
           "changes",
           "components",
           "earliest_month",
           "last_paid_month",
           "month",
+          "proposals",
+          "requests",
           "rows",
           "total"
         ],
@@ -13886,6 +14406,9 @@
           },
           "note": {
             "type": "string"
+          },
+          "prepared_by": {
+            "type": "string"
           }
         },
         "required": [
@@ -13896,7 +14419,8 @@
           "effective_from",
           "id",
           "lines",
-          "note"
+          "note",
+          "prepared_by"
         ],
         "type": "object"
       },
@@ -13920,61 +14444,6 @@
           "before",
           "component",
           "employee"
-        ],
-        "type": "object"
-      },
-      "StructureChangeLineWriteRequest": {
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "component": {
-            "minimum": 1,
-            "type": "integer"
-          },
-          "employee": {
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "amount",
-          "component",
-          "employee"
-        ],
-        "type": "object"
-      },
-      "StructureChangeWriteRequest": {
-        "properties": {
-          "attachment": {
-            "nullable": true,
-            "type": "integer"
-          },
-          "decision_ref": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          },
-          "effective_from": {
-            "format": "date",
-            "type": "string"
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/StructureChangeLineWriteRequest"
-            },
-            "type": "array"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 500,
-            "type": "string"
-          }
-        },
-        "required": [
-          "decision_ref",
-          "effective_from",
-          "lines"
         ],
         "type": "object"
       },
@@ -14009,11 +14478,29 @@
         "type": "object"
       },
       "StructureRow": {
+        "description": "التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً.",
         "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
+          "category_label": {
+            "type": "string"
+          },
           "employee": {
             "$ref": "#/components/schemas/EmployeeRef"
           },
           "grade": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "grade_name": {
             "type": "string"
           },
           "lines": {
@@ -14025,18 +14512,40 @@
           "salary_account": {
             "type": "string"
           },
+          "state": {
+            "$ref": "#/components/schemas/StructureRowStateEnum"
+          },
+          "state_label": {
+            "type": "string"
+          },
           "total": {
             "type": "string"
           }
         },
         "required": [
+          "category",
+          "category_label",
           "employee",
           "grade",
+          "grade_name",
           "lines",
           "salary_account",
+          "state",
+          "state_label",
           "total"
         ],
         "type": "object"
+      },
+      "StructureRowStateEnum": {
+        "description": "* `UNGRADED` - غير مصنَّف\n* `EMPTY` - درجته بلا مبالغ\n* `PENDING` - بانتظار الوكيل\n* `DIFFERS` - لم يُرسل للاعتماد\n* `MATCHED` - كما في درجته",
+        "enum": [
+          "UNGRADED",
+          "EMPTY",
+          "PENDING",
+          "DIFFERS",
+          "MATCHED"
+        ],
+        "type": "string"
       },
       "StyleEnum": {
         "description": "* `` - عادي\n* `group` - مجموعة\n* `subtotal` - مجموع فرعي\n* `total` - مجموع",
@@ -24830,6 +25339,231 @@
         ]
       }
     },
+    "/api/payroll/grades/": {
+      "get": {
+        "description": "الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب.",
+        "operationId": "payroll_grades",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grades"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      },
+      "post": {
+        "description": "الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب.",
+        "operationId": "payroll_grade_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grades"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/grades/{id}/": {
+      "put": {
+        "operationId": "payroll_grade_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GradeUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grades"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "/api/payroll/installments/{id}/defer/": {
       "post": {
         "operationId": "payroll_installment_defer",
@@ -25077,6 +25811,317 @@
                     "$ref": "#/components/schemas/PayableOvertime"
                   },
                   "type": "array"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/pay-requests/": {
+      "post": {
+        "description": "معدّ الرواتب يرسل مرتبات من درجاتها، ولا تسري حتى يعتمدها الوكيل (R30).",
+        "operationId": "payroll_pay_request_submit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalaryRequestWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Structure"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/pay-requests/{id}/approve/": {
+      "post": {
+        "operationId": "payroll_pay_request_approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Structure"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/pay-requests/{id}/return/": {
+      "post": {
+        "operationId": "payroll_pay_request_return",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalaryRequestReturnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Structure"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/pay-requests/{id}/withdraw/": {
+      "post": {
+        "operationId": "payroll_pay_request_withdraw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Structure"
                 }
               }
             },
@@ -26129,79 +27174,6 @@
         "operationId": "payroll_structure",
         "responses": {
           "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Structure"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": ""
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": ""
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ],
-        "tags": [
-          "api"
-        ]
-      },
-      "post": {
-        "operationId": "payroll_structure_change",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StructureChangeWriteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
             "content": {
               "application/json": {
                 "schema": {

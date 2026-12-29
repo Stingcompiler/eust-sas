@@ -374,6 +374,8 @@ def new_line(run: PayrollRun, people: EmployeeSources) -> tuple[PayrollLine, lis
     line = PayrollLine(
         run=run,
         employee=people.employee,
+        category=people.employee.category,
+        grade_name=people.employee.grade_name,
         structure_total=people.structure_total,
         gross=ZERO,
         deductions=ZERO,

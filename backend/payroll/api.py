@@ -6,7 +6,12 @@
 
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_field,
+)
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
 from rest_framework.response import Response
@@ -21,21 +26,36 @@ from core.errors import AppError
 from core.models import FinancialPolicy, OvertimeMode
 from core.permissions import FinancialWrite
 from core.roles import OVERSIGHT_ROLES, Role
-from payroll import advances, export, months, present, reading, records, runs, staff
+from payroll import (
+    advances,
+    export,
+    grades,
+    months,
+    pay_requests,
+    present,
+    reading,
+    records,
+    runs,
+    sources,
+    staff,
+)
 from payroll.extension import used_by_other_voucher
 from payroll.models import (
     AbsenceRecord,
     AdjustmentKind,
     AdvanceStatus,
     ComponentKind,
+    Grade,
     InstallmentStatus,
     ItemKind,
     OvertimeOrder,
     OvertimeStatus,
+    PayRequestStatus,
     PayrollAdjustment,
     SalaryComponent,
     SourceType,
     StaffAdvance,
+    StaffCategory,
     VarianceKind,
     VarianceLevel,
 )
@@ -82,8 +102,16 @@ class ComponentSerializer(serializers.ModelSerializer):
 # ---------- الموظفون ----------
 
 
-class EmployeeSerializer(EmployeeRefSerializer):
-    grade = serializers.CharField(allow_blank=True)
+class EmployeeClassSerializer(serializers.Serializer):
+    """التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً."""
+
+    category = serializers.ChoiceField(choices=StaffCategory.choices, allow_blank=True)
+    category_label = serializers.CharField()
+    grade = serializers.IntegerField(allow_null=True)
+    grade_name = serializers.CharField(allow_blank=True)
+
+
+class EmployeeSerializer(EmployeeClassSerializer, EmployeeRefSerializer):
     hire_date = serializers.DateField()
     is_active = serializers.BooleanField()
     salary_account = AccountRefSerializer()
@@ -91,7 +119,11 @@ class EmployeeSerializer(EmployeeRefSerializer):
 
 class EmployeeUpdateSerializer(serializers.Serializer):
     staff_no = serializers.CharField(max_length=32)
-    grade = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+    # فارغان لمن لم يُصنَّف بعد وحده.
+    category = serializers.ChoiceField(
+        choices=StaffCategory.choices, allow_blank=True, required=False, default=""
+    )
+    grade = serializers.IntegerField(min_value=1, required=False, allow_null=True, default=None)
     hire_date = serializers.DateField()
     salary_account = serializers.IntegerField(min_value=1, required=False, allow_null=True)
     is_active = serializers.BooleanField()
@@ -103,14 +135,24 @@ class EmployeeCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=200, allow_blank=True, required=False, default="")
     confirm_similar = serializers.BooleanField(required=False, default=False)
     staff_no = serializers.CharField(max_length=32)
-    grade = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
+    category = serializers.ChoiceField(choices=StaffCategory.choices)
+    grade = serializers.IntegerField(min_value=1)
     hire_date = serializers.DateField()
     salary_account = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+
+
+class GradeOptionSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    category = serializers.ChoiceField(choices=StaffCategory.choices)
+    name = serializers.CharField()
+    is_active = serializers.BooleanField()
 
 
 class EmployeesSerializer(serializers.Serializer):
     can_edit = serializers.BooleanField()
     salary_accounts = AccountRefSerializer(many=True)
+    # درجات النموذج: المعطَّلة تظهر لمن عليها وحده.
+    grades = GradeOptionSerializer(many=True)
     rows = EmployeeSerializer(many=True)
 
 
@@ -127,6 +169,7 @@ class EmployeesView(_WriteView):
         body = {
             "can_edit": _is(request.user, Role.PAYROLL_CLERK),
             "salary_accounts": staff.salary_accounts(),
+            "grades": Grade.objects.all(),
             "rows": [
                 present.employee_row(row) for row in staff.search(request.query_params.get("q", ""))
             ],
@@ -168,6 +211,103 @@ class StaffOptionsView(APIView):
         return Response(EmployeeRefSerializer(rows, many=True).data)
 
 
+# ---------- الدرجات ----------
+
+
+class GradeAmountSerializer(serializers.Serializer):
+    component = serializers.IntegerField(source="component_id", min_value=1)
+    amount = MoneyField()
+
+
+class GradeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    category = serializers.ChoiceField(choices=StaffCategory.choices)
+    category_label = serializers.CharField(source="get_category_display")
+    name = serializers.CharField()
+    position = serializers.IntegerField()
+    is_active = serializers.BooleanField()
+    revision = serializers.IntegerField()
+    amounts = GradeAmountSerializer(many=True)
+    total = serializers.SerializerMethodField()
+    # النشطون عليها الآن.
+    holders = serializers.IntegerField()
+
+    @extend_schema_field(MoneyField())
+    def get_total(self, grade) -> str:
+        return MoneyField().to_representation(
+            sum((row.amount for row in grade.amounts.all()), sources.ZERO)
+        )
+
+
+class GradesSerializer(serializers.Serializer):
+    can_edit = serializers.BooleanField()
+    components = ComponentSerializer(many=True)
+    rows = GradeSerializer(many=True)
+
+
+class GradeAmountWriteSerializer(serializers.Serializer):
+    component = serializers.IntegerField(min_value=1)
+    # الصفر: الدرجة بلا هذا المكوّن.
+    amount = MoneyField()
+
+
+class GradeCreateSerializer(serializers.Serializer):
+    category = serializers.ChoiceField(choices=StaffCategory.choices)
+    name = serializers.CharField(max_length=100)
+    position = serializers.IntegerField(min_value=0, max_value=999)
+    amounts = GradeAmountWriteSerializer(many=True, max_length=50)
+
+
+class GradeUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    position = serializers.IntegerField(min_value=0, max_value=999)
+    is_active = serializers.BooleanField()
+    amounts = GradeAmountWriteSerializer(many=True, max_length=50)
+    # مراجعة الدرجة كما قُرئت. حُفظت بعدها من نافذة أخرى: 409.
+    revision = serializers.IntegerField(min_value=1)
+
+
+def _grades_body(user) -> dict:
+    return GradesSerializer(
+        {
+            "can_edit": _is(user, Role.PAYROLL_CLERK),
+            "components": SalaryComponent.objects.all(),
+            "rows": grades.catalog(),
+        }
+    ).data
+
+
+class GradesView(_WriteView):
+    """الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب."""
+
+    @extend_schema(operation_id="payroll_grades", responses={200: GradesSerializer, **ERRORS})
+    def get(self, request):
+        reading.require_records(request.user)
+        return Response(_grades_body(request.user))
+
+    @extend_schema(
+        operation_id="payroll_grade_create",
+        request=GradeCreateSerializer,
+        responses={201: GradesSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(GradeCreateSerializer, request)
+        grades.save_grade(request.user, ip=audit.client_ip(request), **data)
+        return Response(_grades_body(request.user), status=201)
+
+
+class GradeView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_grade_update",
+        request=GradeUpdateSerializer,
+        responses={200: GradesSerializer, **ERRORS},
+    )
+    def put(self, request, pk: int):
+        data = _valid(GradeUpdateSerializer, request)
+        grades.save_grade(request.user, pk, ip=audit.client_ip(request), **data)
+        return Response(_grades_body(request.user))
+
+
 # ---------- الهيكل الراتبي ----------
 
 
@@ -191,15 +331,67 @@ class StructureChangeSerializer(serializers.Serializer):
     decision_ref = serializers.CharField()
     effective_from = serializers.DateField()
     note = serializers.CharField(allow_blank=True)
+    # الوكيل الذي اعتمده، ومعدّ الرواتب الذي أرسله (فارغ لما قبل طلبات الاعتماد).
     created_by = serializers.CharField()
+    prepared_by = serializers.CharField(allow_blank=True)
     created_at = serializers.DateTimeField()
     attachment = AttachmentRefSerializer()
     lines = StructureChangeLineSerializer(many=True)
 
 
-class StructureRowSerializer(serializers.Serializer):
+class PayChangeLineSerializer(serializers.Serializer):
+    component = ComponentSerializer()
+    before = MoneyField()
+    after = MoneyField()
+
+
+class PayChangeSerializer(serializers.Serializer):
     employee = EmployeeRefSerializer()
-    grade = serializers.CharField(allow_blank=True)
+    category_label = serializers.CharField()
+    grade_name = serializers.CharField()
+    # مجموع المرتب الشهري، وسطوره مكوّناته كلها.
+    before = MoneyField()
+    after = MoneyField()
+    difference = MoneyField()
+    lines = PayChangeLineSerializer(many=True)
+
+
+class SalaryRequestSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    status = serializers.ChoiceField(choices=PayRequestStatus.choices)
+    status_label = serializers.CharField()
+    decision_ref = serializers.CharField()
+    effective_from = serializers.DateField()
+    note = serializers.CharField(allow_blank=True)
+    attachment = AttachmentRefSerializer()
+    created_by = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    decided_by = serializers.CharField(allow_blank=True)
+    reason = serializers.CharField(allow_blank=True)
+    stale = serializers.BooleanField()
+    people = PayChangeSerializer(many=True)
+    difference = MoneyField()
+
+
+class SalaryRequestWriteSerializer(serializers.Serializer):
+    employees = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), max_length=1000, allow_empty=False
+    )
+    decision_ref = serializers.CharField(max_length=200)
+    effective_from = serializers.DateField()
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
+class SalaryRequestReturnSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500)
+
+
+class StructureRowSerializer(EmployeeClassSerializer):
+    employee = EmployeeRefSerializer()
+    # أين مرتبه من مبالغ درجته.
+    state = serializers.ChoiceField(choices=pay_requests.PayState.choices)
+    state_label = serializers.CharField()
     salary_account = serializers.CharField()
     lines = StructureLineSerializer(many=True)
     total = MoneyField()
@@ -210,33 +402,23 @@ class StructureSerializer(serializers.Serializer):
     month = serializers.DateField()
     last_paid_month = serializers.DateField(allow_null=True)
     earliest_month = serializers.DateField()
-    can_change = serializers.BooleanField()
+    # يرسلها معدّ الرواتب، ويعتمدها الوكيل.
+    can_prepare = serializers.BooleanField()
+    can_decide = serializers.BooleanField()
     components = ComponentSerializer(many=True)
     rows = StructureRowSerializer(many=True)
     total = MoneyField()
+    proposals = PayChangeSerializer(many=True)
+    requests = SalaryRequestSerializer(many=True)
     # منذ آخر كشف صُرف.
     changes = StructureChangeSerializer(many=True)
-
-
-class StructureChangeLineWriteSerializer(serializers.Serializer):
-    employee = serializers.IntegerField(min_value=1)
-    component = serializers.IntegerField(min_value=1)
-    # الصفر يُنهي المكوّن.
-    amount = MoneyField()
-
-
-class StructureChangeWriteSerializer(serializers.Serializer):
-    decision_ref = serializers.CharField(max_length=200)
-    effective_from = serializers.DateField()
-    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
-    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
-    lines = StructureChangeLineWriteSerializer(many=True, max_length=500)
 
 
 def _structure_body(user) -> dict:
     return {
         **present.structure_table(),
-        "can_change": _is(user, Role.VICE_DEAN),
+        "can_prepare": _is(user, Role.PAYROLL_CLERK),
+        "can_decide": _is(user, Role.VICE_DEAN),
         "components": SalaryComponent.objects.all(),
     }
 
@@ -247,23 +429,61 @@ class StructureView(_WriteView):
         reading.require_reader(request.user)
         return Response(StructureSerializer(_structure_body(request.user)).data)
 
+
+class PayRequestsView(_WriteView):
+    """معدّ الرواتب يرسل مرتبات من درجاتها، ولا تسري حتى يعتمدها الوكيل (R30)."""
+
     @extend_schema(
-        operation_id="payroll_structure_change",
-        request=StructureChangeWriteSerializer,
+        operation_id="payroll_pay_request_submit",
+        request=SalaryRequestWriteSerializer,
         responses={201: StructureSerializer, **ERRORS},
     )
     def post(self, request):
-        data = _valid(StructureChangeWriteSerializer, request)
-        staff.change_structure(
+        data = _valid(SalaryRequestWriteSerializer, request)
+        pay_requests.submit(
             request.user,
-            decision_ref=data["decision_ref"],
+            employees=data["employees"],
             effective_from=data["effective_from"],
-            lines=data["lines"],
+            decision_ref=data["decision_ref"],
             attachment_id=data["attachment"],
             note=data["note"],
             ip=audit.client_ip(request),
         )
         return Response(StructureSerializer(_structure_body(request.user)).data, status=201)
+
+
+class PayRequestApproveView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_pay_request_approve",
+        request=None,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        pay_requests.approve(request.user, pk, ip=audit.client_ip(request))
+        return Response(StructureSerializer(_structure_body(request.user)).data)
+
+
+class PayRequestReturnView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_pay_request_return",
+        request=SalaryRequestReturnSerializer,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        data = _valid(SalaryRequestReturnSerializer, request)
+        pay_requests.send_back(request.user, pk, data["reason"], ip=audit.client_ip(request))
+        return Response(StructureSerializer(_structure_body(request.user)).data)
+
+
+class PayRequestWithdrawView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_pay_request_withdraw",
+        request=None,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        pay_requests.withdraw(request.user, pk, ip=audit.client_ip(request))
+        return Response(StructureSerializer(_structure_body(request.user)).data)
 
 
 class StructureHistoryCursor(Cursor):
@@ -392,7 +612,10 @@ class PayrollColumnSerializer(serializers.Serializer):
 
 class PayrollPersonSerializer(serializers.Serializer):
     employee = EmployeeRefSerializer()
-    grade = serializers.CharField(allow_blank=True)
+    # كما كانا يوم توليد الكشف.
+    category = serializers.ChoiceField(choices=StaffCategory.choices, allow_blank=True)
+    category_label = serializers.CharField()
+    grade_name = serializers.CharField(allow_blank=True)
     structure_total = MoneyField()
     gross = MoneyField()
     deductions = MoneyField()
@@ -413,6 +636,16 @@ class PayrollTotalsSerializer(serializers.Serializer):
     deductions = MoneyField()
     net = MoneyField()
     employer = MoneyField()
+
+
+class PayrollGroupSerializer(serializers.Serializer):
+    category = serializers.ChoiceField(choices=StaffCategory.choices, allow_blank=True)
+    label = serializers.CharField()
+    total_label = serializers.CharField()
+    employees = serializers.IntegerField()
+    earning_columns = PayrollColumnSerializer(many=True)
+    deduction_columns = PayrollColumnSerializer(many=True)
+    totals = PayrollTotalsSerializer()
 
 
 class PayrollLeftOutSerializer(EmployeeRefSerializer):
@@ -450,6 +683,8 @@ class PayrollRunSerializer(serializers.Serializer):
     earning_columns = PayrollColumnSerializer(many=True)
     deduction_columns = PayrollColumnSerializer(many=True)
     totals = PayrollTotalsSerializer()
+    # قسم لكل تصنيف، والموظفون مرتبون بترتيبها.
+    groups = PayrollGroupSerializer(many=True)
     unexplained_count = serializers.IntegerField()
     # موظفون نشطون بلا هيكل في هذا الشهر.
     left_out = PayrollLeftOutSerializer(many=True)

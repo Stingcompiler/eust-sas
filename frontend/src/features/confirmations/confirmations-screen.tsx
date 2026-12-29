@@ -12,7 +12,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Amount, DateTimeText } from "@/components/amount"
 import { AttachmentLink } from "@/components/attachment"
 import { PageHeader } from "@/components/page"
-import { Button } from "@/components/ui/button"
+import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { EmptyState, InlineMessage, Skeleton, StatusBadge } from "@/components/ui/feedback"
 import { Field, Textarea } from "@/components/ui/field"
@@ -32,6 +32,9 @@ function act(item: ConfirmationItem, action: "confirm" | "reject", note = ""): P
       return financeApi.policyChangeAction(item.id, action, note)
     case "CUSTODY_PATH":
       return custodyApi.pathAction(item.id, action, note)
+    case "PAY_REQUEST":
+      // يُبت فيه بعد رؤية مبالغه في الهيكل الراتبي، فلا زر له هنا.
+      return Promise.reject(new Error("PAY_REQUEST"))
   }
 }
 
@@ -144,6 +147,10 @@ function Row({ item, blocked }: { item: ConfirmationItem; blocked: string | null
       </div>
       {item.awaiting_other ? (
         <StatusBadge tone="success">سُجّل تأكيدك، وينتظر تأكيد المنصب الآخر</StatusBadge>
+      ) : item.kind === "PAY_REQUEST" ? (
+        <Link href="/payroll/structure/" className={buttonClass("primary")}>
+          مراجعة المبالغ
+        </Link>
       ) : (
         <div className="flex flex-wrap items-start gap-2">
           <ActionDialog

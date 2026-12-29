@@ -9,7 +9,7 @@ from django.db import DatabaseError, transaction
 from accounts import payee_service
 from core import time
 from core.models import Attachment, AuditLog, FinancialPolicy
-from payroll import records, staff
+from payroll import pay_requests, records, staff
 from payroll.models import (
     AbsenceRecord,
     AdjustmentKind,
@@ -19,38 +19,46 @@ from payroll.models import (
     StructureLine,
 )
 from tests.factories import account
-from tests.payroll.helpers import change, component, document, hire, month, paid_run
+from tests.payroll.helpers import change, document, hire, month, paid_run, send, set_grade
 from tests.vouchers.flow import draft_payment, paid_payment, payee, payment_body, refused, row
 from vouchers import services
 
 D = Decimal
 
 
-def _change(user, people, employee, amount, **fields):
-    return staff.change_structure(
-        user,
-        decision_ref=fields.get("decision_ref", "قرار 7"),
-        effective_from=fields.get("on", month()),
-        lines=[{"employee": employee.pk, "component": component("BASIC").pk, "amount": D(amount)}],
-        attachment_id=fields.get("attachment"),
+def _basic(employee) -> Decimal:
+    line = StructureLine.objects.get(
+        employee=employee, component__code="BASIC", effective_to__isnull=True
     )
+    return line.amount
 
 
 # ---------- R30 ----------
 
 
-def test_R30_structure_is_changed_by_the_vice_dean_only_with_a_decision(pair):
+def test_R30_structure_changes_only_when_the_vice_dean_approves_a_decision(pair):
+    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
+    # مبالغ الدرجة تغيّرت، ومرتب صاحبتها كما هو.
+    assert _basic(pair.sara) == D("60000")
+    with refused("ATTACHMENT_REQUIRED"):
+        send(pair, pair.sara, attachment=None)
+    with refused("DECISION_REQUIRED"):
+        send(pair, pair.sara, decision_ref=" ")
+    request = send(pair, pair.sara)
     others = (pair.dean, pair.fm, pair.auditor, pair.payroll, pair.clerk, pair.admin, pair.viewer)
     for user in others:
         with refused("PERMISSION_DENIED", 403):
-            _change(user, pair, pair.sara, 65000)
+            pay_requests.approve(user, request.pk)
+        with refused("PERMISSION_DENIED", 403):
+            pay_requests.send_back(user, request.pk, "سبب")
     with refused("DEPUTY_IDLE", 403):
-        _change(pair.vice_deputy, pair, pair.sara, 65000)
-    with refused("ATTACHMENT_REQUIRED"):
-        _change(pair.vice, pair, pair.sara, 65000)
-    with refused("DECISION_REQUIRED"):
-        _change(pair.vice, pair, pair.sara, 65000, decision_ref=" ")
-    assert StructureLine.objects.filter(employee=pair.sara).count() == 2
+        pay_requests.approve(pair.vice_deputy, request.pk)
+    assert _basic(pair.sara) == D("60000")
+    decision = pay_requests.approve(pair.vice, request.pk)
+    assert _basic(pair.sara) == D("65000")
+    assert (decision.created_by, decision.attachment) == (pair.vice, request.attachment)
+    with refused("PAY_REQUEST_DECIDED", 409):
+        pay_requests.approve(pair.vice, request.pk)
 
 
 def test_R30_earlier_lines_are_ended_and_never_erased(pair):
@@ -84,16 +92,23 @@ def test_R30_database_refuses_to_change_or_erase_a_structure_line(pair):
 
 
 def test_structure_change_starts_a_month_after_the_last_paid_run(pair):
+    set_grade(pair, pair.sara.grade, BASIC=61000, ALLOWANCE=20000)
     with refused("STRUCTURE_DATE_INVALID"):
-        _change(pair.vice, pair, pair.sara, 1, on=month() + datetime.timedelta(days=1))
+        send(pair, pair.sara, on=month() + datetime.timedelta(days=1))
+    waiting = send(pair, pair.sara)
     paid_run(pair)
+    # صُرف شهره وهو ينتظر: لا يُعتمد عليه، ولا يُرسل غيره له.
     with refused("STRUCTURE_MONTH_PAID", 409):
-        _change(pair.vice, pair, pair.sara, 1, attachment=document(pair.vice))
+        pay_requests.approve(pair.vice, waiting.pk)
+    pay_requests.withdraw(pair.payroll, waiting.pk)
+    with refused("STRUCTURE_MONTH_PAID", 409):
+        send(pair, pair.sara)
     change(pair, pair.sara, on=month(2), BASIC=65000)
     with refused("STRUCTURE_LATER_CHANGE", 409):
         change(pair, pair.sara, on=month(1), BASIC=66000)
-    with refused("STRUCTURE_UNCHANGED"):
-        change(pair, pair.sara, on=month(3), BASIC=65000)
+    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
+    with refused("PAY_NOT_SENDABLE", 409):
+        send(pair, pair.sara, on=month(3))
     # الصفر يُنهي المكوّن بلا سطر جديد.
     change(pair, pair.sara, on=month(2), ALLOWANCE=0)
     rows = staff.current_structure([pair.sara], (month(2).year, month(2).month))[pair.sara.pk]
@@ -115,31 +130,27 @@ def test_annual_structure_total_is_split_on_its_budget_items(pair):
 
 
 def test_employee_is_registered_by_the_payroll_clerk(office):
+    grade = set_grade(office)
+    new = {"hire_date": time.today(), "category": "STAFF", "grade": grade.pk}
     for user in (office.vice, office.fm, office.clerk, office.admin, office.viewer):
         with refused("PERMISSION_DENIED", 403):
-            staff.create_employee(user, staff_no="1", name="موظف", hire_date=time.today())
+            staff.create_employee(user, staff_no="1", name="موظف", **new)
     first = hire(office, "موظف أول")
     assert first.payee.kind == "STAFF" and first.payee.staff_no == first.staff_no
     with refused("STAFF_NO_TAKEN"):
-        staff.create_employee(
-            office.payroll, staff_no=first.staff_no, name="غيره", hire_date=time.today()
-        )
+        staff.create_employee(office.payroll, staff_no=first.staff_no, name="غيره", **new)
     supplier = payee(office.clerk, "مورد")
     with refused("PAYEE_NOT_STAFF"):
-        staff.create_employee(
-            office.payroll, staff_no="77", payee=supplier.pk, hire_date=time.today()
-        )
+        staff.create_employee(office.payroll, staff_no="77", payee=supplier.pk, **new)
     with refused("EMPLOYEE_EXISTS", 409):
-        staff.create_employee(
-            office.payroll, staff_no="78", payee=first.payee_id, hire_date=time.today()
-        )
+        staff.create_employee(office.payroll, staff_no="78", payee=first.payee_id, **new)
     with refused("SALARY_ACCOUNT_INVALID"):
         staff.create_employee(
             office.payroll,
             staff_no="79",
             name="موظف ثانٍ",
-            hire_date=time.today(),
             salary_account=account("54201").pk,
+            **new,
         )
 
 

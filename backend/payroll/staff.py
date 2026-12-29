@@ -1,7 +1,8 @@
 """الموظفون وهيكلهم الراتبي (القسمان 4.7 و10.1).
 
-بيانات الموظف لمعدّ الرواتب، ومرتبه للوكيل وحده بقرار مرفق (R30). سطر الهيكل لا يُعدَّل: التغيير
-يُنهي الساري وينشئ غيره من أول شهر، ولا يمس شهراً صُرف كشفه.
+بيانات الموظف وتصنيفه ودرجته لمعدّ الرواتب، ومرتبه من درجته ويسري باعتماد الوكيل وحده
+(`payroll.pay_requests`، R30). سطر الهيكل لا يُعدَّل: التغيير يُنهي الساري وينشئ غيره من أول شهر،
+ولا يمس شهراً صُرف كشفه.
 """
 
 import datetime
@@ -13,7 +14,7 @@ from django.db.models import Q, Sum
 from accounts import payee_service
 from accounts.models import Account, FiscalYear, Payee, PayeeKind
 from budgets import mapping
-from core import attachments, audit, authority
+from core import audit, authority
 from core.errors import AppError
 from core.models import User
 from core.roles import Role
@@ -24,7 +25,8 @@ from payroll.models import (
     SALARY_ACCOUNTS,
     ComponentKind,
     Employee,
-    SalaryComponent,
+    Grade,
+    StaffCategory,
     StructureChange,
     StructureLine,
 )
@@ -45,7 +47,8 @@ def _audit_view(employee: Employee) -> dict:
         "payee": employee.payee_id,
         "name": employee.payee.name,
         "staff_no": employee.staff_no,
-        "grade": employee.grade,
+        "category": employee.category,
+        "grade": employee.grade_name,
         "hire_date": employee.hire_date.isoformat(),
         "is_active": employee.is_active,
         "salary_account": employee.salary_account.code,
@@ -69,7 +72,26 @@ def salary_accounts():
     return Account.objects.filter(code__in=SALARY_ACCOUNTS).order_by("code")
 
 
-def _fill(employee: Employee, *, staff_no: str, grade: str, hire_date, salary_account) -> None:
+def _classify(employee: Employee, category: str, grade_id: int | None) -> None:
+    """التصنيف والدرجة معاً (السؤال 293). من لم يُصنَّف بعد تُعدَّل بقية بياناته دون إلزامه."""
+    if employee.pk and not employee.category and not category and grade_id is None:
+        return
+    if category not in StaffCategory.values:
+        raise _field("CATEGORY_REQUIRED", "category", "اختر التصنيف: موظف أو هيئة تدريس.")
+    grade = Grade.objects.filter(pk=grade_id).first() if grade_id is not None else None
+    if grade is None:
+        raise _field("GRADE_REQUIRED", "grade", "اختر الدرجة من القائمة.")
+    if grade.category != category:
+        message = f"«{grade.name}» ليست من درجات {StaffCategory(category).label}."
+        raise _field("GRADE_CATEGORY_MISMATCH", "grade", message)
+    if not grade.is_active and grade.pk != employee.grade_id:
+        raise _field("GRADE_INACTIVE", "grade", f"الدرجة «{grade.name}» معطَّلة.")
+    employee.category, employee.grade, employee.old_grade = category, grade, ""
+
+
+def _fill(
+    employee: Employee, *, staff_no: str, category: str, grade, hire_date, salary_account
+) -> None:
     staff_no = staff_no.strip()
     if not staff_no:
         raise _field("STAFF_NO_REQUIRED", "staff_no", "اكتب الرقم الوظيفي.")
@@ -84,7 +106,8 @@ def _fill(employee: Employee, *, staff_no: str, grade: str, hire_date, salary_ac
             raise _field("SALARY_ACCOUNT_INVALID", "salary_account", message)
     else:
         account = Account.objects.get(code=SALARY)
-    employee.staff_no, employee.grade = staff_no, " ".join(grade.split())
+    _classify(employee, category, grade)
+    employee.staff_no = staff_no
     employee.hire_date, employee.salary_account = hire_date, account
 
 
@@ -113,7 +136,8 @@ def create_employee(
     hire_date: datetime.date,
     payee: int | None = None,
     name: str = "",
-    grade: str = "",
+    category: str = "",
+    grade: int | None = None,
     salary_account: int | None = None,
     confirm_similar: bool = False,
     ip: str | None = None,
@@ -125,6 +149,7 @@ def create_employee(
     _fill(
         employee,
         staff_no=staff_no,
+        category=category,
         grade=grade,
         hire_date=hire_date,
         salary_account=salary_account,
@@ -150,7 +175,8 @@ def update_employee(
     staff_no: str,
     hire_date: datetime.date,
     is_active: bool,
-    grade: str = "",
+    category: str = "",
+    grade: int | None = None,
     salary_account: int | None = None,
     ip: str | None = None,
 ) -> Employee:
@@ -158,7 +184,7 @@ def update_employee(
     audit.lock()
     employee = (
         Employee.objects.select_for_update(of=("self",))
-        .select_related("payee", "salary_account")
+        .select_related("payee", "salary_account", "grade")
         .filter(pk=employee_id)
         .first()
     )
@@ -168,6 +194,7 @@ def update_employee(
     _fill(
         employee,
         staff_no=staff_no,
+        category=category,
         grade=grade,
         hire_date=hire_date,
         salary_account=salary_account,
@@ -181,7 +208,7 @@ def update_employee(
 
 
 def search(text: str = "", *, active: bool | None = None):
-    rows = Employee.objects.select_related("payee", "salary_account")
+    rows = Employee.objects.select_related("payee", "salary_account", "grade")
     if active is not None:
         rows = rows.filter(is_active=active)
     text = text.strip()
@@ -204,7 +231,7 @@ def current_structure(employees, month: months.Month) -> dict[int, list[Structur
     return found
 
 
-def _require_first_of_open_month(effective_from: datetime.date) -> None:
+def require_first_of_open_month(effective_from: datetime.date) -> None:
     if effective_from.day != 1:
         message = "التغيير يسري من أول الشهر."
         raise _field("STRUCTURE_DATE_INVALID", "effective_from", message)
@@ -214,90 +241,24 @@ def _require_first_of_open_month(effective_from: datetime.date) -> None:
         raise _field("STRUCTURE_MONTH_PAID", "effective_from", message, 409)
 
 
-@transaction.atomic
-def change_structure(
-    actor: User,
-    *,
-    decision_ref: str,
-    effective_from: datetime.date,
-    lines: list[dict],
-    attachment_id: int | None,
-    note: str = "",
-    ip: str | None = None,
-) -> StructureChange:
-    """قرار الوكيل (R30). `lines`: موظف ومكوّن ومبلغه الجديد، والصفر يُنهي المكوّن."""
-    cap = authority.require_role(actor, Role.VICE_DEAN)
-    decision_ref = " ".join(decision_ref.split())
-    if not decision_ref:
-        raise _field("DECISION_REQUIRED", "decision_ref", "اكتب مرجع القرار.")
-    _require_first_of_open_month(effective_from)
-    if not lines:
-        raise _field("LINES_REQUIRED", "lines", "أضف تغييراً واحداً على الأقل.")
-    pairs = [(row["employee"], row["component"]) for row in lines]
-    if len(set(pairs)) != len(pairs):
-        raise _field("STRUCTURE_DUPLICATE", "lines", "مكوّن الموظف مكرر في القرار نفسه.")
-    audit.lock()
-    attachment = attachments.claim(attachment_id, actor, required=True, what="قرار التغيير")
-    employees = Employee.objects.select_related("payee").in_bulk({row["employee"] for row in lines})
-    components = SalaryComponent.objects.in_bulk({row["component"] for row in lines})
-    change = StructureChange.objects.create(
-        decision_ref=decision_ref,
-        attachment=attachment,
-        effective_from=effective_from,
-        note=" ".join(note.split()),
-        created_by=actor,
-    )
-    attachments.link(attachment, change)
-    recorded = []
-    for no, row in enumerate(lines, start=1):
-        employee, component = employees.get(row["employee"]), components.get(row["component"])
-        if employee is None or not employee.is_active:
-            message = "الموظف غير موجود أو معطَّل."
-            raise _field("EMPLOYEE_INVALID", f"lines.{no}.employee", message)
-        if component is None:
-            message = "المكوّن غير موجود."
-            raise _field("COMPONENT_INVALID", f"lines.{no}.component", message)
-        before = _replace(change, employee, component, row["amount"], no)
-        recorded.append(
-            {
-                "employee": employee.pk,
-                "component": component.code,
-                "before": f"{before:.2f}",
-                "after": f"{row['amount']:.2f}",
-            }
-        )
-    audit.record(
-        action="STRUCTURE_CHANGED",
-        object_type="StructureChange",
-        object_id=change.pk,
-        after={
-            "decision_ref": decision_ref,
-            "effective_from": effective_from.isoformat(),
-            "attachment": attachment.pk,
-            "lines": recorded,
-        },
-        user=actor,
-        acting_for=cap.acting_for,
-        ip=ip,
-    )
-    return change
-
-
-def _replace(change, employee, component, amount: Decimal, no: int) -> Decimal:
-    """يُنهي السطر الساري وينشئ غيره. يعيد المبلغ السابق."""
-    start = change.effective_from
-    label = f"{component.name} لـ{employee.name}"
-    rows = StructureLine.objects.select_for_update().filter(employee=employee, component=component)
-    later = rows.filter(
+def refuse_later_change(employee, component, start: datetime.date, field: str) -> None:
+    later = StructureLine.objects.filter(employee=employee, component=component).filter(
         Q(effective_from__gt=start, effective_to__isnull=True) | Q(effective_to__gte=start)
     )
     if later.exists():
-        message = f"على {label} تغيير لاحق لهذا التاريخ. اختر شهراً بعده."
-        raise _field("STRUCTURE_LATER_CHANGE", f"lines.{no}.employee", message, 409)
+        message = f"على {component.name} لـ{employee.name} تغيير لاحق لهذا التاريخ. اختر شهراً بعده."
+        raise _field("STRUCTURE_LATER_CHANGE", field, message, 409)
+
+
+def replace_line(change, employee, component, amount: Decimal, no: int) -> Decimal:
+    """يُنهي السطر الساري وينشئ غيره. يعيد المبلغ السابق."""
+    start = change.effective_from
+    refuse_later_change(employee, component, start, f"lines.{no}.employee")
+    rows = StructureLine.objects.select_for_update().filter(employee=employee, component=component)
     current = rows.filter(effective_to__isnull=True).first()
     before = current.amount if current is not None else ZERO
     if amount == before:
-        message = f"{label}: المبلغ هو الساري نفسه."
+        message = f"{component.name} لـ{employee.name}: المبلغ هو الساري نفسه."
         raise _field("STRUCTURE_UNCHANGED", f"lines.{no}.amount", message)
     if current is not None:
         current.effective_to = start - datetime.timedelta(days=1)
@@ -335,7 +296,7 @@ def change_rows(change: StructureChange) -> list[dict]:
 
 
 def changes(*, after: months.Month | None = None, until: months.Month | None = None):
-    rows = StructureChange.objects.select_related("attachment", "created_by")
+    rows = StructureChange.objects.select_related("attachment", "created_by", "request__created_by")
     if after is not None:
         rows = rows.filter(effective_from__gt=months.first_day(after))
     if until is not None:

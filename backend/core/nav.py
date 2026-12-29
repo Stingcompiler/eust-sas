@@ -202,7 +202,8 @@ _CATALOG = [
             ("payees", "المستفيدون", "/payees/", "users", _financial),
             ("leases", "عقود الإيجار", "/leases/", "building-2", _leases),
             ("assets", "الأصول الثابتة", "/assets/", "monitor", _assets),
-            ("employees", "الموظفون", "/payroll/employees/", "id-card", _payroll_records),
+            ("staff-grades", "الدرجات", "/payroll/grades/", "award", _payroll_records),
+            ("employees", "العاملون", "/payroll/employees/", "id-card", _payroll_records),
             (
                 "salary-structure",
                 "الهيكل الراتبي",

@@ -5,8 +5,15 @@ import itertools
 from decimal import Decimal
 
 from core import attachments, time
-from payroll import months, runs, staff
-from payroll.models import Employee, PayrollRun, SalaryComponent, StaffAdvance
+from payroll import grades, months, pay_requests, runs, staff
+from payroll.models import (
+    Employee,
+    Grade,
+    PayRequest,
+    PayrollRun,
+    SalaryComponent,
+    StaffAdvance,
+)
 from tests.factories import PDF_BYTES, account, pdf
 from tests.vouchers import flow
 from vouchers import services
@@ -30,26 +37,65 @@ def component(code: str) -> SalaryComponent:
     return SalaryComponent.objects.get(code=code)
 
 
-def change(people, employee: Employee, *, on: datetime.date | None = None, **amounts):
-    """قرار من الوكيل: `BASIC=100000, ALLOWANCE=50000`، يسري من أول الشهر."""
-    return staff.change_structure(
-        people.vice,
-        decision_ref=f"قرار {next(_serial)}",
-        effective_from=on or month(),
-        lines=[
-            {"employee": employee.pk, "component": component(code).pk, "amount": Decimal(amount)}
-            for code, amount in amounts.items()
-        ],
-        attachment_id=document(people.vice),
+def set_grade(people, grade=None, *, name="", category="STAFF", position=0, **amounts) -> Grade:
+    """درجة ومبالغها من معدّ الرواتب: `BASIC=100000, ALLOWANCE=50000`."""
+    rows = [
+        {"component": component(code).pk, "amount": Decimal(amount)}
+        for code, amount in amounts.items()
+    ]
+    if grade is None:
+        name = name or f"الدرجة {next(_serial)}"
+        return grades.save_grade(
+            people.payroll, name=name, category=category, position=position, amounts=rows
+        )
+    grade.refresh_from_db()
+    return grades.save_grade(
+        people.payroll,
+        grade.pk,
+        name=name or grade.name,
+        position=grade.position,
+        is_active=grade.is_active,
+        revision=grade.revision,
+        amounts=rows,
     )
 
 
-def hire(people, name: str, *, salary_account: str | None = None, **amounts) -> Employee:
-    """موظف مسجَّل، وله هيكل إن ذُكرت مبالغه."""
+def send(people, *employees: Employee, on: datetime.date | None = None, **fields) -> PayRequest:
+    """طلب اعتماد مرتبات من معدّ الرواتب."""
+    return pay_requests.submit(
+        people.payroll,
+        employees=[employee.pk for employee in employees],
+        effective_from=on or month(),
+        decision_ref=fields.get("decision_ref", f"قرار {next(_serial)}"),
+        attachment_id=fields.get("attachment", document(people.payroll)),
+    )
+
+
+def change(people, employee: Employee, *, on: datetime.date | None = None, **amounts):
+    """مرتب جديد لصاحب الدرجة: تتغير مبالغ درجته، ثم يُرسل ويعتمده الوكيل. ما لم يُذكر يبقى."""
+    employee.refresh_from_db()
+    kept = {row.component.code: row.amount for row in employee.grade.amounts.all()}
+    set_grade(people, employee.grade, **{**kept, **amounts})
+    return pay_requests.approve(people.vice, send(people, employee, on=on).pk)
+
+
+def hire(
+    people,
+    name: str,
+    *,
+    salary_account: str | None = None,
+    category: str = "STAFF",
+    grade: Grade | None = None,
+    **amounts,
+) -> Employee:
+    """موظف مسجَّل على درجة تخصه، وله هيكل معتمد إن ذُكرت مبالغه."""
+    grade = grade or set_grade(people, category=category)
     employee = staff.create_employee(
         people.payroll,
         staff_no=f"E{next(_serial):04d}",
         name=name,
+        category=grade.category,
+        grade=grade.pk,
         hire_date=time.today().replace(month=1, day=1),
         salary_account=account(salary_account).pk if salary_account else None,
         confirm_similar=True,

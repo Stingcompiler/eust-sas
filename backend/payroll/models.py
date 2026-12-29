@@ -22,28 +22,11 @@ def _month_valid(prefix: str = "") -> Q:
     return Q(**{f"{prefix}month__gte": 1, f"{prefix}month__lte": 12})
 
 
-class Employee(Timestamped):
-    payee = models.OneToOneField(
-        "accounts.Payee", on_delete=models.PROTECT, related_name="employee"
-    )
-    staff_no = models.CharField(max_length=32, unique=True)
-    grade = models.CharField(max_length=100, blank=True, default="")
-    hire_date = models.DateField()
-    is_active = models.BooleanField(default=True)
-    # حساب المكوّن الأساسي: 52101، أو 52105 للمعيَّن على وظيفة مقترحة (البند 1-04).
-    salary_account = models.ForeignKey(
-        "accounts.Account", on_delete=models.PROTECT, related_name="+"
-    )
+class StaffCategory(models.TextChoices):
+    """تصنيف العامل (السؤال 293). لكل تصنيف درجاته: وظيفية للموظف، وعلمية لهيئة التدريس."""
 
-    class Meta:
-        ordering = ["staff_no"]
-        constraints = [
-            models.CheckConstraint(condition=~Q(staff_no=""), name="employee_staff_no_present")
-        ]
-
-    @property
-    def name(self) -> str:
-        return self.payee.name
+    STAFF = "STAFF", "موظف"
+    FACULTY = "FACULTY", "هيئة تدريس"
 
 
 class ComponentKind(models.TextChoices):
@@ -65,8 +48,80 @@ class SalaryComponent(Timestamped):
         ordering = ["position", "id"]
 
 
+class Grade(Timestamped):
+    """درجة ومبالغها الشهرية (السؤال 293). تغييرها لا يغيّر مرتب أحد حتى يعتمده الوكيل بطلب."""
+
+    category = models.CharField(max_length=8, choices=StaffCategory.choices)
+    name = models.CharField(max_length=100)
+    # ترتيبها في تصنيفها، الأعلى أولاً.
+    position = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    # تزيد مع كل حفظ: حفظ من نافذة قديمة يُرفض.
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        # FACULTY قبل STAFF أبجدياً، والموظفون أولاً كما في القائمة.
+        ordering = ["-category", "position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["category", "name"], name="grade_name_unique"),
+            models.CheckConstraint(condition=~Q(name=""), name="grade_name_present"),
+        ]
+
+
+class GradeAmount(models.Model):
+    grade = models.ForeignKey(Grade, on_delete=models.CASCADE, related_name="amounts")
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="+")
+    amount = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        ordering = ["component__position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["grade", "component"], name="gradeamount_unique"),
+            models.CheckConstraint(condition=Q(amount__gt=0), name="gradeamount_positive"),
+        ]
+
+
+class Employee(Timestamped):
+    payee = models.OneToOneField(
+        "accounts.Payee", on_delete=models.PROTECT, related_name="employee"
+    )
+    staff_no = models.CharField(max_length=32, unique=True)
+    # فارغان لمن سُجّل قبل التصنيف (السؤال 293). مرتبه الساري يبقى حتى يُصنَّف ويُعتمد.
+    category = models.CharField(max_length=8, choices=StaffCategory.choices, blank=True, default="")
+    grade = models.ForeignKey(
+        Grade, null=True, blank=True, on_delete=models.PROTECT, related_name="employees"
+    )
+    # ما كُتب نصاً حراً قبل التصنيف. يُمحى عند اختيار درجة من القائمة.
+    old_grade = models.CharField(max_length=100, blank=True, default="")
+    hire_date = models.DateField()
+    is_active = models.BooleanField(default=True)
+    # حساب المكوّن الأساسي: 52101، أو 52105 للمعيَّن على وظيفة مقترحة (البند 1-04).
+    salary_account = models.ForeignKey(
+        "accounts.Account", on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["staff_no"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(staff_no=""), name="employee_staff_no_present"),
+            models.CheckConstraint(
+                condition=Q(category="", grade__isnull=True)
+                | ~Q(category="") & Q(grade__isnull=False),
+                name="employee_grade_with_category",
+            ),
+        ]
+
+    @property
+    def name(self) -> str:
+        return self.payee.name
+
+    @property
+    def grade_name(self) -> str:
+        return self.grade.name if self.grade is not None else self.old_grade
+
+
 class StructureChange(Timestamped):
-    """قرار يعدّل الهيكل (R30): يُدخله الوكيل وحده، بمرفقه وتاريخ سريانه."""
+    """قرار يعدّل الهيكل (R30): يعتمده الوكيل وحده، بمرفقه وتاريخ سريانه. `created_by` من اعتمده."""
 
     decision_ref = models.CharField(max_length=200)
     attachment = models.OneToOneField("core.Attachment", on_delete=models.PROTECT, related_name="+")
@@ -116,6 +171,74 @@ class StructureLine(models.Model):
         ]
 
 
+class PayRequestStatus(models.TextChoices):
+    PENDING = "PENDING", "بانتظار الوكيل"
+    APPROVED = "APPROVED", "معتمد"
+    RETURNED = "RETURNED", "مُرجع"
+    WITHDRAWN = "WITHDRAWN", "مسحوب"
+
+
+class PayRequest(Timestamped):
+    """مرتبات أعدّها معدّ الرواتب من درجات أصحابها، ولا تسري حتى يعتمدها الوكيل (السؤال 293)."""
+
+    decision_ref = models.CharField(max_length=200)
+    attachment = models.OneToOneField("core.Attachment", on_delete=models.PROTECT, related_name="+")
+    effective_from = models.DateField()
+    note = models.CharField(max_length=500, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    status = models.CharField(
+        max_length=10, choices=PayRequestStatus.choices, default=PayRequestStatus.PENDING
+    )
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    # سبب الإرجاع.
+    reason = models.CharField(max_length=500, blank=True, default="")
+    # القرار الذي سرى باعتماده.
+    change = models.OneToOneField(
+        StructureChange, null=True, blank=True, on_delete=models.PROTECT, related_name="request"
+    )
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(effective_from__day=1), name="payrequest_first_of_month"
+            ),
+            models.CheckConstraint(
+                condition=Q(status="APPROVED", change__isnull=False)
+                | ~Q(status="APPROVED") & Q(change__isnull=True),
+                name="payrequest_approved_has_change",
+            ),
+        ]
+
+
+class PayRequestLine(models.Model):
+    """ما سيراه الوكيل ويعتمده: كل مكوّن لموظف، وما كان وما يصير، ودرجته لحظة الإرسال."""
+
+    request = models.ForeignKey(PayRequest, on_delete=models.CASCADE, related_name="lines")
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="+")
+    grade = models.ForeignKey(Grade, on_delete=models.PROTECT, related_name="+")
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="+")
+    before = models.DecimalField(max_digits=18, decimal_places=2)
+    after = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        ordering = ["employee__staff_no", "component__position", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["request", "employee", "component"], name="payrequestline_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(before__gte=0, after__gte=0) & ~Q(before=0, after=0),
+                name="payrequestline_amounts_valid",
+            ),
+        ]
+
+
 # ---------- كشف الشهر ----------
 
 
@@ -150,6 +273,9 @@ class PayrollRun(Timestamped):
 class PayrollLine(models.Model):
     run = models.ForeignKey(PayrollRun, on_delete=models.CASCADE, related_name="lines")
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="+")
+    # تصنيفه ودرجته يوم توليد الكشف: ترقية لاحقة لا تغيّر كشفاً سابقاً.
+    category = models.CharField(max_length=8, choices=StaffCategory.choices, blank=True, default="")
+    grade_name = models.CharField(max_length=100, blank=True, default="")
     structure_total = models.DecimalField(max_digits=18, decimal_places=2)
     gross = models.DecimalField(max_digits=18, decimal_places=2)
     deductions = models.DecimalField(max_digits=18, decimal_places=2)

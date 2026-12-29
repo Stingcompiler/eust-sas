@@ -2,12 +2,20 @@
 
 import * as React from "react"
 
-import type { EmployeeRef, PayrollColumn, StructureChange } from "@/api/payroll"
+import type {
+  EmployeeRef,
+  PayrollColumn,
+  PayrollGroup,
+  PayrollPerson,
+  StaffCategory,
+  StructureChange,
+} from "@/api/payroll"
 import { Amount, Code, DateTimeText, MonthText } from "@/components/amount"
 import { AttachmentLink } from "@/components/attachment"
 import { useOfflineReason } from "@/components/shell/connection"
 import { Button, buttonClass } from "@/components/ui/button"
 import { DisabledReason } from "@/components/ui/feedback"
+import { Field, Select } from "@/components/ui/field"
 
 export const runHref = (id: number) => `/payroll/view/?id=${id}`
 export const runPrintHref = (id: number) => `/payroll/print/?id=${id}`
@@ -23,12 +31,78 @@ export const tdEnd = "px-3 py-2 text-end"
 export const amountOf = (columns: PayrollColumn[], key: string) =>
   columns.find((column) => column.key === key)?.amount
 
-/** الموظف باسمه ورقمه الوظيفي. */
-export function EmployeeName({ employee }: { employee: EmployeeRef }) {
+/** التصنيفان بترتيب عرضهما (السؤال 293). */
+export const CATEGORIES: { value: StaffCategory; label: string }[] = [
+  { value: "STAFF", label: "موظف" },
+  { value: "FACULTY", label: "هيئة تدريس" },
+]
+export type CategoryChoice = "ALL" | "" | StaffCategory
+
+export function CategoryFilter({
+  value,
+  onChange,
+}: {
+  value: CategoryChoice
+  onChange: (value: CategoryChoice) => void
+}) {
+  return (
+    <div className="max-w-login">
+      <Field label="التصنيف">
+        {(props) => (
+          <Select
+            {...props}
+            value={value}
+            onChange={(event) => {
+              const picked = event.target.value
+              onChange(
+                CATEGORIES.find((row) => row.value === picked)?.value ?? (picked ? "ALL" : "")
+              )
+            }}
+          >
+            <option value="ALL">الكل</option>
+            {CATEGORIES.map((row) => (
+              <option key={row.value} value={row.value}>
+                {row.label}
+              </option>
+            ))}
+            <option value="">غير مصنَّف</option>
+          </Select>
+        )}
+      </Field>
+    </div>
+  )
+}
+
+/** موظفو الكشف في أقسامه: الخادم يرتبهم بترتيبها. قسم واحد لا يحتاج عنواناً ولا مجموعاً. */
+export function sectionsOf(run: { groups: PayrollGroup[]; employees: PayrollPerson[] }) {
+  let start = 0
+  return run.groups.map((group) => {
+    const people = run.employees.slice(start, start + group.employees)
+    start += group.employees
+    return { group, people, titled: run.groups.length > 1 }
+  })
+}
+
+/** عنوان قسم في جدول الكشف. */
+export function SectionHead({ label, span }: { label: string; span: number }) {
+  return (
+    <tr className="break-after-avoid border-b border-border bg-surface-alt">
+      <th scope="rowgroup" colSpan={span} className={`${td} text-start font-bold`}>
+        {label}
+      </th>
+    </tr>
+  )
+}
+
+/** الموظف باسمه ورقمه الوظيفي، ومعهما درجته إن مُرّرت. */
+export function EmployeeName({ employee, grade }: { employee: EmployeeRef; grade?: string }) {
   return (
     <span className="flex flex-col">
       <span className="font-semibold">{employee.name}</span>
-      <Code className="self-start text-text-muted">{employee.staff_no}</Code>
+      <span className="self-start text-text-muted">
+        <Code>{employee.staff_no}</Code>
+        {grade ? <> · {grade}</> : null}
+      </span>
     </span>
   )
 }
@@ -64,7 +138,8 @@ export function StructureChanges({ changes }: { changes: StructureChange[] }) {
             <AttachmentLink attachment={change.attachment} />
           </div>
           <p className="text-text-muted">
-            سجّله {change.created_by} في <DateTimeText value={change.created_at} />
+            {change.prepared_by ? <>أعدّه {change.prepared_by}، و</> : null}اعتمده{" "}
+            {change.created_by} في <DateTimeText value={change.created_at} />
             {change.note ? <> · {change.note}</> : null}
           </p>
           <ul className="flex flex-col gap-1">

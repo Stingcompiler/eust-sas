@@ -19,6 +19,7 @@ from tests.payroll.helpers import (
     month,
     new_run,
     paid_run,
+    set_grade,
     submitted_run,
 )
 from tests.vouchers.flow import attach
@@ -123,8 +124,30 @@ def test_payroll_writes_are_checked_in_the_api(pair):
         (
             "post",
             "/api/payroll/employees/",
-            {"staff_no": "9", "name": "موظف", "hire_date": str(month())},
+            {
+                "staff_no": "9",
+                "name": "موظف",
+                "hire_date": str(month()),
+                "category": "STAFF",
+                "grade": pair.sara.grade_id,
+            },
         ),
+        (
+            "post",
+            "/api/payroll/grades/",
+            {"category": "STAFF", "name": "الأولى", "position": 1, "amounts": []},
+        ),
+        (
+            "put",
+            f"/api/payroll/grades/{pair.sara.grade_id}/",
+            {"name": "الأولى", "position": 1, "is_active": True, "amounts": [], "revision": 1},
+        ),
+        (
+            "post",
+            "/api/payroll/pay-requests/",
+            {"employees": [pair.sara.pk], "decision_ref": "ق", "effective_from": str(month())},
+        ),
+        ("post", "/api/payroll/pay-requests/1/withdraw/", None),
         ("delete", "/api/payroll/records/absences/1/", None),
     ]
     for user in (pair.vice, pair.fm, pair.auditor, pair.treasurer, pair.clerk, pair.admin):
@@ -132,13 +155,9 @@ def test_payroll_writes_are_checked_in_the_api(pair):
         for method, path, body in writes:
             response = getattr(client, method)(path, body, content_type="application/json")
             assert response.status_code == 403, (user.username, path, response.content)
-    # والهيكل للوكيل وحده، حتى على معدّ الرواتب.
-    body = {
-        "decision_ref": "قرار",
-        "effective_from": str(month()),
-        "lines": [{"employee": pair.sara.pk, "component": component("BASIC").pk, "amount": "1.00"}],
-    }
-    assert post(client_for(pair.payroll), "/api/payroll/structure/", body).status_code == 403
+    # لا يُكتب الهيكل مباشرة بيد أحد: من الدرجة، وباعتماد الوكيل.
+    for user in (pair.payroll, pair.vice):
+        assert post(client_for(user), "/api/payroll/structure/", {}).status_code == 405
 
 
 def test_clerk_works_a_month_through_the_api(pair):
@@ -288,22 +307,31 @@ def test_advance_and_its_repayment_through_the_api(pair):
 
 
 def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pair):
-    vice = client_for(pair.vice)
+    clerk, vice = client_for(pair.payroll), client_for(pair.vice)
+    set_grade(pair, pair.sara.grade, BASIC=60000, ALLOWANCE=20000, SOCIAL_ALLOWANCE=5000)
+    screen = clerk.get("/api/payroll/structure/").json()
+    assert (screen["can_prepare"], screen["can_decide"]) == (True, False)
+    [proposal] = screen["proposals"]
+    assert (proposal["before"], proposal["after"]) == ("80000.00", "85000.00")
     body = {
         "decision_ref": "قرار مجلس الكلية",
         "effective_from": str(month()),
-        "attachment": document(pair.vice),
-        "lines": [
-            {
-                "employee": pair.sara.pk,
-                "component": component("SOCIAL_ALLOWANCE").pk,
-                "amount": "5000.00",
-            }
-        ],
+        "attachment": document(pair.payroll),
+        "employees": [pair.sara.pk],
     }
-    created = post(vice, "/api/payroll/structure/", body)
-    assert created.status_code == 201, created.content
-    assert created.json()["total"] == "235000.00" and created.json()["can_change"]
+    sent = post(clerk, "/api/payroll/pay-requests/", body)
+    assert sent.status_code == 201, sent.content
+    # لم يتغير الهيكل بعد.
+    assert (sent.json()["total"], sent.json()["proposals"]) == ("230000.00", [])
+    [request] = vice.get("/api/payroll/structure/").json()["requests"]
+    assert (request["difference"], request["stale"]) == ("5000.00", False)
+    [listed] = vice.get("/api/confirmations/").json()["items"]
+    assert (listed["kind"], listed["id"]) == ("PAY_REQUEST", request["id"])
+    approved = post(vice, f"/api/payroll/pay-requests/{request['id']}/approve/")
+    assert approved.status_code == 200, approved.content
+    assert approved.json()["total"] == "235000.00" and approved.json()["can_decide"]
+    [_, *_] = approved.json()["changes"]
+    assert approved.json()["changes"][0]["prepared_by"] == pair.payroll.full_name
     paid_run(pair)
     screen = client_for(pair.auditor).get("/api/payroll/structure/").json()
     assert (screen["changes"], screen["last_paid_month"]) == ([], str(month()))

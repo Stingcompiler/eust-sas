@@ -18,6 +18,8 @@ import {
   DownloadLink,
   EmployeeName,
   runHref,
+  SectionHead,
+  sectionsOf,
   td,
   tdEnd,
   th,
@@ -92,28 +94,53 @@ function RunTable({ run }: { run: PayrollPrint["run"] }) {
             </th>
           </tr>
         </thead>
-        <tbody>
-          {run.employees.map((row) => (
-            <tr key={row.employee.id} className="break-inside-avoid border-b border-border">
-              <th scope="row" className={`${td} text-start font-regular`}>
-                <EmployeeName employee={row.employee} />
-              </th>
-              {earnings.map((column) => (
-                <td key={column.key} className={tdEnd}>
-                  {figure(amountOf(row.earnings_by_component, column.key))}
-                </td>
-              ))}
-              <td className={`${tdEnd} font-semibold`}>{figure(row.gross)}</td>
-              {deductions.map((column) => (
-                <td key={column.key} className={tdEnd}>
-                  {figure(amountOf(row.deductions_by_kind, column.key))}
-                </td>
-              ))}
-              <td className={`${tdEnd} font-bold`}>{figure(row.net)}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
+        {sectionsOf(run).map(({ group, people, titled }) => (
+          <tbody key={group.category}>
+            {titled ? (
+              <SectionHead label={group.label} span={earnings.length + deductions.length + 3} />
+            ) : null}
+            {people.map((row) => (
+              <tr key={row.employee.id} className="break-inside-avoid border-b border-border">
+                <th scope="row" className={`${td} text-start font-regular`}>
+                  <EmployeeName employee={row.employee} grade={row.grade_name} />
+                </th>
+                {earnings.map((column) => (
+                  <td key={column.key} className={tdEnd}>
+                    {figure(amountOf(row.earnings_by_component, column.key))}
+                  </td>
+                ))}
+                <td className={`${tdEnd} font-semibold`}>{figure(row.gross)}</td>
+                {deductions.map((column) => (
+                  <td key={column.key} className={tdEnd}>
+                    {figure(amountOf(row.deductions_by_kind, column.key))}
+                  </td>
+                ))}
+                <td className={`${tdEnd} font-bold`}>{figure(row.net)}</td>
+              </tr>
+            ))}
+            {titled ? (
+              <tr className="break-inside-avoid border-b border-border-strong font-semibold">
+                <th scope="row" className={`${td} text-start`}>
+                  {group.total_label}
+                </th>
+                {earnings.map((column) => (
+                  <td key={column.key} className={tdEnd}>
+                    {figure(amountOf(group.earning_columns, column.key))}
+                  </td>
+                ))}
+                <td className={tdEnd}>{figure(group.totals.gross)}</td>
+                {deductions.map((column) => (
+                  <td key={column.key} className={tdEnd}>
+                    {figure(amountOf(group.deduction_columns, column.key))}
+                  </td>
+                ))}
+                <td className={tdEnd}>{figure(group.totals.net)}</td>
+              </tr>
+            ) : null}
+          </tbody>
+        ))}
+        {/* المتصفح يعيد التذييل في كل ورقة، فيُقرأ المجموع كأنه لها وحدها. */}
+        <tfoot className="print:table-row-group">
           <tr className="border-t-2 border-border-strong font-bold">
             <th scope="row" className={`${td} text-start`}>
               المجموع
@@ -193,7 +220,7 @@ export function PayrollPrintScreen() {
           hint="حصتها في التأمين"
         />
       </SummaryTiles>
-      <Card title="الموظفون">
+      <Card title="تفصيل الكشف">
         <RunTable run={run} />
       </Card>
       <section aria-label="التوقيعات" className="grid grid-cols-2 gap-3 md:grid-cols-4">

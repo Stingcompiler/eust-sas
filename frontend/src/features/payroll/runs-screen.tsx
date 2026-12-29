@@ -56,7 +56,7 @@ const columns: Column<PayrollRunSummary>[] = [
       </span>
     ),
   },
-  { key: "count", header: "الموظفون", align: "end", cell: (row) => formatCount(row.employees) },
+  { key: "count", header: "العدد", align: "end", cell: (row) => formatCount(row.employees) },
   {
     key: "gross",
     header: "الإجمالي",

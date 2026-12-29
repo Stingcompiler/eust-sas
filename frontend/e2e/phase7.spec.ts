@@ -76,59 +76,103 @@ const latest = (page: Page, type: string) =>
     return body.results[0]?.id ?? 0
   }, type)
 
-test("the payroll clerk registers employees, without their salaries", async ({ browser }) => {
-  const page = await open(browser, PAYROLL, "/payroll/employees/")
-  for (const [name, no] of [
-    ["أحمد عثمان", "S-101"],
-    ["سارة الطيب", "S-102"],
+test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ browser }) => {
+  const page = await open(browser, PAYROLL, "/payroll/grades/")
+  for (const [name, category, list, basic, allowance] of [
+    ["السادسة", "موظف", "الدرجات الوظيفية", "100000", "50000"],
+    ["مساعد تدريس", "هيئة تدريس", "الدرجات العلمية", "55000", "20000"],
   ] as const) {
-    await button(page, "موظف جديد").click()
+    await button(page, "درجة جديدة").click()
     const box = dialog(page)
-    await expect(box.getByRole("button", { name: "إضافة الموظف" })).toBeDisabled()
+    await expect(box.getByRole("button", { name: "إضافة الدرجة" })).toBeDisabled()
+    await box.getByLabel("التصنيف").selectOption({ label: category })
+    await box.getByLabel("اسم الدرجة").fill(name)
+    await box.getByLabel("مرتب (في الشهر)", { exact: true }).fill(basic)
+    await box.getByLabel("بدل (في الشهر)", { exact: true }).fill(allowance)
+    if (name === "السادسة") await review(page, "phase7-grade-form")
+    await box.getByRole("button", { name: "إضافة الدرجة" }).click()
+    await expect(box).toBeHidden()
+    await expect(page.getByRole("table", { name: list })).toContainText(name)
+  }
+  await page.getByRole("row", { name: /مساعد تدريس/ }).click()
+  await page.getByLabel("مرتب (في الشهر)", { exact: true }).fill("60000")
+  await button(page, "حفظ الدرجة").click()
+  await expect(page.getByText("حُفظت الدرجة.")).toBeVisible()
+  await expect(page.getByRole("row", { name: /مساعد تدريس/ })).toContainText("80,000.00")
+  await review(page, "phase7-grades")
+
+  await page.goto("/payroll/employees/")
+  for (const [name, no, category, grade] of [
+    ["أحمد عثمان", "S-101", "موظف", "السابعة"],
+    ["سارة الطيب", "S-102", "هيئة تدريس", "مساعد تدريس"],
+  ] as const) {
+    await button(page, "اسم جديد").click()
+    const box = dialog(page)
     await box.getByLabel("الاسم").fill(name)
     await box.getByLabel("الرقم الوظيفي").fill(no)
-    await box.getByLabel("الدرجة (اختياري)").fill("السابعة")
     await box.getByLabel("تاريخ التعيين").fill("01/02/2020")
+    // بلا درجة لا يُضاف أحد، وكل تصنيف يعرض درجاته وحدها.
+    await expect(box.getByRole("button", { name: "إضافة الاسم" })).toBeDisabled()
+    await box.getByLabel("التصنيف").selectOption({ label: category })
+    await expect(box.getByLabel("الدرجة").locator("option")).toHaveCount(no === "S-101" ? 3 : 2)
+    await box.getByLabel("الدرجة").selectOption({ label: grade })
     await expect(box.getByText("اسم غير مسجَّل: يُضاف إلى المستفيدين مع الموظف.")).toBeVisible()
     if (no === "S-101") await review(page, "phase7-employee-form")
-    await box.getByRole("button", { name: "إضافة الموظف" }).click()
+    await box.getByRole("button", { name: "إضافة الاسم" }).click()
     await expect(box).toBeHidden()
-    await expect(page.getByRole("table", { name: "الموظفون" })).toContainText(name)
+    await expect(page.getByRole("table", { name: "العاملون" })).toContainText(name)
   }
   await page.getByRole("row", { name: /أحمد عثمان/ }).click()
-  await page.getByLabel("الدرجة (اختياري)").fill("السادسة")
+  await page.locator("form").getByLabel("الدرجة").selectOption({ label: "السادسة" })
   await button(page, "حفظ التعديل").click()
   await expect(page.getByText("حُفظ التعديل.")).toBeVisible()
   await review(page, "phase7-employees")
 })
 
-test("test_R30_structure_changes_only_by_the_vice_dean_with_a_decision", async ({ browser }) => {
+test("test_R30_salaries_change_only_when_the_vice_dean_approves_them", async ({ browser }) => {
   const clerk = await open(browser, PAYROLL, "/payroll/structure/")
-  await expect(clerk.getByRole("table", { name: "الهيكل الراتبي بالموظفين" })).toBeVisible()
-  await expect(button(clerk, "قرار تعديل")).toHaveCount(0)
+  const table = (page: Page) => page.getByRole("table", { name: "الهيكل الراتبي بالموظفين" })
+  await expect(table(clerk).getByRole("row", { name: /أحمد عثمان/ })).toContainText("لم يُرسل")
+  const send = async (ref: string) => {
+    await clerk.getByLabel("رقم القرار").fill(ref)
+    // المستند إلزامي.
+    await expect(button(clerk, "إرسال للاعتماد")).toBeDisabled()
+    await attach(clerk, "structure-decision")
+    if (ref === "ق/2") await review(clerk, "phase7-pay-send")
+    await button(clerk, "إرسال للاعتماد").click()
+    await dialog(clerk).getByRole("button", { name: "إرسال المرتبات" }).click()
+    await expect(clerk.getByText("أُرسلت المرتبات إلى الوكيل.")).toBeVisible()
+  }
+  await send("ق/2")
+  await expect(button(clerk, "اعتماد")).toHaveCount(0)
 
-  const page = await open(browser, VICE, "/payroll/structure/")
-  await button(page, "قرار تعديل").click()
-  const record = button(page, "تسجيل القرار")
-  await expect(record).toBeDisabled()
-  await page.getByLabel("مرتب، أحمد عثمان").fill("100000")
-  await page.getByLabel("بدل، أحمد عثمان").fill("50000")
-  await page.getByLabel("مرتب، سارة الطيب").fill("60000")
-  await page.getByLabel("بدل، سارة الطيب").fill("20000")
-  await page.getByLabel("رقم القرار").fill("ق/2")
-  // المستند إلزامي.
-  await expect(page.getByText("أرفق القرار.")).toBeVisible()
-  await attach(page, "structure-decision")
-  await review(page, "phase7-structure-decision")
-  await record.click()
-  await dialog(page).getByRole("button", { name: "تسجيل القرار" }).click()
-  const table = page.getByRole("table", { name: "الهيكل الراتبي بالموظفين" })
-  await expect(table.getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
-  await expect(table.getByRole("row", { name: /مجموع الهيكل/ })).toContainText("270,000.00")
-  await expect(page.getByText("structure-decision.pdf")).toBeVisible()
-  await button(page, "عرض").click()
-  await expect(page.getByText("ق/1").last()).toBeVisible()
-  await review(page, "phase7-structure")
+  // الوكيل يصل من طلباته إلى المبالغ، ويُرجع بسبب، ولا خانة عنده لمبلغ.
+  const vice = await open(browser, VICE, "/confirmations/")
+  await expect(vice.getByText("قرار ق/2")).toBeVisible()
+  await vice.getByRole("link", { name: "مراجعة المبالغ" }).click()
+  const waiting = (ref: string) => vice.getByRole("table", { name: `مرتبات القرار ${ref}` })
+  await expect(waiting("ق/2").getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
+  await expect(vice.locator("main input")).toHaveCount(0)
+  await review(vice, "phase7-pay-request")
+  await button(vice, "إرجاع").click()
+  await dialog(vice).getByLabel("سبب الإرجاع").fill("رقم القرار غير صحيح")
+  await dialog(vice).getByRole("button", { name: "إرجاع الطلب" }).click()
+  await expect(waiting("ق/2")).toHaveCount(0)
+  await expect(table(vice).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("40,000.00")
+
+  await clerk.reload()
+  await expect(clerk.getByText(/رقم القرار غير صحيح/)).toBeVisible()
+  await send("ق/3")
+  await vice.reload()
+  await button(vice, "اعتماد").click()
+  await dialog(vice).getByRole("button", { name: "اعتماد المرتبات" }).click()
+  await expect(waiting("ق/3")).toHaveCount(0)
+  await expect(table(vice).getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
+  await expect(table(vice).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("270,000.00")
+  await expect(vice.getByText("structure-decision.pdf")).toBeVisible()
+  await button(vice, "عرض").click()
+  await expect(vice.getByText("ق/1").last()).toBeVisible()
+  await review(vice, "phase7-structure")
 })
 
 test("an advance is entered with its schedule, then paid at the last station", async ({
@@ -247,6 +291,13 @@ test("test_R29_run_matches_the_worked_example_and_colours_what_is_unexplained", 
   await expect(person(page, "أحمد عثمان")).toContainText("121,999.00")
   await expect(person(page, "سارة الطيب")).toContainText("75,199.00")
   await expect(matching(page).getByText(/مطابق$/)).toHaveCount(3)
+  // قسم لكل تصنيف بمجموعه.
+  await expect(matching(page).getByRole("row", { name: /^مجموع الموظفين/ })).toContainText(
+    "193,000.00"
+  )
+  await expect(matching(page).getByRole("row", { name: /^مجموع هيئة التدريس/ })).toContainText(
+    "75,199.00"
+  )
   await person(page, "أحمد عثمان").getByRole("button").click()
   await expect(page.getByRole("region", { name: "الصافي مقابل الإجمالي" })).toContainText(
     /20,000\.00/

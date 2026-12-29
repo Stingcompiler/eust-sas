@@ -1,6 +1,7 @@
 """المستخدمون، الأدوار، الصلاحيات، بيانات المؤسسة، ومعالج الإعداد لمدير النظام (القسمان 17 و19.1)."""
 
 from django.db import transaction
+from django.db.models import Count
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
@@ -584,6 +585,8 @@ CONFIRMATION_KINDS = [
     ("BUDGET_ITEM", "بند موازنة"),
     ("POLICY", "السياسة المالية"),
     ("CUSTODY_PATH", "مسار تسوية العهدة"),
+    # يُفتح في شاشة الهيكل بمبالغه، ولا يُبت فيه من هنا.
+    ("PAY_REQUEST", "مرتبات"),
 ]
 
 
@@ -671,6 +674,29 @@ def _financial_requests() -> list[dict]:
     return items
 
 
+def _pay_requests() -> list[dict]:
+    """مرتبات أرسلها معدّ الرواتب: يعتمدها الوكيل (R30، السؤال 293)."""
+    from payroll.models import PayRequest, PayRequestStatus
+
+    rows = PayRequest.objects.select_related("created_by", "attachment").annotate(
+        people=Count("lines__employee", distinct=True)
+    )
+    return [
+        {
+            "kind": "PAY_REQUEST",
+            "id": row.pk,
+            "title": "مرتبات",
+            "subject": f"قرار {row.decision_ref}",
+            "detail": f"عدد الأسماء: {row.people}. تسري من {row.effective_from:%m/%Y}.",
+            "requested_by": row.created_by.full_name,
+            "created_at": row.created_at,
+            "attachment": row.attachment,
+            "awaiting_other": False,
+        }
+        for row in rows.filter(status=PayRequestStatus.PENDING)
+    ]
+
+
 class ConfirmationsView(APIView):
     """ما يقف عند منصبي اليوم. صندوق الوارد الكامل للسندات في المرحلة 4."""
 
@@ -713,6 +739,8 @@ class ConfirmationsView(APIView):
                     }
                 )
             items.extend(_financial_requests())
+        if role == Role.VICE_DEAN:
+            items.extend(_pay_requests())
         if role in access_service.DEAN_REPLACEMENT_CONFIRMERS:
             for a in _assignments().filter(status=RequestStatus.PENDING_DEAN, role=Role.DEAN):
                 if not access_service.is_dean_replacement(a):

@@ -125,7 +125,7 @@ def load(month: months.Month) -> MonthSources:
         for employee in Employee.objects.filter(
             is_active=True, hire_date__lte=months.last_day(month)
         )
-        .select_related("payee", "payee__merged_into", "salary_account")
+        .select_related("payee", "payee__merged_into", "salary_account", "grade")
         .order_by("staff_no")
     }
     mine = {"employee__in": people.keys()}

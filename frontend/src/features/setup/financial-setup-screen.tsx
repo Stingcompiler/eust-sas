@@ -205,12 +205,13 @@ function StructureStep({ data }: { data: FinancialSetup }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-text-secondary">
-        الوكيل يُدخل الهيكل الراتبي بقراره، ثم سقوف موازنة السنة بوثيقتها، والعميد يؤكد الموازنة.
+        معدّ الرواتب يُنشئ الدرجات ويسجّل الأسماء ويرسل مرتباتها، والوكيل يعتمدها. ثم يُدخل الوكيل سقوف
+        موازنة السنة بوثيقتها، والعميد يؤكدها.
       </p>
       <Progress
         done={data.salary_structure_set}
-        text="الهيكل الراتبي مُدخل."
-        pending="الهيكل الراتبي لم يُدخل بعد."
+        text="الهيكل الراتبي معتمد."
+        pending="الهيكل الراتبي لم يُعتمد بعد."
       />
       <Progress
         done={data.budget_approved}
@@ -295,7 +296,7 @@ export function FinancialSetupScreen() {
           { label: "2. مراجعة الشجرة والربط", hint: "حامل صلاحية الشجرة", state: state(1) },
           { label: "3. الأرصدة الافتتاحية", hint: "يؤكدها المراجع الداخلي", state: state(2) },
           { label: "4. قواعد الاستقطاع", hint: "حامل صلاحية القواعد", state: state(3) },
-          { label: "5. الهيكل والموازنة", hint: "الوكيل", state: state(4) },
+          { label: "5. الهيكل والموازنة", hint: "معدّ الرواتب والوكيل", state: state(4) },
           { label: "6. أمناء العهد", hint: "حامل صلاحية الحدود", state: state(5) },
         ]}
       />

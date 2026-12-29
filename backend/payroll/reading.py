@@ -51,6 +51,7 @@ def _attachment_policy(user: User, attachment: Attachment) -> bool:
 # قرار الهيكل، وسجل الغياب والعمل الإضافي والتسوية، ومستند التأجيل: كلها تدل على مرتب صاحبها.
 for _label in (
     "payroll.structurechange",
+    "payroll.payrequest",
     "payroll.absencerecord",
     "payroll.overtimeorder",
     "payroll.payrolladjustment",

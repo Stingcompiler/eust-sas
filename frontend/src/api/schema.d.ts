@@ -1821,6 +1821,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/payroll/grades/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
+        get: operations["payroll_grades"];
+        put?: never;
+        /** @description الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
+        post: operations["payroll_grade_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/grades/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["payroll_grade_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/payroll/installments/{id}/defer/": {
         parameters: {
             query?: never;
@@ -1880,6 +1914,71 @@ export interface paths {
         get: operations["payroll_overtime_payable"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay-requests/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description معدّ الرواتب يرسل مرتبات من درجاتها، ولا تسري حتى يعتمدها الوكيل (R30). */
+        post: operations["payroll_pay_request_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay-requests/{id}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_pay_request_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay-requests/{id}/return/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_pay_request_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay-requests/{id}/withdraw/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_pay_request_withdraw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2072,7 +2171,7 @@ export interface paths {
         };
         get: operations["payroll_structure"];
         put?: never;
-        post: operations["payroll_structure_change"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3475,6 +3574,12 @@ export interface components {
             kind: components["schemas"]["AccountKindEnum"];
             name: string;
         };
+        /**
+         * @description * `STAFF` - موظف
+         *     * `FACULTY` - هيئة تدريس
+         * @enum {string}
+         */
+        CategoryEnum: "STAFF" | "FACULTY";
         Choice: {
             label: string;
             value: string;
@@ -3672,9 +3777,10 @@ export interface components {
          *     * `BUDGET_ITEM` - بند موازنة
          *     * `POLICY` - السياسة المالية
          *     * `CUSTODY_PATH` - مسار تسوية العهدة
+         *     * `PAY_REQUEST` - مرتبات
          * @enum {string}
          */
-        ConfirmationKindEnum: "ROLE" | "PERMISSION" | "DELEGATION" | "BUDGET_ITEM" | "POLICY" | "CUSTODY_PATH";
+        ConfirmationKindEnum: "ROLE" | "PERMISSION" | "DELEGATION" | "BUDGET_ITEM" | "POLICY" | "CUSTODY_PATH" | "PAY_REQUEST";
         ConfirmationMark: {
             /** Format: date-time */
             confirmed_at: string;
@@ -3971,8 +4077,12 @@ export interface components {
          * @enum {string}
          */
         DelegationStatusEnum: "REQUESTED" | "ACTIVE" | "ENDED" | "REJECTED";
+        /** @description التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً. */
         Employee: {
-            grade: string;
+            category: components["schemas"]["CategoryEnum"] | components["schemas"]["BlankEnum"];
+            category_label: string;
+            grade: number | null;
+            grade_name: string;
             /** Format: date */
             hire_date: string;
             id: number;
@@ -3983,10 +4093,10 @@ export interface components {
             staff_no: string;
         };
         EmployeeCreateRequest: {
+            category: components["schemas"]["CategoryEnum"];
             /** @default false */
             confirm_similar: boolean;
-            /** @default  */
-            grade: string;
+            grade: number;
             /** Format: date */
             hire_date: string;
             /** @default  */
@@ -4003,7 +4113,8 @@ export interface components {
         };
         EmployeeUpdateRequest: {
             /** @default  */
-            grade: string;
+            category: components["schemas"]["CategoryEnum"] | components["schemas"]["BlankEnum"];
+            grade?: number | null;
             /** Format: date */
             hire_date: string;
             is_active: boolean;
@@ -4012,6 +4123,7 @@ export interface components {
         };
         Employees: {
             can_edit: boolean;
+            grades: components["schemas"]["GradeOption"][];
             rows: components["schemas"]["Employee"][];
             salary_accounts: components["schemas"]["AccountRef"][];
         };
@@ -4135,6 +4247,50 @@ export interface components {
         GoLiveRequest: {
             /** Format: date */
             go_live_date: string;
+        };
+        Grade: {
+            amounts: components["schemas"]["GradeAmount"][];
+            category: components["schemas"]["CategoryEnum"];
+            category_label: string;
+            holders: number;
+            id: number;
+            is_active: boolean;
+            name: string;
+            position: number;
+            revision: number;
+            readonly total: string;
+        };
+        GradeAmount: {
+            amount: string;
+            component: number;
+        };
+        GradeAmountWriteRequest: {
+            amount: string;
+            component: number;
+        };
+        GradeCreateRequest: {
+            amounts: components["schemas"]["GradeAmountWriteRequest"][];
+            category: components["schemas"]["CategoryEnum"];
+            name: string;
+            position: number;
+        };
+        GradeOption: {
+            category: components["schemas"]["CategoryEnum"];
+            id: number;
+            is_active: boolean;
+            name: string;
+        };
+        GradeUpdateRequest: {
+            amounts: components["schemas"]["GradeAmountWriteRequest"][];
+            is_active: boolean;
+            name: string;
+            position: number;
+            revision: number;
+        };
+        Grades: {
+            can_edit: boolean;
+            components: components["schemas"]["Component"][];
+            rows: components["schemas"]["Grade"][];
         };
         Health: {
             database: boolean;
@@ -5258,6 +5414,20 @@ export interface components {
             /** @default  */
             note: string;
         };
+        PayChange: {
+            after: string;
+            before: string;
+            category_label: string;
+            difference: string;
+            employee: components["schemas"]["EmployeeRef"];
+            grade_name: string;
+            lines: components["schemas"]["PayChangeLine"][];
+        };
+        PayChangeLine: {
+            after: string;
+            before: string;
+            component: components["schemas"]["Component"];
+        };
         PayRequest: {
             cash_account?: number | null;
             /** Format: date */
@@ -5353,6 +5523,15 @@ export interface components {
             key: string;
             label: string;
         };
+        PayrollGroup: {
+            category: components["schemas"]["CategoryEnum"] | components["schemas"]["BlankEnum"];
+            deduction_columns: components["schemas"]["PayrollColumn"][];
+            earning_columns: components["schemas"]["PayrollColumn"][];
+            employees: number;
+            label: string;
+            total_label: string;
+            totals: components["schemas"]["PayrollTotals"];
+        };
         PayrollItem: {
             account: string;
             amount: string;
@@ -5395,12 +5574,14 @@ export interface components {
             payment_methods: components["schemas"]["Choice"][];
         };
         PayrollPerson: {
+            category: components["schemas"]["CategoryEnum"] | components["schemas"]["BlankEnum"];
+            category_label: string;
             deductions: string;
             deductions_by_kind: components["schemas"]["PayrollColumn"][];
             earnings_by_component: components["schemas"]["PayrollColumn"][];
             employee: components["schemas"]["EmployeeRef"];
             employer: string;
-            grade: string;
+            grade_name: string;
             gross: string;
             has_unexplained: boolean;
             items: components["schemas"]["PayrollItem"][];
@@ -5427,6 +5608,7 @@ export interface components {
             employees: components["schemas"]["PayrollPerson"][];
             /** Format: date-time */
             generated_at: string;
+            groups: components["schemas"]["PayrollGroup"][];
             id: number;
             label: string;
             left_out: components["schemas"]["PayrollLeftOut"][];
@@ -6363,6 +6545,44 @@ export interface components {
          * @enum {string}
          */
         SalaryComponentKindEnum: "BASIC" | "ALLOWANCE" | "SOCIAL_ALLOWANCE";
+        SalaryRequest: {
+            attachment: components["schemas"]["AttachmentRef"];
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            decided_by: string;
+            decision_ref: string;
+            difference: string;
+            /** Format: date */
+            effective_from: string;
+            id: number;
+            note: string;
+            people: components["schemas"]["PayChange"][];
+            reason: string;
+            stale: boolean;
+            status: components["schemas"]["SalaryStatusEnum"];
+            status_label: string;
+        };
+        SalaryRequestReturnRequest: {
+            reason: string;
+        };
+        SalaryRequestWriteRequest: {
+            attachment?: number | null;
+            decision_ref: string;
+            /** Format: date */
+            effective_from: string;
+            employees: number[];
+            /** @default  */
+            note: string;
+        };
+        /**
+         * @description * `PENDING` - بانتظار الوكيل
+         *     * `APPROVED` - معتمد
+         *     * `RETURNED` - مُرجع
+         *     * `WITHDRAWN` - مسحوب
+         * @enum {string}
+         */
+        SalaryStatusEnum: "PENDING" | "APPROVED" | "RETURNED" | "WITHDRAWN";
         ScheduleRequestRequest: {
             amount: string;
             /** Format: date */
@@ -6588,7 +6808,8 @@ export interface components {
          */
         StepActionEnum: "SUBMIT" | "APPROVE" | "RETURN" | "HOLD" | "RELEASE" | "RECHECK" | "PAY" | "CONFIRM";
         Structure: {
-            can_change: boolean;
+            can_decide: boolean;
+            can_prepare: boolean;
             changes: components["schemas"]["StructureChange"][];
             components: components["schemas"]["Component"][];
             /** Format: date */
@@ -6597,6 +6818,8 @@ export interface components {
             last_paid_month: string | null;
             /** Format: date */
             month: string;
+            proposals: components["schemas"]["PayChange"][];
+            requests: components["schemas"]["SalaryRequest"][];
             rows: components["schemas"]["StructureRow"][];
             total: string;
         };
@@ -6620,26 +6843,13 @@ export interface components {
             id: number;
             lines: components["schemas"]["StructureChangeLine"][];
             note: string;
+            prepared_by: string;
         };
         StructureChangeLine: {
             after: string;
             before: string;
             component: components["schemas"]["Component"];
             employee: components["schemas"]["EmployeeRef"];
-        };
-        StructureChangeLineWriteRequest: {
-            amount: string;
-            component: number;
-            employee: number;
-        };
-        StructureChangeWriteRequest: {
-            attachment?: number | null;
-            decision_ref: string;
-            /** Format: date */
-            effective_from: string;
-            lines: components["schemas"]["StructureChangeLineWriteRequest"][];
-            /** @default  */
-            note: string;
         };
         StructureLine: {
             amount: string;
@@ -6650,13 +6860,28 @@ export interface components {
             effective_to: string | null;
             id: number;
         };
+        /** @description التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً. */
         StructureRow: {
+            category: components["schemas"]["CategoryEnum"] | components["schemas"]["BlankEnum"];
+            category_label: string;
             employee: components["schemas"]["EmployeeRef"];
-            grade: string;
+            grade: number | null;
+            grade_name: string;
             lines: components["schemas"]["StructureLine"][];
             salary_account: string;
+            state: components["schemas"]["StructureRowStateEnum"];
+            state_label: string;
             total: string;
         };
+        /**
+         * @description * `UNGRADED` - غير مصنَّف
+         *     * `EMPTY` - درجته بلا مبالغ
+         *     * `PENDING` - بانتظار الوكيل
+         *     * `DIFFERS` - لم يُرسل للاعتماد
+         *     * `MATCHED` - كما في درجته
+         * @enum {string}
+         */
+        StructureRowStateEnum: "UNGRADED" | "EMPTY" | "PENDING" | "DIFFERS" | "MATCHED";
         /**
          * @description * `` - عادي
          *     * `group` - مجموعة
@@ -13409,6 +13634,169 @@ export interface operations {
             };
         };
     };
+    payroll_grades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grades"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_grade_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GradeCreateRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grades"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_grade_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GradeUpdateRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grades"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     payroll_installment_defer: {
         parameters: {
             query?: never;
@@ -13589,6 +13977,224 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayableOvertime"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_pay_request_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryRequestWriteRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_pay_request_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_pay_request_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryRequestReturnRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_pay_request_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
                 };
             };
             400: {
@@ -14332,61 +14938,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Structure"];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-        };
-    };
-    payroll_structure_change: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StructureChangeWriteRequest"];
-            };
-        };
-        responses: {
-            201: {
                 headers: {
                     [name: string]: unknown;
                 };

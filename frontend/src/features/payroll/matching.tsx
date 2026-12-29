@@ -18,7 +18,16 @@ import { AttachmentLink } from "@/components/attachment"
 import { AmountInput } from "@/components/typed-inputs"
 import { StatusBadge } from "@/components/ui/feedback"
 import { Field } from "@/components/ui/field"
-import { amountOf, EmployeeName, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
+import {
+  amountOf,
+  EmployeeName,
+  SectionHead,
+  sectionsOf,
+  td,
+  tdEnd,
+  th,
+  thEnd,
+} from "@/features/payroll/shared"
 import { asMoney, formatMoney, isZero, parseAmount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -264,62 +273,83 @@ export function MatchingTable({ run }: { run: PayrollRun }) {
             </th>
           </tr>
         </thead>
-        <tbody>
-          {run.employees.map((person) => {
-            const shown = open.has(person.employee.id)
-            const Chevron = shown ? ChevronDownIcon : ChevronLeftIcon
-            return (
-              <React.Fragment key={person.employee.id}>
-                <tr
-                  className={cn(
-                    "border-b border-border transition-colors duration-hover",
-                    shown ? "bg-row-selected" : "hover:bg-row-hover"
-                  )}
-                >
-                  <th
-                    scope="row"
-                    className={cn(td, "text-start font-regular", shown && "row-marker")}
+        {sectionsOf(run).map(({ group, people, titled }) => (
+          <tbody key={group.category}>
+            {titled ? <SectionHead label={group.label} span={6} /> : null}
+            {people.map((person) => {
+              const shown = open.has(person.employee.id)
+              const Chevron = shown ? ChevronDownIcon : ChevronLeftIcon
+              return (
+                <React.Fragment key={person.employee.id}>
+                  <tr
+                    className={cn(
+                      "border-b border-border transition-colors duration-hover",
+                      shown ? "bg-row-selected" : "hover:bg-row-hover"
+                    )}
                   >
-                    <button
-                      type="button"
-                      aria-expanded={shown}
-                      onClick={() => toggle(person.employee.id)}
-                      className="flex items-start gap-2 text-start text-primary-strong underline-offset-2 hover:underline"
+                    <th
+                      scope="row"
+                      className={cn(td, "text-start font-regular", shown && "row-marker")}
                     >
-                      <Chevron aria-hidden="true" className="mt-1 size-icon-inline shrink-0" />
-                      <EmployeeName employee={person.employee} />
-                    </button>
-                  </th>
-                  <td className={tdEnd}>
-                    <Amount value={person.structure_total} />
-                  </td>
-                  <td className={tdEnd}>
-                    <Amount value={person.gross} />
-                  </td>
-                  <td className={tdEnd}>
-                    <Amount value={person.deductions} tone="secondary" />
-                  </td>
-                  <td className={cn(tdEnd, "font-semibold")}>
-                    <Amount
-                      value={person.net}
-                      tone={person.net.startsWith("-") ? "danger" : undefined}
-                    />
-                  </td>
-                  <td className={td}>
-                    <MatchState person={person} />
-                  </td>
-                </tr>
-                {shown ? (
-                  <tr className="border-b border-border">
-                    <td colSpan={6}>
-                      <PersonDetail run={run} person={person} />
+                      <button
+                        type="button"
+                        aria-expanded={shown}
+                        onClick={() => toggle(person.employee.id)}
+                        className="flex items-start gap-2 text-start text-primary-strong underline-offset-2 hover:underline"
+                      >
+                        <Chevron aria-hidden="true" className="mt-1 size-icon-inline shrink-0" />
+                        <EmployeeName employee={person.employee} grade={person.grade_name} />
+                      </button>
+                    </th>
+                    <td className={tdEnd}>
+                      <Amount value={person.structure_total} />
+                    </td>
+                    <td className={tdEnd}>
+                      <Amount value={person.gross} />
+                    </td>
+                    <td className={tdEnd}>
+                      <Amount value={person.deductions} tone="secondary" />
+                    </td>
+                    <td className={cn(tdEnd, "font-semibold")}>
+                      <Amount
+                        value={person.net}
+                        tone={person.net.startsWith("-") ? "danger" : undefined}
+                      />
+                    </td>
+                    <td className={td}>
+                      <MatchState person={person} />
                     </td>
                   </tr>
-                ) : null}
-              </React.Fragment>
-            )
-          })}
-        </tbody>
+                  {shown ? (
+                    <tr className="border-b border-border">
+                      <td colSpan={6}>
+                        <PersonDetail run={run} person={person} />
+                      </td>
+                    </tr>
+                  ) : null}
+                </React.Fragment>
+              )
+            })}
+            {titled ? (
+              <tr className="border-b border-border-strong font-semibold">
+                <th scope="row" className={cn(td, "text-start")}>
+                  {group.total_label}
+                </th>
+                {[
+                  group.totals.structure,
+                  group.totals.gross,
+                  group.totals.deductions,
+                  group.totals.net,
+                ].map((value, index) => (
+                  <td key={index} className={tdEnd}>
+                    <Amount value={value} />
+                  </td>
+                ))}
+                <td />
+              </tr>
+            ) : null}
+          </tbody>
+        ))}
         <tfoot>
           <tr className="border-t-2 border-border-strong font-bold">
             <th scope="row" className={cn(td, "text-start")}>
@@ -368,30 +398,48 @@ export function DeductionsTable({ run }: { run: PayrollRun }) {
               </th>
             </tr>
           </thead>
-          <tbody>
-            {run.employees.map((person) => (
-              <tr key={person.employee.id} className="border-b border-border">
-                <th scope="row" className={cn(td, "text-start font-regular")}>
-                  <EmployeeName employee={person.employee} />
-                </th>
-                {columns.map((column) => {
-                  const amount = amountOf(person.deductions_by_kind, column.key)
-                  return (
+          {sectionsOf(run).map(({ group, people, titled }) => (
+            <tbody key={group.category}>
+              {titled ? <SectionHead label={group.label} span={columns.length + 2} /> : null}
+              {people.map((person) => (
+                <tr key={person.employee.id} className="border-b border-border">
+                  <th scope="row" className={cn(td, "text-start font-regular")}>
+                    <EmployeeName employee={person.employee} grade={person.grade_name} />
+                  </th>
+                  {columns.map((column) => {
+                    const amount = amountOf(person.deductions_by_kind, column.key)
+                    return (
+                      <td key={column.key} className={tdEnd}>
+                        {amount === undefined ? (
+                          <span className="text-text-muted">—</span>
+                        ) : (
+                          <Amount value={amount} />
+                        )}
+                      </td>
+                    )
+                  })}
+                  <td className={cn(tdEnd, "font-semibold")}>
+                    <Amount value={person.deductions} />
+                  </td>
+                </tr>
+              ))}
+              {titled ? (
+                <tr className="border-b border-border-strong font-semibold">
+                  <th scope="row" className={cn(td, "text-start")}>
+                    {group.total_label}
+                  </th>
+                  {columns.map((column) => (
                     <td key={column.key} className={tdEnd}>
-                      {amount === undefined ? (
-                        <span className="text-text-muted">—</span>
-                      ) : (
-                        <Amount value={amount} />
-                      )}
+                      <Amount value={amountOf(group.deduction_columns, column.key) ?? "0.00"} />
                     </td>
-                  )
-                })}
-                <td className={cn(tdEnd, "font-semibold")}>
-                  <Amount value={person.deductions} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
+                  ))}
+                  <td className={tdEnd}>
+                    <Amount value={group.totals.deductions} />
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          ))}
           <tfoot>
             <tr className="border-t-2 border-border-strong font-bold">
               <th scope="row" className={cn(td, "text-start")}>

@@ -233,6 +233,8 @@ def payroll(user: User, p: dict) -> Report:
         [
             staff_no,
             name,
+            Column("category", "التصنيف"),
+            Column("grade", "الدرجة"),
             *(Column(f"e-{row['key']}", row["label"], Kind.MONEY) for row in earnings),
             Column("gross", "الإجمالي", Kind.MONEY),
             *(Column(f"d-{row['key']}", row["label"], Kind.MONEY) for row in deductions),
@@ -265,6 +267,8 @@ def payroll(user: User, p: dict) -> Report:
         table.add(
             {
                 **who,
+                "category": person["category_label"],
+                "grade": person["grade_name"],
                 **parts("e", earnings, person["earnings_by_component"]),
                 "gross": person["gross"],
                 **parts("d", deductions, person["deductions_by_kind"]),
@@ -299,6 +303,20 @@ def payroll(user: User, p: dict) -> Report:
             "net": totals["net"],
         }
     )
+    groups = Table(
+        "categories",
+        "المجاميع بالتصنيف",
+        [
+            Column("category", "التصنيف"),
+            Column("count", "العدد", Kind.COUNT),
+            Column("gross", "الإجمالي", Kind.MONEY),
+            Column("deductions", "مجموع الخصوم", Kind.MONEY),
+            Column("net", "الصافي", Kind.MONEY),
+        ],
+    )
+    for group in body["groups"]:
+        part = {key: group["totals"][key] for key in ("gross", "deductions", "net")}
+        groups.add({"category": group["label"], "count": group["employees"], **part})
     return Report(
         subtitle=_run_title(run, body["label"]),
         tiles=[
@@ -307,7 +325,7 @@ def payroll(user: User, p: dict) -> Report:
             Tile("الخصوم", totals["deductions"]),
             Tile("الصافي", totals["net"]),
         ],
-        tables=[table, variances],
+        tables=[table, *([groups] if len(groups.rows) > 1 else []), variances],
     )
 
 

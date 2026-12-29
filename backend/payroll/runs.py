@@ -75,7 +75,7 @@ def _generate(run: PayrollRun) -> None:
     if not source.paid_people:
         raise AppError(
             "PAYROLL_NO_STRUCTURE",
-            f"لا موظف نشط له هيكل راتبي في {months.label(run.period)}. الوكيل يُدخل الهيكل أولاً.",
+            f"لا موظف نشط له هيكل راتبي في {months.label(run.period)}. يعدّه معدّ الرواتب من الدرجات ويعتمده الوكيل أولاً.",
             status_code=409,
         )
     run.lines.all().delete()

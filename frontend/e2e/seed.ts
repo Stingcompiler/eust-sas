@@ -317,7 +317,7 @@ if not FiscalYear.objects.filter(year=time.today().year + 1).exists():
 `)
 }
 
-/** الموظف هاشم الأمين، سجّله معدّ الرواتب. ومع `structure` هيكل بقرار من الوكيل: مرتب 40,000. */
+/** الموظف هاشم الأمين بدرجته، سجّله معدّ الرواتب. ومع `structure` مرتبه معتمد من الوكيل: 40,000. */
 export function seedEmployee({ structure = false } = {}): void {
   runPython(
     `
@@ -326,27 +326,36 @@ from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
 from core import attachments, time
 from core.models import User
-from payroll import staff
-from payroll.models import Employee, SalaryComponent, StructureLine
+from payroll import grades, pay_requests, staff
+from payroll.models import Employee, Grade, SalaryComponent, StructureLine
 
 who = {u.username: u for u in User.objects.all()}
+clerk = who["e2e_payclerk"]
+grade = Grade.objects.filter(name="السابعة").first() or grades.save_grade(
+    clerk,
+    category="STAFF",
+    name="السابعة",
+    position=7,
+    amounts=[{"component": SalaryComponent.objects.get(kind="BASIC").pk, "amount": Decimal("40000")}],
+)
 hashim = Employee.objects.filter(staff_no="E2E-1").first() or staff.create_employee(
-    who["e2e_payclerk"], staff_no="E2E-1", name="هاشم الأمين", hire_date=time.today().replace(month=1, day=1)
+    clerk,
+    staff_no="E2E-1",
+    name="هاشم الأمين",
+    category="STAFF",
+    grade=grade.pk,
+    hire_date=time.today().replace(month=1, day=1),
 )
 if os.environ["E2E_STRUCTURE"] == "1" and not StructureLine.objects.filter(employee=hashim).exists():
-    vice = who["e2e_vice"]
     upload = SimpleUploadedFile("decision.pdf", b"%PDF-1.4 e2e decision 1", content_type="application/pdf")
-    staff.change_structure(
-        vice,
-        decision_ref="ق/1",
+    request = pay_requests.submit(
+        clerk,
+        employees=[hashim.pk],
         effective_from=time.today().replace(day=1),
-        lines=[{
-            "employee": hashim.pk,
-            "component": SalaryComponent.objects.get(kind="BASIC").pk,
-            "amount": Decimal("40000"),
-        }],
-        attachment_id=attachments.store(vice, upload).pk,
+        decision_ref="ق/1",
+        attachment_id=attachments.store(clerk, upload).pk,
     )
+    pay_requests.approve(who["e2e_vice"], request.pk)
 `,
     { E2E_STRUCTURE: structure ? "1" : "0" }
   )

@@ -64,12 +64,15 @@ def _amounts(rows: list[dict], columns: list[dict]) -> list:
 def payroll_book(user: User, run: PayrollRun, *, ip: str | None = None) -> bytes:
     body = present.run_detail(user, run)
     earnings, deductions = body["earning_columns"], body["deduction_columns"]
-    headers = ["الرقم الوظيفي", "الموظف", *(c["label"] for c in earnings), "الإجمالي"]
+    headers = ["الرقم الوظيفي", "الموظف", "التصنيف", "الدرجة"]
+    headers += [*(c["label"] for c in earnings), "الإجمالي"]
     headers += [*(c["label"] for c in deductions), "مجموع الخصوم", "الصافي"]
-    rows = [
+    people = [
         [
             person["employee"]["staff_no"],
             person["employee"]["name"],
+            person["category_label"],
+            person["grade_name"],
             *_amounts(person["earnings_by_component"], earnings),
             person["gross"],
             *_amounts(person["deductions_by_kind"], deductions),
@@ -78,9 +81,28 @@ def payroll_book(user: User, run: PayrollRun, *, ip: str | None = None) -> bytes
         ]
         for person in body["employees"]
     ]
-    totals = body["totals"]
-    last = ["", "الإجمالي", *(c["amount"] for c in earnings), totals["gross"]]
-    last += [*(c["amount"] for c in deductions), totals["deductions"], totals["net"]]
+
+    def total(label: str, part: dict) -> list:
+        totals = part["totals"]
+        return [
+            "",
+            label,
+            "",
+            "",
+            *_amounts(part["earning_columns"], earnings),
+            totals["gross"],
+            *_amounts(part["deduction_columns"], deductions),
+            totals["deductions"],
+            totals["net"],
+        ]
+
+    groups, rows, start = body["groups"], [], 0
+    for group in groups:
+        rows += people[start : start + group["employees"]]
+        start += group["employees"]
+        if len(groups) > 1:
+            rows.append(total(group["total_label"], group))
+    last = total("الإجمالي", body)
     content = _book(f"مرتبات {body['label']}", headers, rows, last)
     _record("PAYROLL_EXPORTED", run, user, ip)
     return content
