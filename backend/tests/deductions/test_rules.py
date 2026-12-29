@@ -253,6 +253,40 @@ def test_R31_only_the_granted_holder_changes_rules_and_oversight_reads_them(offi
     ]
 
 
+def test_q292_vice_dean_and_finance_manager_both_set_the_stamp_once_granted(office):
+    """السؤال 292: الوكيل والمدير المالي يضبطان الدمغة، كل منهما بمنح يخصه."""
+    url = f"{URL}STAMP_PURCHASE/versions/"
+    body = {
+        "based_on": _latest("STAMP_PURCHASE").pk,
+        "effective_from": time.today().isoformat(),
+        "is_active": True,
+        "amount": "2.00",
+    }
+    vice, fm = client_for(office.vice), client_for(office.fm)
+    # الدور وحده لا يكفي.
+    assert vice.get(URL).json()["can_manage"] is False
+    assert _send(vice, "post", url, body).status_code == 403
+    grant(office.vice, Permission.SET_DEDUCTION_RULES)
+    grant(office.fm, Permission.SET_DEDUCTION_RULES)
+    assert vice.get(URL).json()["can_manage"] is True
+    changed = _send(vice, "post", url, body)
+    assert changed.status_code == 201, changed.content
+    [rule] = [r for r in changed.json()["rules"] if r["code"] == "STAMP_PURCHASE"]
+    assert rule["current"]["amount"] == "2.00"
+    assert rule["current"]["created_by"] == office.vice.full_name
+    # والمدير المالي بعده يوقفها من الغد.
+    later = {
+        "based_on": rule["current"]["id"],
+        "effective_from": (time.today() + DAY).isoformat(),
+        "is_active": False,
+        "amount": "2.00",
+    }
+    stopped = _send(fm, "post", url, later)
+    assert stopped.status_code == 201, stopped.content
+    [rule] = [r for r in stopped.json()["rules"] if r["code"] == "STAMP_PURCHASE"]
+    assert (rule["is_active"], rule["next"]["is_active"]) == (True, False)
+
+
 def test_deduction_rules_api_shows_labels_effect_and_text_numbers(office):
     submitted_payment(office.clerk, [row("54201", 1000), row("54202", 500)])
     person = payee(office.clerk, "موظف")

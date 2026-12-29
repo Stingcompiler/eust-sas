@@ -64,7 +64,9 @@ class Permission(models.TextChoices):
 
 # الأدوار المسموح منح كل صلاحية لها. المنح لغيرها يُرفض تلقائياً، و SYS_ADMIN في لا صف (R32، R31).
 PERMISSION_ALLOWED_ROLES: dict[str, frozenset[str]] = {
-    Permission.SET_DEDUCTION_RULES: frozenset({Role.FINANCE_MANAGER, Role.INTERNAL_AUDITOR}),
+    Permission.SET_DEDUCTION_RULES: frozenset(
+        {Role.FINANCE_MANAGER, Role.VICE_DEAN, Role.INTERNAL_AUDITOR}
+    ),
     Permission.SET_FINANCIAL_POLICY: frozenset({Role.FINANCE_MANAGER, Role.VICE_DEAN}),
     Permission.MANAGE_CHART: frozenset({Role.FINANCE_MANAGER}),
     Permission.MANAGE_CUSTODY_LIMITS: frozenset({Role.FINANCE_MANAGER, Role.VICE_DEAN}),

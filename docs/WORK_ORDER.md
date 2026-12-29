@@ -324,7 +324,7 @@ private_fixtures/  # مستثنى من git
 
 | الصلاحية | معناها | الأدوار المسموح منحها لها |
 |---|---|---|
-| `SET_DEDUCTION_RULES` | ضبط قواعد الاستقطاع ونسبها | `FINANCE_MANAGER`, `INTERNAL_AUDITOR` |
+| `SET_DEDUCTION_RULES` | ضبط قواعد الاستقطاع ونسبها | `FINANCE_MANAGER`, `VICE_DEAN`, `INTERNAL_AUDITOR` |
 | `SET_FINANCIAL_POLICY` | تعديل `FinancialPolicy` | `FINANCE_MANAGER`, `VICE_DEAN` |
 | `MANAGE_CHART` | تعديل شجرة الحسابات وربطها بالبنود | `FINANCE_MANAGER` |
 | `MANAGE_CUSTODY_LIMITS` | سقف عملية العهدة وبنودها | `FINANCE_MANAGER`, `VICE_DEAN` |
