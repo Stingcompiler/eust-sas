@@ -180,10 +180,17 @@ def build_lines(rows: list[Row]) -> list[LineInput]:
     return lines
 
 
-def _expect_revision(voucher: Voucher | None, revision: int | None) -> None:
-    """القيد كما عرضته الشاشة: حُفظ أو نشأ من نافذة أخرى بعدها، فلا يُحفظ فوقه. 0: لم تعرض قيداً."""
+def _expect_revision(voucher: Voucher | None, revision: int | None, shown: int | None) -> None:
+    """القيد كما عرضته الشاشة: حُفظ أو نشأ من نافذة أخرى بعدها، فلا يُحفظ فوقه. 0: لم تعرض قيداً.
+
+    الرقم وحده لا يكفي: قيد حُذف وأُدخل غيره يبدأ عدّه من جديد، فيحمل الجديد رقم القديم.
+    لذلك تقول الشاشة أي قيد عرضت (`shown`) مع رقمه.
+    """
+    if revision is None:
+        return
     current_revision = voucher.revision if voucher is not None else 0
-    if revision is not None and revision != current_revision:
+    current_id = voucher.pk if voucher is not None else None
+    if revision != current_revision or shown != current_id:
         raise AppError(
             "VOUCHER_DRAFT_CHANGED",
             "عُدّلت الأرصدة الافتتاحية من نافذة أخرى بعد أن فتحتها. أعد قراءتها وراجع ما تغيّر "
@@ -195,12 +202,17 @@ def _expect_revision(voucher: Voucher | None, revision: int | None) -> None:
 
 @transaction.atomic
 def save(
-    actor: User, rows: list[dict], *, revision: int | None = None, ip: str | None = None
+    actor: User,
+    rows: list[dict],
+    *,
+    revision: int | None = None,
+    shown: int | None = None,
+    ip: str | None = None,
 ) -> Voucher:
     """يحفظ الأرصدة مسودة قيد افتتاحي ويكوّن سطوره. يُرسل ويُؤكَّد بمسار السند نفسه.
 
-    `revision`: ما عرضته شاشة المعالج، ويُفحص والقيد مقفل قبل أي كتابة. الخدمات الداخلية لا
-    نافذة لها فلا تمرره.
+    `revision` و`shown`: مراجعة القيد الذي عرضته شاشة المعالج ومعرّفه (`None`: لم تعرض قيداً)،
+    ويُفحصان والقيد مقفل قبل أي كتابة. الخدمات الداخلية لا نافذة لها فلا تمرر `revision`.
     """
     cap = authority.require_role(actor, Role.FINANCE_MANAGER)
     go_live = fiscal_service.go_live_date()
@@ -221,7 +233,7 @@ def save(
                 f"القيد الافتتاحي في حالة «{voucher.get_status_display()}»، فلا تُعدَّل أرصدته.",
                 status_code=409,
             )
-    _expect_revision(voucher, revision)
+    _expect_revision(voucher, revision, shown)
     if voucher is None:
         voucher = Voucher(
             type=VoucherType.JOURNAL,

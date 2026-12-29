@@ -159,11 +159,18 @@ def test_reconciliation_through_the_api_from_opening_to_approval(office):
     assert client_for(office.revenue).get(file_url).status_code == 404
 
     approve = url + "approve/"
-    version = {"version": body["version"]}
+    version = {"version": body["version"], "lines_key": body["lines_key"]}
+    # اعتماد لا يقول ما عُرض عليه يُرفض قبل أي كتابة.
+    blind = _send(manager, "post", approve, {"version": body["version"]}, "approve-key-0")
+    assert (blind.status_code, blind.json()["code"]) == (400, "VALIDATION_ERROR")
     for user in (office.clerk, office.auditor, office.dean):
         refused = _send(client_for(user), "post", approve, version, "approve-key-x")
         assert refused.status_code == 403, user.username
     assert manager.get(url).json()["actions"] == ["APPROVE"]
+    # وما عُرض عليه غير ما في الخادم الآن: لا اعتماد.
+    unseen = _send(manager, "post", approve, {**version, "lines_key": "0" * 32}, "approve-key-00")
+    assert (unseen.status_code, unseen.json()["code"]) == (409, "RECONCILIATION_CHANGED")
+    assert manager.get(url).json()["status"] == "DRAFT"
     first = _send(manager, "post", approve, version, "approve-key-1")
     again = _send(manager, "post", approve, version, "approve-key-1")
     assert (first.status_code, first.json()) == (200, again.json())

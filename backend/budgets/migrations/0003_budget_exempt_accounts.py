@@ -8,16 +8,19 @@ def record_standing_exemptions(apps, schema_editor):
 
     من علامة الإعفاء على الحساب، لا من غياب صفّه عن الخريطة وحده. حساب أُعيد ربطه قبل القاعدة
     ودخل الخريطة يبقى بربطه.
+
+    باتصال الترحيل نفسه: الجدول أُنشئ في معاملته ولم يُثبَّت، فلا يراه اتصال آخر.
     """
+    db = schema_editor.connection.alias
     Account = apps.get_model("accounts", "Account")
     Budget = apps.get_model("budgets", "Budget")
     Exempt = apps.get_model("budgets", "BudgetExemptAccount")
-    exempt = Account.objects.filter(
+    exempt = Account.objects.using(db).filter(
         Q(type="EXPENSE") | Q(kind="FIXED_ASSET"), is_postable=True, budget_exempt=True
     )
-    for budget in Budget.objects.filter(status="APPROVED"):
+    for budget in Budget.objects.using(db).filter(status="APPROVED"):
         mapped = budget.account_map.values("account_id")
-        Exempt.objects.bulk_create(
+        Exempt.objects.using(db).bulk_create(
             Exempt(budget=budget, account_id=pk)
             for pk in exempt.exclude(pk__in=mapped).values_list("pk", flat=True)
         )

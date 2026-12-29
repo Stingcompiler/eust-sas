@@ -1203,6 +1203,9 @@ class OpeningWriteSerializer(serializers.Serializer):
     # مراجعة القيد الافتتاحي التي تعرضها الشاشة، و0 إن لم تعرض قيداً بعد. إن حُفظ أو نشأ من
     # نافذة أخرى بعدها يُرفض الحفظ ويُعاد قراءته.
     revision = serializers.IntegerField(min_value=0)
+    # معرّف القيد الذي تعرضه الشاشة، وفارغ إن لم تعرض قيداً. قيد حُذف وأُدخل غيره من نافذة أخرى
+    # يحمل رقم المراجعة نفسه، فلا يُعرف إلا بمعرّفه.
+    voucher = serializers.IntegerField(min_value=1, allow_null=True)
 
 
 class OpeningRowSerializer(serializers.Serializer):
@@ -1325,6 +1328,10 @@ class OpeningView(APIView):
     def put(self, request):
         data = _valid(OpeningWriteSerializer, request)
         opening.save(
-            request.user, data["rows"], revision=data["revision"], ip=audit.client_ip(request)
+            request.user,
+            data["rows"],
+            revision=data["revision"],
+            shown=data["voucher"],
+            ip=audit.client_ip(request),
         )
         return Response(OpeningSerializer(_opening_body(request.user)).data)

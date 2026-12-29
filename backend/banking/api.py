@@ -125,6 +125,8 @@ class ReconciliationSerializer(serializers.Serializer):
     # الفرق غير المفسَّر. فارغ حتى يُدخل رصيد الكشف.
     unexplained = MoneyField(allow_null=True)
     lines = ReconciliationLineSerializer(many=True)
+    # بصمة السطور المعروضة وعلاماتها. يعيدها الاعتماد كما هي.
+    lines_key = serializers.CharField()
     charges = ReconciliationChargeSerializer(many=True)
     # ما يمنع الاعتماد الآن (R41).
     blockers = ReconciliationBlockerSerializer(many=True)
@@ -152,6 +154,9 @@ class ReconciliationWriteSerializer(serializers.Serializer):
 
 class ReconciliationVersionSerializer(serializers.Serializer):
     version = serializers.IntegerField(min_value=1)
+    # `lines_key` كما وصل مع المطابقة المعروضة. قيد رُحّل على الحساب بعدها يغيّر سطورها ولا
+    # يغيّر نسختها، فيُرفض الاعتماد حتى تُقرأ من جديد.
+    lines_key = serializers.CharField(max_length=64)
 
 
 def _detail(request, pk: int, status: int = 200) -> Response:
@@ -227,7 +232,13 @@ class ReconciliationApproveView(_WriteView):
         data = _valid(ReconciliationVersionSerializer, request)
 
         def action():
-            services.approve(request.user, pk, version=data["version"], ip=audit.client_ip(request))
+            services.approve(
+                request.user,
+                pk,
+                version=data["version"],
+                shown=data["lines_key"],
+                ip=audit.client_ip(request),
+            )
             return _detail(request, pk)
 
         return idempotency.run(request, action)

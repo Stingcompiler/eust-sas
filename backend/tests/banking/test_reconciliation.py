@@ -261,6 +261,51 @@ def test_deposit_and_charge_confirmed_next_month_are_dated_in_their_own_month(
     assert banking.standing(rec).book_balance == D("1094500")
 
 
+def test_R41_approval_is_refused_when_an_entry_was_posted_after_the_approver_read_it(
+    office, invariants_hold
+):
+    """مطابقة بلا فرق أمام المدير المالي، ثم رُحّل إيداع بتاريخ في شهرها: سطر معلَّق لم يره.
+
+    الإيداع يزيد الدفاتر والمعلَّق معاً، فالفرق يبقى صفراً ونسخة المطابقة كما هي.
+    """
+    office.clock.to(day(5, 20))
+    helpers.deposit(office, BANK, 5000, day(5, 20))
+    office.clock.to(day(6, 2))
+    rec = helpers.fill(office, helpers.open_month(office, BANK, 5), 5000)
+    (first_line,) = helpers.bank_lines(BANK)
+    version, seen = rec.version, banking.lines_key(banking.standing(rec))
+
+    helpers.deposit(office, BANK, 700, day(5, 30))
+    rec.refresh_from_db()
+    found = banking.standing(rec)
+    assert (rec.version, found.unexplained, found.deposits_outstanding) == (
+        version,
+        D("0"),
+        D("700"),
+    )
+    assert banking.blockers(rec, found) == []
+    with _refused("RECONCILIATION_CHANGED"):
+        banking.approve(office.fm, rec.pk, version=version, shown=seen)
+    rec.refresh_from_db()
+    assert (rec.status, rec.approved_by) == (ReconciliationStatus.DRAFT, None)
+
+    # المحاسب لا يُمنع: ما لم يعلّمه يبقى معلَّقاً، ويراه في رد الحفظ.
+    saved = banking.update_reconciliation(
+        office.clerk,
+        rec.pk,
+        version=version,
+        statement_balance=D("5000"),
+        statement_file=rec.statement_file_id,
+        cleared=[first_line.pk],
+    )
+    again = banking.standing(saved)
+    assert again.deposits_outstanding == D("700")
+    assert banking.lines_key(again) != seen
+    # قرأها من جديد بسطرها المعلَّق، فيعتمدها.
+    done = banking.approve(office.fm, rec.pk, version=saved.version, shown=banking.lines_key(again))
+    assert done.status == ReconciliationStatus.APPROVED
+
+
 def test_R41_stale_save_cannot_erase_the_mark_of_a_charge_posted_meanwhile(office, invariants_hold):
     """المراجعة 05: كشف رصيده 1,000، ثم عمولة 100 جعلت الدفاتر 900. الفرق 100 يبقى ظاهراً."""
     office.clock.to(day(5, 20))

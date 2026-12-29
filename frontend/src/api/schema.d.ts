@@ -4897,6 +4897,7 @@ export interface components {
         OpeningWriteRequest: {
             revision: number;
             rows: components["schemas"]["OpeningRowWriteRequest"][];
+            voucher: number | null;
         };
         OrgDetail: {
             base_currency_label: string;
@@ -5711,6 +5712,7 @@ export interface components {
             end_date: string;
             id: number;
             lines: components["schemas"]["ReconciliationLine"][];
+            lines_key: string;
             month: number;
             payments_outstanding: string;
             period: number;
@@ -5777,6 +5779,7 @@ export interface components {
          */
         ReconciliationStatusEnum: "DRAFT" | "APPROVED";
         ReconciliationVersionRequest: {
+            lines_key: string;
             version: number;
         };
         ReconciliationVoucher: {

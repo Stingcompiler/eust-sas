@@ -2,8 +2,11 @@
 
 import importlib
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
+from django.core.management import call_command
+from django.db import connection
 
 from accounts import chart_service, fiscal_service
 from accounts.models import Account
@@ -12,7 +15,7 @@ from budgets.models import BudgetAccountMap, BudgetStatus, Commitment, Commitmen
 from core import time
 from core.errors import AppError
 from core.invariants import check_all
-from core.roles import Permission
+from core.roles import Permission, Role
 from ledger import balances
 from ledger.models import JournalEntry
 from tests.budgets.helpers import (
@@ -27,7 +30,7 @@ from tests.budgets.helpers import (
     reserve_available,
     reserve_item,
 )
-from tests.factories import account, entry, grant, line
+from tests.factories import UserFactory, account, entry, grant, line
 from tests.vouchers.flow import (
     advance,
     attach,
@@ -324,7 +327,7 @@ def _by_migration(budget):
     from django.apps import apps
 
     step = importlib.import_module("budgets.migrations.0003_budget_exempt_accounts")
-    step.record_standing_exemptions(apps, None)
+    step.record_standing_exemptions(apps, SimpleNamespace(connection=connection))
 
 
 @pytest.mark.parametrize(
@@ -346,6 +349,35 @@ def test_R49_exemptions_of_a_budget_approved_before_the_rule_are_recorded_as_the
     assert _mapped(budget, relinked) == was
     still = _set_link(desk, still, to=item_of("54201"))
     assert _mapped(budget, still) is None
+
+
+def test_R49_upgrade_of_a_database_with_an_approved_budget_records_its_exemptions(
+    committed_db, django_db_blocker
+):
+    """الترحيل بأمره، لا خطوته وحدها: جدول الإعفاء يُنشأ ويُملأ في معاملة واحدة باتصال المالك.
+
+    اتصال آخر لا يرى الجدول قبل تثبيته، فكان تحديث قاعدة فيها موازنة معتمدة يتوقف هنا.
+    """
+    with django_db_blocker.unblock():
+        people = SimpleNamespace(
+            dean=UserFactory(username="dean", role=Role.DEAN),
+            vice=UserFactory(username="vice", role=Role.VICE_DEAN),
+            fm=UserFactory(username="fm", role=Role.FINANCE_MANAGER),
+        )
+        call_command("seed_deduction_rules", verbosity=0)
+        fiscal_service.set_go_live(people.fm, time.today().replace(month=1, day=1))
+        budget = approved_budget(people)
+        exempt, linked = account("54211"), account("54202")
+        assert exempt.budget_exempt and _mapped(budget, linked) is not None
+
+        # القاعدة كما كانت قبل القاعدة الجديدة: موازنة معتمدة ولا جدول إعفاء.
+        call_command("migrate", "budgets", "0002_budget_commitments_reserve", verbosity=0)
+        call_command("migrate", verbosity=0)
+
+        recorded = set(budget.exempt_accounts.values_list("account__code", flat=True))
+        assert exempt.code in recorded and linked.code not in recorded
+        exempt = _set_link(people, exempt, to=item_of("54201"))
+        assert _mapped(budget, exempt) is None
 
 
 # ---------- البدء وسط السنة ----------

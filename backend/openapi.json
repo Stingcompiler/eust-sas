@@ -7816,11 +7816,17 @@
               "$ref": "#/components/schemas/OpeningRowWriteRequest"
             },
             "type": "array"
+          },
+          "voucher": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
           }
         },
         "required": [
           "revision",
-          "rows"
+          "rows",
+          "voucher"
         ],
         "type": "object"
       },
@@ -10614,6 +10620,9 @@
             },
             "type": "array"
           },
+          "lines_key": {
+            "type": "string"
+          },
           "month": {
             "type": "integer"
           },
@@ -10674,6 +10683,7 @@
           "end_date",
           "id",
           "lines",
+          "lines_key",
           "month",
           "payments_outstanding",
           "period",
@@ -10861,12 +10871,18 @@
       },
       "ReconciliationVersionRequest": {
         "properties": {
+          "lines_key": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
           "version": {
             "minimum": 1,
             "type": "integer"
           }
         },
         "required": [
+          "lines_key",
           "version"
         ],
         "type": "object"

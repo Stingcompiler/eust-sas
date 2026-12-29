@@ -126,6 +126,7 @@ def detail(user: User, rec: BankReconciliation) -> dict:
         "payments_outstanding": found.payments_outstanding,
         "unexplained": found.unexplained,
         "lines": [_line(line, rec, found.cleared_ids) for line in found.lines],
+        "lines_key": services.lines_key(found),
         "charges": [
             {
                 "id": voucher.pk,

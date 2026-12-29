@@ -6,6 +6,7 @@
 """
 
 import datetime
+import hashlib
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -208,6 +209,18 @@ def standing(rec: BankReconciliation) -> Standing:
         payments_outstanding=payments,
         unexplained=unexplained,
     )
+
+
+def lines_key(found: Standing) -> str:
+    """بصمة ما تعرضه المطابقة: سطورها وأيها عُلّم. يحملها الاعتماد ليُعرف أنه رأى ما يعتمده.
+
+    قيد يُرحَّل على الحساب بتاريخ في الشهر يضيف سطراً معلَّقاً ولا يغيّر نسخة المطابقة ولا فرقها.
+    وسطر القيد لا يُعدَّل، فمعرّفه يكفي عن تاريخه ومبلغه.
+    """
+    text = ",".join(
+        f"{line.pk}{'+' if line.pk in found.cleared_ids else '-'}" for line in found.lines
+    )
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -439,16 +452,33 @@ def clear_line(rec: BankReconciliation, journal_line: JournalLine) -> None:
 
 @transaction.atomic
 def approve(
-    actor: User, pk: int, *, version: int | None = None, ip: str | None = None
+    actor: User,
+    pk: int,
+    *,
+    version: int | None = None,
+    shown: str | None = None,
+    ip: str | None = None,
 ) -> BankReconciliation:
-    """R41: يعتمدها المدير المالي بلا فرق، وبعد اعتماد كل شهر مطلوب سبقها."""
+    """R41: يعتمدها المدير المالي بلا فرق، وبعد اعتماد كل شهر مطلوب سبقها.
+
+    `shown`: بصمة السطور التي عرضتها شاشته (`lines_key`). إن رُحّل بعدها قيد على الحساب فتغيّرت
+    السطور، لا يعتمد ما لم يره. الخدمات الداخلية لا نافذة لها فلا تمررها.
+    """
     cap = authority.require_role(actor, Role.FINANCE_MANAGER)
     audit.lock()
     rec = _locked(pk)
     _expect(rec, version, ReconciliationStatus.DRAFT)
     if rec.prepared_by_id == actor.pk:
         raise AppError("SEGREGATION_VIOLATION", "من أعدّ المطابقة لا يعتمدها.", status_code=403)
-    for blocker in blockers(rec):
+    found = standing(rec)
+    if shown is not None and shown != lines_key(found):
+        raise AppError(
+            "RECONCILIATION_CHANGED",
+            "رُحّل قيد على الحساب بعد أن فتحت المطابقة، فتغيّرت سطورها. راجعها ثم اعتمدها.",
+            status_code=409,
+            details={"version": rec.version},
+        )
+    for blocker in blockers(rec, found):
         raise blocker.error()
     before = _audit_view(rec)
     rec.status = ReconciliationStatus.APPROVED
