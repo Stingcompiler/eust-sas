@@ -345,21 +345,29 @@ function Memo({ rec }: { rec: Reconciliation }) {
   )
 }
 
+/**
+ * يُعتمد ما كان معروضاً عند فتح المربع، لا آخر ما قُرئ: الرفض يعيد القراءة خلف المربع المفتوح، فلو
+ * أُرسل الأحدث لاعتمدت الضغطة الثانية سطراً لم يُرَ. إغلاق المربع يُظهر السطور، وفتحه يأخذها.
+ */
 function Approve({ rec, onDone }: { rec: Reconciliation; onDone: (text: string) => void }) {
+  const [shown, setShown] = React.useState(rec)
   const approve = useBankingMutation(
-    () => bankingApi.approve(rec.id, rec.version),
+    () => bankingApi.approve(shown.id, { version: shown.version, lines_key: shown.lines_key }),
     () => onDone(`اعتُمدت مطابقة ${monthOf(rec)}.`)
   )
   return (
     <ActionDialog
       trigger="اعتماد المطابقة"
       triggerVariant="primary"
+      onOpenChange={(open) => {
+        if (open) setShown(rec)
+      }}
       title="اعتماد مطابقة البنك"
       description={
         <>
           رصيد الكشف{" "}
-          {rec.statement_balance !== null ? (
-            <Amount value={rec.statement_balance} className="font-bold" />
+          {shown.statement_balance !== null ? (
+            <Amount value={shown.statement_balance} className="font-bold" />
           ) : null}{" "}
           في آخر {monthOf(rec)} بلا فرق غير مفسَّر. أي قيد يُرحَّل بعدها على الحساب بتاريخ في هذا الشهر
           أو قبله يعيدها مسودة.

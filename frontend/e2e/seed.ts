@@ -448,7 +448,10 @@ services.confirm(User.objects.get(username=signer[voucher.current_station]), vou
  * بداية المرحلة 9: إيداع في بنك 11104 في آخر الشهر المنتهي، فيصير شهراً مطلوب المطابقة.
  * يعيد الشهر وسنته كما تعرضهما الشاشة.
  */
-export function seedBankMonth(amount: string): { month: number; year: number } {
+export function seedBankMonth(
+  amount: string,
+  description = "رسوم دراسية مودعة"
+): { month: number; year: number } {
   const output = runPython(
     `
 import datetime, json, os
@@ -463,20 +466,22 @@ from vouchers.models import Voucher, VoucherType
 last = time.today().replace(day=1) - datetime.timedelta(days=1)
 code = lambda value: Account.objects.get(code=value).pk
 revenue, fm = User.objects.get(username="e2e_revenue"), User.objects.get(username="e2e_fm")
+description = os.environ["E2E_DESCRIPTION"]
 # يُعاد التجهيز بعد فشل اختبار، فلا يُودَع المبلغ مرتين.
-if not Voucher.objects.filter(description="رسوم دراسية مودعة").exists():
+if not Voucher.objects.filter(description=description).exists():
     voucher = services.create_voucher(revenue, {
-        "type": VoucherType.RECEIPT, "description": "رسوم دراسية مودعة", "cash_account": code("11104"),
+        "type": VoucherType.RECEIPT, "description": description, "cash_account": code("11104"),
         "payment_method": "TRANSFER", "effective_date": last,
         "lines": [{"account": code("41101"), "amount": Decimal(os.environ["E2E_AMOUNT"])}],
     })
-    upload = SimpleUploadedFile("deposit.pdf", b"%PDF-1.4 e2e deposit", content_type="application/pdf")
+    content = f"%PDF-1.4 e2e deposit {description}".encode()
+    upload = SimpleUploadedFile("deposit.pdf", content, content_type="application/pdf")
     services.add_attachment(revenue, voucher.pk, attachments.store(revenue, upload).pk)
     voucher = services.submit(revenue, voucher.pk)
     services.confirm(fm, voucher.pk, version=voucher.version)
 print(json.dumps({"month": last.month, "year": last.year}))
 `,
-    { E2E_AMOUNT: amount }
+    { E2E_AMOUNT: amount, E2E_DESCRIPTION: description }
   )
   return JSON.parse(output.trim().split("\n").at(-1) ?? "{}") as { month: number; year: number }
 }

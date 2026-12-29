@@ -308,8 +308,9 @@ const seenOf = (opening: Opening): Seen => ({
 })
 
 /**
- * `seen` مراجعة القيد الذي كُتبت عليه الصفوف، لا آخر ما قُرئ: `opening` تُعاد قراءته والصفوف باقية،
- * فلو أُرسلت مراجعته لحُفظ القديم فوق الجديد. اختلفتا: يُعرض الفرق ولا حفظ ولا إرسال حتى يُختار.
+ * `seen` القيد الذي كُتبت عليه الصفوف ومراجعته، لا آخر ما قُرئ: `opening` تُعاد قراءته والصفوف
+ * باقية، فلو أُرسلت مراجعته لحُفظ القديم فوق الجديد. ومعرّفه معها: قيد حُذف وأُدخل غيره يحمل الرقم
+ * نفسه. اختلفا: يُعرض الفرق ولا حفظ ولا إرسال حتى يُختار.
  */
 function OpeningEditor({ opening }: { opening: Opening }) {
   const offline = useOfflineReason()
@@ -335,7 +336,9 @@ function OpeningEditor({ opening }: { opening: Opening }) {
     moved &&
     sent !== null &&
     sent.signature === theirs.read.signature &&
-    (sent.on.id === null ? seen.id === null : now.revision === sent.on.revision + 1)
+    (sent.on.id === null
+      ? seen.id === null
+      : now.id === sent.on.id && now.revision === sent.on.revision + 1)
   if (ours) {
     setSeen(now)
     setSavedSignature(theirs.read.signature)
@@ -367,7 +370,11 @@ function OpeningEditor({ opening }: { opening: Opening }) {
     inTurn(async () => {
       const on = latest.current
       setSent({ signature: shot.signature, on })
-      const reply = await voucherApi.saveOpening({ ...shot.body, revision: on.revision })
+      const reply = await voucherApi.saveOpening({
+        ...shot.body,
+        voucher: on.id,
+        revision: on.revision,
+      })
       replies.saved(reply)
       accept(seenOf(reply))
       setSavedSignature(shot.signature)

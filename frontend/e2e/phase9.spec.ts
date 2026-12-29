@@ -175,6 +175,24 @@ test("test_R41_a_finished_month_is_reconciled_with_its_charge_and_approved", asy
   await expect(page.getByText("بلا فرق")).toBeVisible()
   await fm.goto(rec)
   await button(fm, "اعتماد المطابقة").click()
+  // إيداع رُحّل بتاريخ في الشهر والمربع مفتوح: الفرق ما زال صفراً، لكن السطر المعلَّق لم يُرَ.
+  seedBankMonth("700", "إيداع متأخر لم يُرَ")
+  await button(dialog(fm), "أعتمد المطابقة").click()
+  await expect(dialog(fm).getByText(/رُحّل قيد على الحساب بعد أن فتحت المطابقة/)).toBeVisible()
+  // قُرئت المطابقة من جديد خلف المربع، والضغطة الثانية لا تعتمد ما لم يُعرض.
+  const unseen = fm.getByRole("checkbox", {
+    name: "ظهر في الكشف: إيداع متأخر لم يُرَ",
+    includeHidden: true,
+  })
+  await expect(unseen).toHaveCount(1)
+  const second = fm.waitForResponse((reply) => reply.url().endsWith("/approve/"))
+  await button(dialog(fm), "أعتمد المطابقة").click()
+  expect((await second).status()).toBe(409)
+  await review(fm, "phase9-reconciliation-unseen-line")
+  await button(dialog(fm), "إلغاء").click()
+  await expect(unseen).toBeVisible()
+  await expect(fm.getByText("بلا فرق")).toBeVisible()
+  await button(fm, "اعتماد المطابقة").click()
   await button(dialog(fm), "أعتمد المطابقة").click()
   await expect(fm.getByText(/اعتُمدت مطابقة/)).toBeVisible()
   await review(fm, "phase9-reconciliation-approved")

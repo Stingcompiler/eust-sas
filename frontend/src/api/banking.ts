@@ -44,11 +44,12 @@ export const bankingApi = {
     apiRequest<Reconciliation>("/api/banking/reconciliations/", { method: "POST", body }),
   update: (id: number, body: ReconciliationWrite) =>
     apiRequest<Reconciliation>(`/api/banking/reconciliations/${id}/`, { method: "PUT", body }),
-  approve: (id: number, version: number) =>
+  /** ما عُرض على المعتمِد: نسخة المطابقة وبصمة سطورها. تغيّر أحدهما بعد العرض: يُرفض (409). */
+  approve: (id: number, shown: Schemas["ReconciliationVersionRequest"]) =>
     postOnce<Reconciliation>(
       `reconciliation:${id}`,
       `/api/banking/reconciliations/${id}/approve/`,
-      { version }
+      shown
     ),
 }
 

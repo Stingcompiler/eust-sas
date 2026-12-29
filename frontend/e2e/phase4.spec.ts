@@ -52,6 +52,57 @@ async function typeLine(page: Page, code: string, amount: string, no = 1) {
   await line(page, "الإجمالي", no).fill(amount)
 }
 
+// قبل اختبار المعالج: يبدأ بلا قيد وينتهي بلا قيد.
+test("test_R48_opening_balances_deleted_and_entered_again_elsewhere_are_not_saved_over", async ({
+  browser,
+}) => {
+  const revisions: number[] = []
+  const enter = async (on: Page, amount: string, shown: string) => {
+    await line(on, "الحساب", 1).fill("11104")
+    await on.keyboard.press("Enter")
+    await line(on, "الرصيد", 1).fill(amount)
+    const saved = on.waitForResponse((reply) => reply.request().method() === "PUT")
+    await button(on, "حفظ الأرصدة").click()
+    const body = (await (await saved).json()) as { voucher: { id: number; revision: number } }
+    revisions.push(body.voucher.revision)
+    await expect(on.getByText(shown).first()).toBeVisible()
+    return body.voucher.id
+  }
+  const remove = async (on: Page, id: number) => {
+    await on.goto(`/vouchers/view/?id=${id}`)
+    await button(on, "حذف المسودة").click()
+    await dialog(on).getByRole("button", { name: "حذف المسودة نهائياً" }).click()
+    await expect(on).not.toHaveURL(/vouchers\/view/)
+  }
+
+  const page = await open(browser, FM, "/setup/")
+  const first = await enter(page, "1000", "1,000.00")
+  const other = await open(browser, FM, "/vouchers/")
+  await remove(other, first)
+  await other.goto("/setup/")
+  const second = await enter(other, "9000", "9,000.00")
+  // القيد الجديد يحمل رقم مراجعة المحذوف: لا يميّزه إلا معرّفه.
+  expect(second).not.toBe(first)
+  expect(revisions[1]).toBe(revisions[0])
+
+  // الأولى ما زالت على القيد المحذوف: حفظها لا يمحو 9,000، ويُعرض الفرق.
+  await line(page, "الرصيد", 1).fill("1500")
+  await button(page, "حفظ الأرصدة").click()
+  const conflict = page.getByRole("region", { name: "عُدّلت المسودة من نافذة أخرى" })
+  await expect(conflict.getByRole("row", { name: /السطر 1: الرصيد/ })).toContainText(
+    /1,500\.00\s*9,000\.00/
+  )
+  await other.reload()
+  await expect(line(other, "الرصيد", 1)).toHaveValue("9,000.00")
+
+  // بعد أن رأت الفرق تحفظ على القيد القائم.
+  await button(page, "إبقاء ما كتبته هنا").click()
+  await button(page, "حفظ الأرصدة").click()
+  await expect(page.getByText("1,500.00").first()).toBeVisible()
+  await expect(conflict).toHaveCount(0)
+  await remove(other, second)
+})
+
 test("wizard step 3: opening balances are entered, submitted, and confirmed by the auditor", async ({
   browser,
 }) => {
