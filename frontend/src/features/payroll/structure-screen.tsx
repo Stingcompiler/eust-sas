@@ -2,8 +2,8 @@
 
 import * as React from "react"
 
-import { useStructure, useStructureHistory, type Structure, type StructureRow } from "@/api/payroll"
-import { Amount, Code, MonthText } from "@/components/amount"
+import { useStructure, useStructureHistory, type Structure } from "@/api/payroll"
+import { Amount, MonthText } from "@/components/amount"
 import { rowsOf } from "@/components/data-table"
 import { PageHeader } from "@/components/page"
 import { QueryState } from "@/components/query-state"
@@ -14,6 +14,7 @@ import { PayRequests, PayState, SendPay } from "@/features/payroll/pay-requests"
 import {
   CategoryFilter,
   EmployeeName,
+  PayLines,
   StructureChanges,
   td,
   tdEnd,
@@ -22,15 +23,13 @@ import {
   type CategoryChoice,
 } from "@/features/payroll/shared"
 
-const savedAmount = (row: StructureRow, component: number): string | null =>
-  row.lines.find((line) => line.component.id === component)?.amount ?? null
-
 function StructureTable({ structure }: { structure: Structure }) {
   const [category, setCategory] = React.useState<CategoryChoice>("ALL")
   if (structure.rows.length === 0) {
     return <EmptyState title="لا أسماء نشطة بعد">يسجّلها معدّ الرواتب في شاشة العاملين.</EmptyState>
   }
   const rows = structure.rows.filter((row) => category === "ALL" || row.category === category)
+  const groups = structure.rows[0]?.groups ?? []
   return (
     <div className="flex flex-col gap-4">
       <CategoryFilter value={category} onChange={setCategory} />
@@ -45,9 +44,9 @@ function StructureTable({ structure }: { structure: Structure }) {
               <th scope="col" className={th}>
                 الدرجة
               </th>
-              {structure.components.map((component) => (
-                <th key={component.id} scope="col" className={thEnd}>
-                  {component.name}
+              {groups.map((group) => (
+                <th key={group.kind} scope="col" className={thEnd}>
+                  {group.label}
                 </th>
               ))}
               <th scope="col" className={thEnd}>
@@ -66,27 +65,21 @@ function StructureTable({ structure }: { structure: Structure }) {
               >
                 <th scope="row" className={`${td} text-start font-regular`}>
                   <EmployeeName employee={row.employee} />
+                  <PayLines lines={row.lines} />
                 </th>
                 <td className={td}>
                   <span className="flex flex-col">
                     <span>{row.grade_name || "بلا درجة"}</span>
                     <span className="text-text-muted">
-                      {row.category_label} · <Code>{row.salary_account}</Code>
+                      {row.admin_position_name || row.category_label} · {row.family_status_label}
                     </span>
                   </span>
                 </td>
-                {structure.components.map((component) => {
-                  const saved = savedAmount(row, component.id)
-                  return (
-                    <td key={component.id} className={tdEnd}>
-                      {saved ? (
-                        <Amount value={saved} />
-                      ) : (
-                        <span className="text-text-muted">—</span>
-                      )}
-                    </td>
-                  )
-                })}
+                {row.groups.map((group) => (
+                  <td key={group.kind} className={tdEnd}>
+                    <Amount value={group.amount} />
+                  </td>
+                ))}
                 <td className={`${tdEnd} font-semibold`}>
                   <Amount value={row.total} />
                 </td>
@@ -102,7 +95,7 @@ function StructureTable({ structure }: { structure: Structure }) {
               <tr className="border-t-2 border-border-strong font-bold">
                 <th
                   scope="row"
-                  colSpan={2 + structure.components.length}
+                  colSpan={2 + groups.length}
                   className={`${td} text-start font-bold`}
                 >
                   مجموع الهيكل الشهري
@@ -159,8 +152,8 @@ function History() {
 }
 
 /**
- * الهيكل الراتبي (الشاشة 6، القالب و): ما ينتظر الوكيل، وما لم يُرسل، والساري هذا الشهر، وتاريخه كله.
- * المبالغ من الدرجات: يُرسلها معدّ الرواتب، ويعتمدها الوكيل أو يُرجعها (R30).
+ * الهيكل الراتبي (الشاشة 6، القالب و): ما ينتظر المدير المالي، وما لم يُرسل، والساري هذا الشهر، وتاريخه كله.
+ * المبالغ من الدرجات: يُرسلها معدّ الرواتب، ويعتمدها المدير المالي أو يُرجعها (R30). وبدلاتها بقراره.
  */
 export function StructureScreen() {
   const query = useStructure()
@@ -193,12 +186,14 @@ export function StructureScreen() {
         }
       />
       <div className="flex flex-1 flex-col gap-5">
-        {sent ? <InlineMessage tone="success">أُرسلت المرتبات إلى الوكيل.</InlineMessage> : null}
+        {sent ? (
+          <InlineMessage tone="success">أُرسلت المرتبات إلى المدير المالي.</InlineMessage>
+        ) : null}
         <PayRequests structure={structure} />
         {structure.can_prepare ? (
           <SendPay structure={structure} onSent={() => setSent(true)} />
         ) : null}
-        <Card title="المكوّنات الشهرية">
+        <Card title="المرتبات الشهرية">
           <StructureTable structure={structure} />
         </Card>
         <Card title="تغييرات الهيكل منذ آخر كشف">

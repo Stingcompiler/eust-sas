@@ -1,4 +1,4 @@
-"""السؤال 293: التصنيف والدرجات ومبالغها، ومن الدرجة إلى المرتب باعتماد الوكيل."""
+"""السؤال 293: التصنيف والدرجات ومبالغها، ومن الدرجة إلى المرتب باعتماد المدير المالي."""
 
 import io
 from decimal import Decimal
@@ -144,11 +144,11 @@ def test_q293_one_request_carries_everyone_of_the_grade_with_the_same_amounts(of
     assert set(_states(office).values()) == {"DIFFERS"}
     request = send(office, first, second)
     assert set(_states(office).values()) == {"PENDING"}
-    assert Notification.objects.filter(user=office.vice, kind="PAY_REQUESTED").exists()
+    assert Notification.objects.filter(user=office.fm, kind="PAY_REQUESTED").exists()
     # ما ينتظر لا يُرسل ثانية.
     with refused("PAY_NOT_SENDABLE", 409):
         send(office, first)
-    pay_requests.approve(office.vice, request.pk)
+    pay_requests.approve(office.fm, request.pk)
     assert set(_states(office).values()) == {"MATCHED"}
     run = new_run(office)
     assert {line.gross for line in run.lines.all()} == {D("35000")}
@@ -156,16 +156,15 @@ def test_q293_one_request_carries_everyone_of_the_grade_with_the_same_amounts(of
 
 
 def test_q293_new_grade_amounts_reach_nobody_before_approval(pair):
-    set_grade(pair, pair.sara.grade, BASIC=90000)
+    set_grade(pair, pair.sara.grade, BASIC=90000, ALLOWANCE=20000)
     run = new_run(pair)
     assert run.lines.get(employee=pair.sara).gross == D("80000")
     assert not present.run_detail(pair.payroll, run)["stale"]
-    pay_requests.approve(pair.vice, send(pair, pair.sara).pk)
-    # بالاعتماد يصير الكشف قديماً، ويدخله الجديد عند إعادة توليده. والبدل انتهى مع درجتها.
+    pay_requests.approve(pair.fm, send(pair, pair.sara).pk)
+    # بالاعتماد يصير الكشف قديماً، ويدخله الجديد عند إعادة توليده.
     assert present.run_detail(pair.payroll, run)["stale"]
-    [entry, ended] = staff.change_rows(StructureChange.objects.first())
+    [entry] = staff.change_rows(StructureChange.objects.first())
     assert (entry["before"], entry["after"]) == (D("60000"), D("90000"))
-    assert (ended["before"], ended["after"]) == (D("20000"), D("0"))
 
 
 def test_q293_a_promotion_changes_the_salary_only_with_its_request(pair):
@@ -184,7 +183,7 @@ def test_q293_a_promotion_changes_the_salary_only_with_its_request(pair):
     body = present.pay_request(request)
     [row] = body["people"]
     assert (row["before"], row["after"], row["difference"]) == (D("80000"), D("90000"), D("10000"))
-    change_ = pay_requests.approve(pair.vice, request.pk)
+    change_ = pay_requests.approve(pair.fm, request.pk)
     # ما لم يتغير من المكوّنات لا سطر له في القرار.
     assert [line.component.code for line in change_.lines.all()] == ["BASIC"]
     assert new_run(pair).lines.get(employee=pair.sara).gross == D("80000")
@@ -196,10 +195,10 @@ def test_q293_what_changed_after_sending_is_not_approved(pair):
     set_grade(pair, pair.sara.grade, BASIC=99000, ALLOWANCE=20000)
     assert present.pay_request(request)["stale"]
     with refused("PAY_REQUEST_STALE", 409):
-        pay_requests.approve(pair.vice, request.pk)
+        pay_requests.approve(pair.fm, request.pk)
     with refused("RETURN_REASON_REQUIRED"):
-        pay_requests.send_back(pair.vice, request.pk, " ")
-    pay_requests.send_back(pair.vice, request.pk, "تغيّرت مبالغ الدرجة")
+        pay_requests.send_back(pair.fm, request.pk, " ")
+    pay_requests.send_back(pair.fm, request.pk, "تغيّرت مبالغ الدرجة")
     # سببه يبقى ظاهراً حتى يُرسل غيره.
     assert [row.status for row in pay_requests.shown()] == [PayRequestStatus.RETURNED]
     again = send(pair, pair.sara)
@@ -295,7 +294,11 @@ def test_q293_excel_and_report_carry_the_category_and_its_totals(pair):
 def test_q293_grades_are_read_by_who_reads_salaries(pair, who):
     body = client_for(getattr(pair, who)).get("/api/payroll/grades/").json()
     assert body["can_edit"] is (who == "payroll")
-    assert {row["total"] for row in body["rows"]} == {"150000.00", "80000.00"}
+    totals = [{part["kind"]: part["amount"] for part in row["groups"]} for row in body["rows"]]
+    assert {row["BASIC"] for row in totals} == {"100000.00", "60000.00"}
+    assert {row["ALLOWANCE"] for row in totals} == {"50000.00", "20000.00"}
+    # معدّ الرواتب لا يكتب بدلاً.
+    assert "ALLOWANCE" not in {row["kind"] for row in body["components"]}
     assert {row["holders"] for row in body["rows"]} == {1}
 
 
@@ -318,8 +321,9 @@ def test_q293_the_clerk_makes_a_grade_and_a_name_through_the_api(office):
     )
     assert made.status_code == 201, made.content
     [grade] = made.json()["rows"]
-    assert (grade["total"], grade["revision"]) == ("500000.00", 1)
+    assert (grade["groups"][0]["amount"], grade["revision"]) == ("500000.00", 1)
     person = {"staff_no": "7", "name": "اسم جديد", "hire_date": str(month())}
+    person |= {"family_status": "MARRIED", "admin_position": None}
     assert send_json("post", "/api/payroll/employees/", person).status_code == 400
     person |= {"category": "FACULTY", "grade": grade["id"]}
     saved = send_json("post", "/api/payroll/employees/", person)
@@ -331,5 +335,5 @@ def test_q293_the_clerk_makes_a_grade_and_a_name_through_the_api(office):
     old = {**grade, "revision": 9, "amounts": []}
     url = f"/api/payroll/grades/{grade['id']}/"
     assert send_json("put", url, old).status_code == 409
-    assert send_json("put", url, {**old, "revision": 1}).json()["rows"][0]["total"] == "0.00"
+    assert send_json("put", url, {**old, "revision": 1}).json()["rows"][0]["amounts"] == []
     change(office, Employee.objects.get(staff_no="7"), BASIC=1)

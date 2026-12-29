@@ -3,7 +3,13 @@
 import * as React from "react"
 import Link from "next/link"
 
-import { useInsurance, useRunPrint, type Insurance, type PayrollPrint } from "@/api/payroll"
+import {
+  useInsurance,
+  useRunPrint,
+  type Insurance,
+  type PayrollColumn,
+  type PayrollPrint,
+} from "@/api/payroll"
 import { Amount, Code, DateText, DateTimeText } from "@/components/amount"
 import { stationName, stationTask } from "@/components/approval-path"
 import { PrintOrg } from "@/components/org-logo"
@@ -52,13 +58,13 @@ function Missing({
   )
 }
 
-/** جدول الكشف: عمود لكل مكوّن ولكل استقطاع كما كوّنها الخادم. */
+/** جدول الكشف: عمود لكل مجموعة بنود ولكل استقطاع كما كوّنها الخادم. البنود نفسها في جدول تفصيلها. */
 function RunTable({ run }: { run: PayrollPrint["run"] }) {
-  const { earning_columns: earnings, deduction_columns: deductions, totals } = run
+  const { kind_columns: earnings, deduction_columns: deductions, totals } = run
   const whole = allWhole([
     ...run.employees.flatMap((row) => [row.net, row.gross, row.deductions]),
     ...run.employees.flatMap((row) =>
-      [...row.earnings_by_component, ...row.deductions_by_kind].map((cell) => cell.amount)
+      [...row.earnings_by_kind, ...row.deductions_by_kind].map((cell) => cell.amount)
     ),
   ])
   const figure = (value: string | undefined) =>
@@ -106,7 +112,7 @@ function RunTable({ run }: { run: PayrollPrint["run"] }) {
                 </th>
                 {earnings.map((column) => (
                   <td key={column.key} className={tdEnd}>
-                    {figure(amountOf(row.earnings_by_component, column.key))}
+                    {figure(amountOf(row.earnings_by_kind, column.key))}
                   </td>
                 ))}
                 <td className={`${tdEnd} font-semibold`}>{figure(row.gross)}</td>
@@ -125,7 +131,7 @@ function RunTable({ run }: { run: PayrollPrint["run"] }) {
                 </th>
                 {earnings.map((column) => (
                   <td key={column.key} className={tdEnd}>
-                    {figure(amountOf(group.earning_columns, column.key))}
+                    {figure(amountOf(group.kind_columns, column.key))}
                   </td>
                 ))}
                 <td className={tdEnd}>{figure(group.totals.gross)}</td>
@@ -157,6 +163,77 @@ function RunTable({ run }: { run: PayrollPrint["run"] }) {
               </td>
             ))}
             <td className={tdEnd}>{figure(totals.net)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+/** بنود مجموعة واحدة لكل موظف. مجموعة من بند واحد عمودها في جدول الكشف يكفي. */
+function ItemsTable({
+  run,
+  columns,
+  title,
+}: {
+  run: PayrollPrint["run"]
+  columns: PayrollColumn[]
+  title: string
+}) {
+  const keys = new Set(columns.map((column) => column.key))
+  const people = run.employees.filter((row) =>
+    row.earnings_by_component.some((cell) => keys.has(cell.key))
+  )
+  const whole = allWhole(
+    people.flatMap((row) => row.earnings_by_component.map((cell) => cell.amount))
+  )
+  return (
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full table-wide border-collapse text-sm">
+        <caption className="sr-only">{title}</caption>
+        <thead>
+          <tr className="bg-surface-alt text-text-muted">
+            <th scope="col" className={th}>
+              الموظف
+            </th>
+            {columns.map((column) => (
+              <th key={column.key} scope="col" className="px-3 py-2 text-end font-semibold">
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((row) => (
+            <tr key={row.employee.id} className="break-inside-avoid border-b border-border">
+              <th scope="row" className={`${td} text-start font-regular`}>
+                <EmployeeName employee={row.employee} grade={row.grade_name} />
+              </th>
+              {columns.map((column) => {
+                const value = amountOf(row.earnings_by_component, column.key)
+                return (
+                  <td key={column.key} className={tdEnd}>
+                    {value === undefined ? (
+                      <span className="text-text-muted">—</span>
+                    ) : (
+                      <Amount value={value} decimals={!whole} />
+                    )}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot className="print:table-row-group">
+          <tr className="border-t-2 border-border-strong font-bold">
+            <th scope="row" className={`${td} text-start`}>
+              المجموع
+            </th>
+            {columns.map((column) => (
+              <td key={column.key} className={tdEnd}>
+                <Amount value={column.amount} decimals={!whole} />
+              </td>
+            ))}
           </tr>
         </tfoot>
       </table>
@@ -223,7 +300,19 @@ export function PayrollPrintScreen() {
       <Card title="تفصيل الكشف">
         <RunTable run={run} />
       </Card>
-      <section aria-label="التوقيعات" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {run.kind_columns.map((kind) => {
+        const columns = run.earning_columns.filter((column) => column.kind === kind.key)
+        const title = `بنود ${kind.label}`
+        return columns.length > 1 ? (
+          <Card key={kind.key} title={title}>
+            <ItemsTable run={run} columns={columns} title={title} />
+          </Card>
+        ) : null
+      })}
+      <section
+        aria-label="التوقيعات"
+        className="grid break-inside-avoid grid-cols-2 gap-3 md:grid-cols-4"
+      >
         {voucher.route.map((station, index) => (
           <div
             key={station.station}

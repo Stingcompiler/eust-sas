@@ -225,7 +225,7 @@ def payroll(user: User, p: dict) -> Report:
         return Report(prompt=_NO_RUN)
     run = reading.run_for(user, int(p["run"]))
     body = present.run_detail(user, run)
-    earnings, deductions = body["earning_columns"], body["deduction_columns"]
+    earnings, deductions = body["kind_columns"], body["deduction_columns"]
     staff_no, name = Column("staff_no", "الرقم الوظيفي", Kind.CODE), Column("name", "الموظف")
     table = Table(
         "payroll",
@@ -269,7 +269,7 @@ def payroll(user: User, p: dict) -> Report:
                 **who,
                 "category": person["category_label"],
                 "grade": person["grade_name"],
-                **parts("e", earnings, person["earnings_by_component"]),
+                **parts("e", earnings, person["earnings_by_kind"]),
                 "gross": person["gross"],
                 **parts("d", deductions, person["deductions_by_kind"]),
                 "deductions": person["deductions"],

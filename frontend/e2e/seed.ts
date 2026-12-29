@@ -317,7 +317,7 @@ if not FiscalYear.objects.filter(year=time.today().year + 1).exists():
 `)
 }
 
-/** الموظف هاشم الأمين بدرجته، سجّله معدّ الرواتب. ومع `structure` مرتبه معتمد من الوكيل: 40,000. */
+/** الموظف هاشم الأمين بدرجته، سجّله معدّ الرواتب. ومع `structure` مرتبه معتمد من المدير المالي: 40,000. */
 export function seedEmployee({ structure = false } = {}): void {
   runPython(
     `
@@ -336,7 +336,7 @@ grade = Grade.objects.filter(name="السابعة").first() or grades.save_grade
     category="STAFF",
     name="السابعة",
     position=7,
-    amounts=[{"component": SalaryComponent.objects.get(kind="BASIC").pk, "amount": Decimal("40000")}],
+    amounts=[{"component": SalaryComponent.objects.get(code="BASIC").pk, "amount": Decimal("40000")}],
 )
 hashim = Employee.objects.filter(staff_no="E2E-1").first() or staff.create_employee(
     clerk,
@@ -355,7 +355,7 @@ if os.environ["E2E_STRUCTURE"] == "1" and not StructureLine.objects.filter(emplo
         decision_ref="ق/1",
         attachment_id=attachments.store(clerk, upload).pk,
     )
-    pay_requests.approve(who["e2e_vice"], request.pk)
+    pay_requests.approve(who["e2e_fm"], request.pk)
 `,
     { E2E_STRUCTURE: structure ? "1" : "0" }
   )

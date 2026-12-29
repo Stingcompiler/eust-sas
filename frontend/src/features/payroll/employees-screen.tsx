@@ -9,12 +9,14 @@ import {
   usePayrollMutation,
   type Employee,
   type Employees,
+  type FamilyStatus,
   type GradeOption,
+  type PositionOption,
   type StaffCategory,
 } from "@/api/payroll"
 import { ActionDialog } from "@/components/action-dialog"
 import { Code, DateText } from "@/components/amount"
-import { DataTable, onePage, type Column } from "@/components/data-table"
+import { DataTable, onePage, TwoLine, type Column } from "@/components/data-table"
 import { PageHeader } from "@/components/page"
 import { useOfflineReason } from "@/components/shell/connection"
 import { DateInput } from "@/components/typed-inputs"
@@ -28,6 +30,7 @@ import {
   CATEGORIES,
   CategoryFilter,
   EmployeeName,
+  FAMILY,
   type CategoryChoice,
 } from "@/features/payroll/shared"
 import { PayeePicker } from "@/features/vouchers/line-table"
@@ -40,6 +43,8 @@ type Draft = {
   staff_no: string
   category: "" | StaffCategory
   grade: string
+  family: "" | FamilyStatus
+  position: string
   hired: string
   account: string
 }
@@ -51,12 +56,14 @@ function EmployeeFields({
   draft,
   accounts,
   grades,
+  positions,
   errors,
   onChange,
 }: {
   draft: Draft
   accounts: Employees["salary_accounts"]
   grades: GradeOption[]
+  positions: PositionOption[]
   errors: Record<string, string[]>
   onChange: (patch: Partial<Draft>) => void
 }) {
@@ -64,6 +71,7 @@ function EmployeeFields({
   const options = grades.filter(
     (row) => row.category === draft.category && (row.is_active || String(row.id) === draft.grade)
   )
+  const held = positions.filter((row) => row.is_active || String(row.id) === draft.position)
   const badDate = draft.hired.trim() !== "" && !parseDate(draft.hired)
   return (
     <>
@@ -109,7 +117,7 @@ function EmployeeFields({
             ? "اختر التصنيف أولاً، فتظهر درجاته."
             : options.length === 0
               ? "لا درجات لهذا التصنيف بعد. أضفها من شاشة الدرجات."
-              : "منها مرتبه الشهري، ولا يسري حتى يعتمده الوكيل."
+              : "منها مرتبه الشهري، ولا يسري حتى يعتمده المدير المالي."
         }
       >
         {(props) => (
@@ -129,6 +137,53 @@ function EmployeeFields({
           </Select>
         )}
       </Field>
+      <Field
+        label="الحالة الاجتماعية"
+        error={errors.family_status?.[0]}
+        hint="منها علاوتا الزواج والأبناء والبديل النقدي."
+      >
+        {(props) => (
+          <Select
+            {...props}
+            required
+            value={draft.family}
+            onChange={(event) =>
+              onChange({
+                family: FAMILY.find((row) => row.value === event.target.value)?.value ?? "",
+              })
+            }
+          >
+            <option value="">اختر الحالة</option>
+            {FAMILY.map((row) => (
+              <option key={row.value} value={row.value}>
+                {row.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {held.length > 0 ? (
+        <Field
+          label="الوظيفة الإدارية"
+          error={errors.admin_position?.[0]}
+          hint="لمن يشغلها بدل أعباء شهري."
+        >
+          {(props) => (
+            <Select
+              {...props}
+              value={draft.position}
+              onChange={(event) => onChange({ position: event.target.value })}
+            >
+              <option value="">بلا وظيفة إدارية</option>
+              {held.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       <Field
         label="تاريخ التعيين"
         error={errors.hire_date?.[0] ?? (badDate ? "اكتب التاريخ بصيغة يوم/شهر/سنة." : undefined)}
@@ -168,6 +223,9 @@ function EmployeeFields({
 const bodyOf = (draft: Draft) => ({
   staff_no: draft.staff_no.trim(),
   grade: parseInteger(draft.grade),
+  // الزر معطَّل حتى تُختار الحالة.
+  family_status: draft.family || ("SINGLE" as const),
+  admin_position: parseInteger(draft.position),
   hire_date: parseDate(draft.hired) ?? "",
   salary_account: parseInteger(draft.account),
 })
@@ -181,14 +239,18 @@ function similarNames(error: unknown): { id: number; name: string }[] {
 function AddEmployee({
   accounts,
   grades,
+  positions,
 }: {
   accounts: Employees["salary_accounts"]
   grades: GradeOption[]
+  positions: PositionOption[]
 }) {
   const empty: Draft = {
     staff_no: "",
     category: "",
     grade: "",
+    family: "",
+    position: "",
     hired: "",
     account: String(accounts[0]?.id ?? ""),
   }
@@ -220,13 +282,14 @@ function AddEmployee({
       trigger="اسم جديد"
       triggerVariant="primary"
       title="اسم جديد"
-      description="موظف أو عضو هيئة تدريس بدرجته. مرتبه من مبالغ الدرجة، ويسري باعتماد الوكيل."
+      description="موظف أو عضو هيئة تدريس بدرجته. مرتبه من مبالغ الدرجة، ويسري باعتماد المدير المالي."
       confirmLabel="إضافة الاسم"
       mutation={create}
       canSubmit={
         (payee !== null || name.trim() !== "") &&
         draft.staff_no.trim() !== "" &&
         draft.grade !== "" &&
+        draft.family !== "" &&
         parseDate(draft.hired) !== null &&
         (similar.length === 0 || different)
       }
@@ -263,6 +326,7 @@ function AddEmployee({
         draft={draft}
         accounts={accounts}
         grades={grades}
+        positions={positions}
         errors={errors}
         onChange={(patch) => {
           // رفض الاسم المتشابه يبقى معروضاً حتى يُبت فيه.
@@ -301,16 +365,20 @@ function EditEmployee({
   employee,
   accounts,
   grades,
+  positions,
 }: {
   employee: Employee
   accounts: Employees["salary_accounts"]
   grades: GradeOption[]
+  positions: PositionOption[]
 }) {
   const offline = useOfflineReason()
   const [draft, setDraft] = React.useState<Draft>({
     staff_no: employee.staff_no,
     category: employee.category,
     grade: employee.grade === null ? "" : String(employee.grade),
+    family: employee.family_status,
+    position: employee.admin_position === null ? "" : String(employee.admin_position),
     hired: formatDate(employee.hire_date),
     account: String(employee.salary_account.id),
   })
@@ -342,6 +410,7 @@ function EditEmployee({
         draft={draft}
         accounts={accounts}
         grades={grades}
+        positions={positions}
         errors={fieldErrors(save.error)}
         onChange={(patch) => {
           save.reset()
@@ -366,6 +435,7 @@ function EditEmployee({
             disabled={
               draft.staff_no.trim() === "" ||
               parseDate(draft.hired) === null ||
+              draft.family === "" ||
               (draft.category !== "" && draft.grade === "")
             }
           >
@@ -380,7 +450,12 @@ function EditEmployee({
 const columns: Column<Employee>[] = [
   { key: "name", header: "الموظف", cell: (row) => <EmployeeName employee={row} /> },
   { key: "category", header: "التصنيف", cell: (row) => row.category_label },
-  { key: "grade", header: "الدرجة", cell: (row) => row.grade_name },
+  {
+    key: "grade",
+    header: "الدرجة",
+    cell: (row) => <TwoLine title={row.grade_name} sub={row.admin_position_name || undefined} />,
+  },
+  { key: "family", header: "الحالة الاجتماعية", cell: (row) => row.family_status_label },
   { key: "hired", header: "تاريخ التعيين", cell: (row) => <DateText value={row.hire_date} /> },
   {
     key: "account",
@@ -412,6 +487,7 @@ export function EmployeesScreen() {
   const edits = query.data?.can_edit ?? false
   const accounts = query.data?.salary_accounts ?? []
   const grades = query.data?.grades ?? []
+  const positions = query.data?.positions ?? []
   const [category, setCategory] = React.useState<CategoryChoice>("ALL")
   const rows = query.data?.rows.filter((row) => category === "ALL" || row.category === category)
   return (
@@ -419,7 +495,9 @@ export function EmployeesScreen() {
       <PageHeader
         title="العاملون"
         description="الموظفون وهيئة التدريس بدرجاتهم. مرتباتهم في الهيكل الراتبي."
-        actions={edits ? <AddEmployee accounts={accounts} grades={grades} /> : null}
+        actions={
+          edits ? <AddEmployee accounts={accounts} grades={grades} positions={positions} /> : null
+        }
       />
       <ListWithPanel
         list={
@@ -457,7 +535,12 @@ export function EmployeesScreen() {
           current ? (
             <Card key={current.id} title={current.name}>
               {edits ? (
-                <EditEmployee employee={current} accounts={accounts} grades={grades} />
+                <EditEmployee
+                  employee={current}
+                  accounts={accounts}
+                  grades={grades}
+                  positions={positions}
+                />
               ) : (
                 <dl className="flex flex-col gap-4">
                   <Detail label="الرقم الوظيفي">
@@ -465,6 +548,10 @@ export function EmployeesScreen() {
                   </Detail>
                   <Detail label="التصنيف">{current.category_label}</Detail>
                   {current.grade_name ? <Detail label="الدرجة">{current.grade_name}</Detail> : null}
+                  <Detail label="الحالة الاجتماعية">{current.family_status_label}</Detail>
+                  {current.admin_position_name ? (
+                    <Detail label="الوظيفة الإدارية">{current.admin_position_name}</Detail>
+                  ) : null}
                   <Detail label="تاريخ التعيين">
                     <DateText value={current.hire_date} />
                   </Detail>

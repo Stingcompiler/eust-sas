@@ -693,6 +693,206 @@
         ],
         "type": "object"
       },
+      "AllowanceAmountRequest": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "component": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "grade": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "component",
+          "grade"
+        ],
+        "type": "object"
+      },
+      "AllowanceAmountsRequest": {
+        "description": "ما يتغير وحده، وما لم يُذكر يبقى.",
+        "properties": {
+          "cash_substitute": {
+            "type": "boolean"
+          },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/AllowanceAmountRequest"
+            },
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionAmountRequest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cash_substitute",
+          "grades",
+          "positions"
+        ],
+        "type": "object"
+      },
+      "AllowanceDecisionRequest": {
+        "description": "ما يتغير وحده، وما لم يُذكر يبقى.",
+        "properties": {
+          "attachment": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "cash_substitute": {
+            "type": "boolean"
+          },
+          "decision_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date",
+            "type": "string"
+          },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/AllowanceAmountRequest"
+            },
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionAmountRequest"
+            },
+            "type": "array"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "cash_substitute",
+          "decision_ref",
+          "effective_from",
+          "grades",
+          "positions",
+          "version"
+        ],
+        "type": "object"
+      },
+      "AllowanceEffect": {
+        "properties": {
+          "difference": {
+            "type": "string"
+          },
+          "employees": {
+            "type": "integer"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "difference",
+          "employees",
+          "left_out"
+        ],
+        "type": "object"
+      },
+      "AllowanceGrade": {
+        "properties": {
+          "amounts": {
+            "items": {
+              "$ref": "#/components/schemas/GradeAmount"
+            },
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/CategoryEnum"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amounts",
+          "category",
+          "id",
+          "is_active",
+          "name"
+        ],
+        "type": "object"
+      },
+      "Allowances": {
+        "properties": {
+          "can_edit": {
+            "type": "boolean"
+          },
+          "cash_substitute": {
+            "type": "boolean"
+          },
+          "earliest_month": {
+            "format": "date",
+            "type": "string"
+          },
+          "grades": {
+            "items": {
+              "$ref": "#/components/schemas/AllowanceGrade"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SalaryItem"
+            },
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "type": "array"
+          },
+          "request_waiting": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_edit",
+          "cash_substitute",
+          "earliest_month",
+          "grades",
+          "items",
+          "positions",
+          "request_waiting",
+          "version"
+        ],
+        "type": "object"
+      },
       "ApproveRequest": {
         "properties": {
           "paper_signed_on": {
@@ -3016,19 +3216,33 @@
       },
       "Component": {
         "properties": {
+          "amount_source": {
+            "$ref": "#/components/schemas/SalaryAmountSourceEnum"
+          },
           "code": {
             "readOnly": true,
             "type": "string"
           },
+          "entitled": {
+            "$ref": "#/components/schemas/SalaryEntitledEnum"
+          },
           "id": {
             "readOnly": true,
             "type": "integer"
+          },
+          "in_cash_base": {
+            "readOnly": true,
+            "type": "boolean"
           },
           "in_insurance_base": {
             "readOnly": true,
             "type": "boolean"
           },
           "in_tax_base": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "is_active": {
             "readOnly": true,
             "type": "boolean"
           },
@@ -3041,10 +3255,14 @@
           }
         },
         "required": [
+          "amount_source",
           "code",
+          "entitled",
           "id",
+          "in_cash_base",
           "in_insurance_base",
           "in_tax_base",
+          "is_active",
           "kind",
           "name"
         ],
@@ -4303,6 +4521,13 @@
       "Employee": {
         "description": "التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً.",
         "properties": {
+          "admin_position": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "admin_position_name": {
+            "type": "string"
+          },
           "category": {
             "oneOf": [
               {
@@ -4314,6 +4539,12 @@
             ]
           },
           "category_label": {
+            "type": "string"
+          },
+          "family_status": {
+            "$ref": "#/components/schemas/FamilyStatusEnum"
+          },
+          "family_status_label": {
             "type": "string"
           },
           "grade": {
@@ -4347,8 +4578,12 @@
           }
         },
         "required": [
+          "admin_position",
+          "admin_position_name",
           "category",
           "category_label",
+          "family_status",
+          "family_status_label",
           "grade",
           "grade_name",
           "hire_date",
@@ -4363,12 +4598,20 @@
       },
       "EmployeeCreateRequest": {
         "properties": {
+          "admin_position": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
           "category": {
             "$ref": "#/components/schemas/CategoryEnum"
           },
           "confirm_similar": {
             "default": false,
             "type": "boolean"
+          },
+          "family_status": {
+            "$ref": "#/components/schemas/FamilyStatusEnum"
           },
           "grade": {
             "minimum": 1,
@@ -4400,7 +4643,9 @@
           }
         },
         "required": [
+          "admin_position",
           "category",
+          "family_status",
           "grade",
           "hire_date",
           "staff_no"
@@ -4432,6 +4677,11 @@
       },
       "EmployeeUpdateRequest": {
         "properties": {
+          "admin_position": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
           "category": {
             "default": "",
             "oneOf": [
@@ -4442,6 +4692,9 @@
                 "$ref": "#/components/schemas/BlankEnum"
               }
             ]
+          },
+          "family_status": {
+            "$ref": "#/components/schemas/FamilyStatusEnum"
           },
           "grade": {
             "minimum": 1,
@@ -4467,6 +4720,8 @@
           }
         },
         "required": [
+          "admin_position",
+          "family_status",
           "hire_date",
           "is_active",
           "staff_no"
@@ -4481,6 +4736,12 @@
           "grades": {
             "items": {
               "$ref": "#/components/schemas/GradeOption"
+            },
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOption"
             },
             "type": "array"
           },
@@ -4500,6 +4761,7 @@
         "required": [
           "can_edit",
           "grades",
+          "positions",
           "rows",
           "salary_accounts"
         ],
@@ -4582,6 +4844,15 @@
           "message"
         ],
         "type": "object"
+      },
+      "FamilyStatusEnum": {
+        "description": "* `SINGLE` - غير متزوج\n* `MARRIED` - متزوج\n* `PARENT` - متزوج وله أبناء",
+        "enum": [
+          "SINGLE",
+          "MARRIED",
+          "PARENT"
+        ],
+        "type": "string"
       },
       "FcAccount": {
         "properties": {
@@ -5038,6 +5309,13 @@
           "category_label": {
             "type": "string"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KindTotal"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
           "holders": {
             "type": "integer"
           },
@@ -5055,23 +5333,19 @@
           },
           "revision": {
             "type": "integer"
-          },
-          "total": {
-            "readOnly": true,
-            "type": "string"
           }
         },
         "required": [
           "amounts",
           "category",
           "category_label",
+          "groups",
           "holders",
           "id",
           "is_active",
           "name",
           "position",
-          "revision",
-          "total"
+          "revision"
         ],
         "type": "object"
       },
@@ -6509,6 +6783,26 @@
         "required": [
           "label",
           "value"
+        ],
+        "type": "object"
+      },
+      "KindTotal": {
+        "description": "مجموع بنود الراتب الأساسي، أو العلاوات، أو البدلات.",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SalaryComponentKindEnum"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "kind",
+          "label"
         ],
         "type": "object"
       },
@@ -9101,6 +9395,9 @@
       },
       "PayChange": {
         "properties": {
+          "admin_position_name": {
+            "type": "string"
+          },
           "after": {
             "type": "string"
           },
@@ -9116,8 +9413,17 @@
           "employee": {
             "$ref": "#/components/schemas/EmployeeRef"
           },
+          "family_status_label": {
+            "type": "string"
+          },
           "grade_name": {
             "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/PayChangeGroup"
+            },
+            "type": "array"
           },
           "lines": {
             "items": {
@@ -9127,13 +9433,39 @@
           }
         },
         "required": [
+          "admin_position_name",
           "after",
           "before",
           "category_label",
           "difference",
           "employee",
+          "family_status_label",
           "grade_name",
+          "groups",
           "lines"
+        ],
+        "type": "object"
+      },
+      "PayChangeGroup": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SalaryComponentKindEnum"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "after",
+          "before",
+          "kind",
+          "label"
         ],
         "type": "object"
       },
@@ -9457,6 +9789,16 @@
           "key": {
             "type": "string"
           },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SalaryComponentKindEnum"
+              },
+              {
+                "$ref": "#/components/schemas/BlankEnum"
+              }
+            ]
+          },
           "label": {
             "type": "string"
           }
@@ -9464,6 +9806,7 @@
         "required": [
           "amount",
           "key",
+          "kind",
           "label"
         ],
         "type": "object"
@@ -9495,6 +9838,12 @@
           "employees": {
             "type": "integer"
           },
+          "kind_columns": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollColumn"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
           },
@@ -9510,6 +9859,7 @@
           "deduction_columns",
           "earning_columns",
           "employees",
+          "kind_columns",
           "label",
           "total_label",
           "totals"
@@ -9700,6 +10050,12 @@
             },
             "type": "array"
           },
+          "earnings_by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollColumn"
+            },
+            "type": "array"
+          },
           "employee": {
             "$ref": "#/components/schemas/EmployeeRef"
           },
@@ -9746,6 +10102,7 @@
           "deductions",
           "deductions_by_kind",
           "earnings_by_component",
+          "earnings_by_kind",
           "employee",
           "employer",
           "grade_name",
@@ -9830,6 +10187,12 @@
           "id": {
             "type": "integer"
           },
+          "kind_columns": {
+            "items": {
+              "$ref": "#/components/schemas/PayrollColumn"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
           },
@@ -9874,6 +10237,7 @@
           "generated_at",
           "groups",
           "id",
+          "kind_columns",
           "label",
           "left_out",
           "month",
@@ -10673,6 +11037,98 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "Position": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "holders": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "holders",
+          "id",
+          "is_active",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PositionAmountRequest": {
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "position": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "position"
+        ],
+        "type": "object"
+      },
+      "PositionCreateRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "PositionOption": {
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "is_active",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PositionUpdateRequest": {
+        "properties": {
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "is_active",
+          "name"
+        ],
         "type": "object"
       },
       "PostedEntry": {
@@ -13393,6 +13849,15 @@
         ],
         "type": "object"
       },
+      "SalaryAmountSourceEnum": {
+        "description": "* `GRADE` - مبلغ لكل درجة\n* `POSITION` - حسب الوظيفة الإدارية\n* `CASH` - محسوب من الراتب الأساسي والحالة الاجتماعية",
+        "enum": [
+          "GRADE",
+          "POSITION",
+          "CASH"
+        ],
+        "type": "string"
+      },
       "SalaryComponentKindEnum": {
         "description": "* `BASIC` - مرتب أساسي\n* `ALLOWANCE` - بدل\n* `SOCIAL_ALLOWANCE` - علاوة اجتماعية",
         "enum": [
@@ -13401,6 +13866,139 @@
           "SOCIAL_ALLOWANCE"
         ],
         "type": "string"
+      },
+      "SalaryEntitledEnum": {
+        "description": "* `ALL` - الكل\n* `MARRIED` - المتزوج\n* `PARENT` - من له أبناء",
+        "enum": [
+          "ALL",
+          "MARRIED",
+          "PARENT"
+        ],
+        "type": "string"
+      },
+      "SalaryItem": {
+        "properties": {
+          "amount_source": {
+            "$ref": "#/components/schemas/SalaryAmountSourceEnum"
+          },
+          "code": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "entitled": {
+            "$ref": "#/components/schemas/SalaryEntitledEnum"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "in_cash_base": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "in_insurance_base": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "in_tax_base": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "in_use": {
+            "type": "boolean"
+          },
+          "is_active": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SalaryComponentKindEnum"
+          },
+          "name": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount_source",
+          "code",
+          "entitled",
+          "id",
+          "in_cash_base",
+          "in_insurance_base",
+          "in_tax_base",
+          "in_use",
+          "is_active",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SalaryItemCreateRequest": {
+        "properties": {
+          "entitled": {
+            "$ref": "#/components/schemas/SalaryEntitledEnum"
+          },
+          "in_cash_base": {
+            "type": "boolean"
+          },
+          "in_insurance_base": {
+            "type": "boolean"
+          },
+          "in_tax_base": {
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SalaryComponentKindEnum"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "entitled",
+          "in_cash_base",
+          "in_insurance_base",
+          "in_tax_base",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SalaryItemUpdateRequest": {
+        "properties": {
+          "entitled": {
+            "$ref": "#/components/schemas/SalaryEntitledEnum"
+          },
+          "in_cash_base": {
+            "type": "boolean"
+          },
+          "in_insurance_base": {
+            "type": "boolean"
+          },
+          "in_tax_base": {
+            "type": "boolean"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "entitled",
+          "in_cash_base",
+          "in_insurance_base",
+          "in_tax_base",
+          "is_active",
+          "name"
+        ],
+        "type": "object"
       },
       "SalaryRequest": {
         "properties": {
@@ -13520,7 +14118,7 @@
         "type": "object"
       },
       "SalaryStatusEnum": {
-        "description": "* `PENDING` - بانتظار الوكيل\n* `APPROVED` - معتمد\n* `RETURNED` - مُرجع\n* `WITHDRAWN` - مسحوب",
+        "description": "* `PENDING` - بانتظار المدير المالي\n* `APPROVED` - معتمد\n* `RETURNED` - مُرجع\n* `WITHDRAWN` - مسحوب",
         "enum": [
           "PENDING",
           "APPROVED",
@@ -14286,12 +14884,6 @@
             },
             "type": "array"
           },
-          "components": {
-            "items": {
-              "$ref": "#/components/schemas/Component"
-            },
-            "type": "array"
-          },
           "earliest_month": {
             "format": "date",
             "type": "string"
@@ -14331,7 +14923,6 @@
           "can_decide",
           "can_prepare",
           "changes",
-          "components",
           "earliest_month",
           "last_paid_month",
           "month",
@@ -14378,6 +14969,9 @@
       },
       "StructureChange": {
         "properties": {
+          "allowances_only": {
+            "type": "boolean"
+          },
           "attachment": {
             "$ref": "#/components/schemas/AttachmentRef"
           },
@@ -14412,6 +15006,7 @@
           }
         },
         "required": [
+          "allowances_only",
           "attachment",
           "created_at",
           "created_by",
@@ -14480,6 +15075,13 @@
       "StructureRow": {
         "description": "التصنيف والدرجة. فارغان لمن سُجّل قبل التصنيف، و`grade_name` عندها ما كُتب له نصاً.",
         "properties": {
+          "admin_position": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "admin_position_name": {
+            "type": "string"
+          },
           "category": {
             "oneOf": [
               {
@@ -14496,12 +15098,24 @@
           "employee": {
             "$ref": "#/components/schemas/EmployeeRef"
           },
+          "family_status": {
+            "$ref": "#/components/schemas/FamilyStatusEnum"
+          },
+          "family_status_label": {
+            "type": "string"
+          },
           "grade": {
             "nullable": true,
             "type": "integer"
           },
           "grade_name": {
             "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KindTotal"
+            },
+            "type": "array"
           },
           "lines": {
             "items": {
@@ -14523,11 +15137,16 @@
           }
         },
         "required": [
+          "admin_position",
+          "admin_position_name",
           "category",
           "category_label",
           "employee",
+          "family_status",
+          "family_status_label",
           "grade",
           "grade_name",
+          "groups",
           "lines",
           "salary_account",
           "state",
@@ -14537,7 +15156,7 @@
         "type": "object"
       },
       "StructureRowStateEnum": {
-        "description": "* `UNGRADED` - غير مصنَّف\n* `EMPTY` - درجته بلا مبالغ\n* `PENDING` - بانتظار الوكيل\n* `DIFFERS` - لم يُرسل للاعتماد\n* `MATCHED` - كما في درجته",
+        "description": "* `UNGRADED` - غير مصنَّف\n* `EMPTY` - درجته بلا راتب أساسي\n* `PENDING` - بانتظار المدير المالي\n* `DIFFERS` - لم يُرسل للاعتماد\n* `MATCHED` - كما في درجته",
         "enum": [
           "UNGRADED",
           "EMPTY",
@@ -25105,6 +25724,221 @@
         ]
       }
     },
+    "/api/payroll/allowances/": {
+      "get": {
+        "description": "بنود المرتب والوظائف الإدارية ومبالغ البدلات (السؤال 294): يكتبها المدير المالي.",
+        "operationId": "payroll_allowances",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      },
+      "post": {
+        "description": "بنود المرتب والوظائف الإدارية ومبالغ البدلات (السؤال 294): يكتبها المدير المالي.",
+        "operationId": "payroll_allowances_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowanceDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/allowances/preview/": {
+      "post": {
+        "operationId": "payroll_allowances_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowanceAmountsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowanceEffect"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "/api/payroll/employees/": {
       "get": {
         "description": "بيانات الموظفين بلا مرتباتهم.",
@@ -25649,6 +26483,166 @@
         ]
       }
     },
+    "/api/payroll/items/": {
+      "post": {
+        "operationId": "payroll_salary_item_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalaryItemCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/items/{id}/": {
+      "put": {
+        "operationId": "payroll_salary_item_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalaryItemUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "/api/payroll/options/": {
       "get": {
         "operationId": "payroll_options",
@@ -25869,7 +26863,7 @@
     },
     "/api/payroll/pay-requests/": {
       "post": {
-        "description": "معدّ الرواتب يرسل مرتبات من درجاتها، ولا تسري حتى يعتمدها الوكيل (R30).",
+        "description": "معدّ الرواتب يرسل مرتبات من درجاتها، ولا تسري حتى يعتمدها المدير المالي (R30).",
         "operationId": "payroll_pay_request_submit",
         "requestBody": {
           "content": {
@@ -26122,6 +27116,166 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Structure"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/positions/": {
+      "post": {
+        "operationId": "payroll_position_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PositionCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/payroll/positions/{id}/": {
+      "put": {
+        "operationId": "payroll_position_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PositionUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowances"
                 }
               }
             },

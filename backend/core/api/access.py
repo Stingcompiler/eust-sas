@@ -675,7 +675,7 @@ def _financial_requests() -> list[dict]:
 
 
 def _pay_requests() -> list[dict]:
-    """مرتبات أرسلها معدّ الرواتب: يعتمدها الوكيل (R30، السؤال 293)."""
+    """مرتبات أرسلها معدّ الرواتب: يعتمدها المدير المالي (R30، السؤال 294)."""
     from payroll.models import PayRequest, PayRequestStatus
 
     rows = PayRequest.objects.select_related("created_by", "attachment").annotate(
@@ -739,7 +739,7 @@ class ConfirmationsView(APIView):
                     }
                 )
             items.extend(_financial_requests())
-        if role == Role.VICE_DEAN:
+        if role == Role.FINANCE_MANAGER:
             items.extend(_pay_requests())
         if role in access_service.DEAN_REPLACEMENT_CONFIRMERS:
             for a in _assignments().filter(status=RequestStatus.PENDING_DEAN, role=Role.DEAN):

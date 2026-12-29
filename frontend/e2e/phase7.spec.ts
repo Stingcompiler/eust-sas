@@ -7,10 +7,9 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { login, PDF_FILE, review, sessionFor, VIEWER } from "./helpers"
 import { approveUntil, seedEmployee, seedRoute, setOvertimeMode } from "./seed"
 
-const [PAYROLL, CLERK, VICE, AUDITOR, TREASURER, REVENUE, FM, DEAN] = [
+const [PAYROLL, CLERK, AUDITOR, TREASURER, REVENUE, FM, DEAN] = [
   "e2e_payclerk",
   "e2e_clerk",
-  "e2e_vice",
   "e2e_auditor",
   "e2e_treasurer",
   "e2e_revenue",
@@ -78,9 +77,9 @@ const latest = (page: Page, type: string) =>
 
 test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ browser }) => {
   const page = await open(browser, PAYROLL, "/payroll/grades/")
-  for (const [name, category, list, basic, allowance] of [
-    ["السادسة", "موظف", "الدرجات الوظيفية", "100000", "50000"],
-    ["مساعد تدريس", "هيئة تدريس", "الدرجات العلمية", "55000", "20000"],
+  for (const [name, category, list, basic] of [
+    ["السادسة", "موظف", "الدرجات الوظيفية", "100000"],
+    ["مساعد تدريس", "هيئة تدريس", "الدرجات العلمية", "35000"],
   ] as const) {
     await button(page, "درجة جديدة").click()
     const box = dialog(page)
@@ -88,17 +87,19 @@ test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ bro
     await box.getByLabel("التصنيف").selectOption({ label: category })
     await box.getByLabel("اسم الدرجة").fill(name)
     await box.getByLabel("مرتب (في الشهر)", { exact: true }).fill(basic)
-    await box.getByLabel("بدل (في الشهر)", { exact: true }).fill(allowance)
+    // البدلات يضعها المدير المالي.
+    await expect(box.getByLabel("طبيعة عمل (في الشهر)")).toHaveCount(0)
     if (name === "السادسة") await review(page, "phase7-grade-form")
     await box.getByRole("button", { name: "إضافة الدرجة" }).click()
     await expect(box).toBeHidden()
     await expect(page.getByRole("table", { name: list })).toContainText(name)
   }
   await page.getByRole("row", { name: /مساعد تدريس/ }).click()
-  await page.getByLabel("مرتب (في الشهر)", { exact: true }).fill("60000")
+  await page.getByLabel("مرتب (في الشهر)", { exact: true }).fill("40000")
+  await page.getByLabel("غلاء معيشة (في الشهر)", { exact: true }).fill("20000")
   await button(page, "حفظ الدرجة").click()
   await expect(page.getByText("حُفظت الدرجة.")).toBeVisible()
-  await expect(page.getByRole("row", { name: /مساعد تدريس/ })).toContainText("80,000.00")
+  await expect(page.getByRole("row", { name: /مساعد تدريس/ })).toContainText("60,000.00")
   await review(page, "phase7-grades")
 
   await page.goto("/payroll/employees/")
@@ -116,6 +117,9 @@ test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ bro
     await box.getByLabel("التصنيف").selectOption({ label: category })
     await expect(box.getByLabel("الدرجة").locator("option")).toHaveCount(no === "S-101" ? 3 : 2)
     await box.getByLabel("الدرجة").selectOption({ label: grade })
+    // ولا يُضاف بلا حالته الاجتماعية: منها علاواته وبديله النقدي.
+    await expect(box.getByRole("button", { name: "إضافة الاسم" })).toBeDisabled()
+    await box.getByLabel("الحالة الاجتماعية").selectOption({ label: "متزوج" })
     await expect(box.getByText("اسم غير مسجَّل: يُضاف إلى المستفيدين مع الموظف.")).toBeVisible()
     if (no === "S-101") await review(page, "phase7-employee-form")
     await box.getByRole("button", { name: "إضافة الاسم" }).click()
@@ -129,7 +133,65 @@ test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ bro
   await review(page, "phase7-employees")
 })
 
-test("test_R30_salaries_change_only_when_the_vice_dean_approves_them", async ({ browser }) => {
+test("test_q294_the_finance_manager_sets_items_and_allowances_by_a_decision", async ({
+  browser,
+}) => {
+  const page = await open(browser, FM, "/payroll/allowances/")
+  await button(page, "وظيفة جديدة").click()
+  await dialog(page).getByLabel("اسم الوظيفة").fill("رئيس قسم")
+  await dialog(page).getByRole("button", { name: "إضافة الوظيفة" }).click()
+  await expect(dialog(page)).toBeHidden()
+  await button(page, "بند جديد").click()
+  await dialog(page).getByLabel("اسم البند").fill("بدل مخاطر")
+  await review(page, "phase7-salary-item")
+  await dialog(page).getByRole("button", { name: "إضافة البند" }).click()
+  await expect(dialog(page)).toBeHidden()
+  await expect(page.getByRole("table", { name: "بنود المرتب" })).toContainText("بدل مخاطر")
+
+  await button(page, "تعديل البدلات").click()
+  const cell = (name: string) => page.getByRole("textbox", { name, exact: true })
+  await cell("طبيعة عمل، السادسة").fill("50000")
+  await cell("طبيعة عمل، مساعد تدريس").fill("20000")
+  await cell("أعباء رئيس قسم").fill("9000")
+  await cell("بدل مخاطر، السابعة").fill("ألف")
+  // اسم الدرجة يبقى ظاهراً عند آخر بند.
+  await expect(
+    page
+      .getByRole("table", { name: "بدلات الدرجات الوظيفية" })
+      .getByRole("rowheader", { name: "السابعة" })
+  ).toBeInViewport({ ratio: 1 })
+  await expect(button(page, "مراجعة وحفظ")).toBeDisabled()
+  await cell("بدل مخاطر، السابعة").fill("5000")
+  await page.getByLabel("رقم القرار").fill("ب/1")
+  await expect(button(page, "مراجعة وحفظ")).toBeDisabled()
+  await attach(page, "allowance-decision")
+  await review(page, "phase7-allowances-edit")
+  // الأثر قبل الحفظ: من له مرتب معتمد على الدرجة وحده.
+  await button(page, "مراجعة وحفظ").click()
+  await expect(dialog(page).getByText(/يتغير مرتب موظف واحد/)).toBeVisible()
+  await expect(dialog(page)).toContainText("5,000.00")
+  await review(page, "phase7-allowances-effect")
+  await dialog(page).getByRole("button", { name: "إلغاء" }).click()
+  await cell("بدل مخاطر، السابعة").fill("")
+  await button(page, "مراجعة وحفظ").click()
+  await expect(dialog(page).getByText(/لا يتغير مرتب أحد الآن/)).toBeVisible()
+  await dialog(page).getByRole("button", { name: "حفظ القرار" }).click()
+  await expect(page.getByText(/حُفظ قرار البدلات/)).toBeVisible()
+  await expect(
+    page
+      .getByRole("table", { name: "بدلات الدرجات الوظيفية" })
+      .getByRole("row", { name: /السادسة/ })
+  ).toContainText("50,000.00")
+  await review(page, "phase7-allowances")
+  // معدّ الرواتب يقرؤها ولا يعدّلها.
+  const clerk = await open(browser, PAYROLL, "/payroll/allowances/")
+  await expect(clerk.getByRole("table", { name: "بنود المرتب" })).toBeVisible()
+  await expect(button(clerk, "تعديل البدلات")).toHaveCount(0)
+})
+
+test("test_R30_salaries_change_only_when_the_finance_manager_approves_them", async ({
+  browser,
+}) => {
   const clerk = await open(browser, PAYROLL, "/payroll/structure/")
   const table = (page: Page) => page.getByRole("table", { name: "الهيكل الراتبي بالموظفين" })
   await expect(table(clerk).getByRole("row", { name: /أحمد عثمان/ })).toContainText("لم يُرسل")
@@ -141,38 +203,40 @@ test("test_R30_salaries_change_only_when_the_vice_dean_approves_them", async ({ 
     if (ref === "ق/2") await review(clerk, "phase7-pay-send")
     await button(clerk, "إرسال للاعتماد").click()
     await dialog(clerk).getByRole("button", { name: "إرسال المرتبات" }).click()
-    await expect(clerk.getByText("أُرسلت المرتبات إلى الوكيل.")).toBeVisible()
+    await expect(clerk.getByText("أُرسلت المرتبات إلى المدير المالي.")).toBeVisible()
   }
   await send("ق/2")
   await expect(button(clerk, "اعتماد")).toHaveCount(0)
 
-  // الوكيل يصل من طلباته إلى المبالغ، ويُرجع بسبب، ولا خانة عنده لمبلغ.
-  const vice = await open(browser, VICE, "/confirmations/")
-  await expect(vice.getByText("قرار ق/2")).toBeVisible()
-  await vice.getByRole("link", { name: "مراجعة المبالغ" }).click()
-  const waiting = (ref: string) => vice.getByRole("table", { name: `مرتبات القرار ${ref}` })
+  // المدير المالي يصل من طلباته إلى المبالغ، ويُرجع بسبب، ولا خانة عنده لمبلغ.
+  const manager = await open(browser, FM, "/confirmations/")
+  await expect(manager.getByText("قرار ق/2")).toBeVisible()
+  await manager.getByRole("link", { name: "مراجعة المبالغ" }).click()
+  const waiting = (ref: string) => manager.getByRole("table", { name: `مرتبات القرار ${ref}` })
   await expect(waiting("ق/2").getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
-  await expect(vice.locator("main input")).toHaveCount(0)
-  await review(vice, "phase7-pay-request")
-  await button(vice, "إرجاع").click()
-  await dialog(vice).getByLabel("سبب الإرجاع").fill("رقم القرار غير صحيح")
-  await dialog(vice).getByRole("button", { name: "إرجاع الطلب" }).click()
+  await expect(manager.locator("main input")).toHaveCount(0)
+  await review(manager, "phase7-pay-request")
+  await button(manager, "إرجاع").click()
+  await dialog(manager).getByLabel("سبب الإرجاع").fill("رقم القرار غير صحيح")
+  await dialog(manager).getByRole("button", { name: "إرجاع الطلب" }).click()
   await expect(waiting("ق/2")).toHaveCount(0)
-  await expect(table(vice).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("40,000.00")
+  await expect(table(manager).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("40,000.00")
 
   await clerk.reload()
   await expect(clerk.getByText(/رقم القرار غير صحيح/)).toBeVisible()
   await send("ق/3")
-  await vice.reload()
-  await button(vice, "اعتماد").click()
-  await dialog(vice).getByRole("button", { name: "اعتماد المرتبات" }).click()
+  await manager.reload()
+  await button(manager, "اعتماد").click()
+  await dialog(manager).getByRole("button", { name: "اعتماد المرتبات" }).click()
   await expect(waiting("ق/3")).toHaveCount(0)
-  await expect(table(vice).getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
-  await expect(table(vice).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("270,000.00")
-  await expect(vice.getByText("structure-decision.pdf")).toBeVisible()
-  await button(vice, "عرض").click()
-  await expect(vice.getByText("ق/1").last()).toBeVisible()
-  await review(vice, "phase7-structure")
+  await expect(table(manager).getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
+  await expect(table(manager).getByRole("row", { name: /مجموع الهيكل/ })).toContainText(
+    "270,000.00"
+  )
+  await expect(manager.getByText("structure-decision.pdf")).toBeVisible()
+  await button(manager, "عرض").click()
+  await expect(manager.getByText("ق/1").last()).toBeVisible()
+  await review(manager, "phase7-structure")
 })
 
 test("an advance is entered with its schedule, then paid at the last station", async ({

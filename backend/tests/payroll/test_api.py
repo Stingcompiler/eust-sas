@@ -130,6 +130,8 @@ def test_payroll_writes_are_checked_in_the_api(pair):
                 "hire_date": str(month()),
                 "category": "STAFF",
                 "grade": pair.sara.grade_id,
+                "family_status": "SINGLE",
+                "admin_position": None,
             },
         ),
         (
@@ -155,8 +157,8 @@ def test_payroll_writes_are_checked_in_the_api(pair):
         for method, path, body in writes:
             response = getattr(client, method)(path, body, content_type="application/json")
             assert response.status_code == 403, (user.username, path, response.content)
-    # لا يُكتب الهيكل مباشرة بيد أحد: من الدرجة، وباعتماد الوكيل.
-    for user in (pair.payroll, pair.vice):
+    # لا يُكتب الهيكل مباشرة بيد أحد: من الدرجة باعتماد المدير المالي، أو بقرار بدلات.
+    for user in (pair.payroll, pair.fm):
         assert post(client_for(user), "/api/payroll/structure/", {}).status_code == 405
 
 
@@ -307,8 +309,8 @@ def test_advance_and_its_repayment_through_the_api(pair):
 
 
 def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pair):
-    clerk, vice = client_for(pair.payroll), client_for(pair.vice)
-    set_grade(pair, pair.sara.grade, BASIC=60000, ALLOWANCE=20000, SOCIAL_ALLOWANCE=5000)
+    clerk, manager = client_for(pair.payroll), client_for(pair.fm)
+    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
     screen = clerk.get("/api/payroll/structure/").json()
     assert (screen["can_prepare"], screen["can_decide"]) == (True, False)
     [proposal] = screen["proposals"]
@@ -323,11 +325,11 @@ def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pai
     assert sent.status_code == 201, sent.content
     # لم يتغير الهيكل بعد.
     assert (sent.json()["total"], sent.json()["proposals"]) == ("230000.00", [])
-    [request] = vice.get("/api/payroll/structure/").json()["requests"]
+    [request] = manager.get("/api/payroll/structure/").json()["requests"]
     assert (request["difference"], request["stale"]) == ("5000.00", False)
-    [listed] = vice.get("/api/confirmations/").json()["items"]
+    [listed] = manager.get("/api/confirmations/").json()["items"]
     assert (listed["kind"], listed["id"]) == ("PAY_REQUEST", request["id"])
-    approved = post(vice, f"/api/payroll/pay-requests/{request['id']}/approve/")
+    approved = post(manager, f"/api/payroll/pay-requests/{request['id']}/approve/")
     assert approved.status_code == 200, approved.content
     assert approved.json()["total"] == "235000.00" and approved.json()["can_decide"]
     [_, *_] = approved.json()["changes"]
@@ -337,7 +339,7 @@ def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pai
     assert (screen["changes"], screen["last_paid_month"]) == ([], str(month()))
     assert screen["earliest_month"] == str(month(1))
     history = client_for(pair.auditor).get("/api/payroll/structure/history/").json()
-    assert len(history["results"]) == 3
+    assert [row["allowances_only"] for row in history["results"]].count(False) == 3
     url = f"/api/payroll/structure/annual/?year={month().year}"
     assert client_for(pair.vice).get(url).json()[0]["item"]["code"] == "1-01"
     assert client_for(pair.clerk).get(url).status_code == 403

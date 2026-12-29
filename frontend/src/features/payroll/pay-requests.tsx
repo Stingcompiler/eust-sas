@@ -18,23 +18,19 @@ import { MonthSelect } from "@/components/typed-inputs"
 import { Card } from "@/components/ui/card"
 import { InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Field, Input, Textarea } from "@/components/ui/field"
-import { EmployeeName, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
+import { EmployeeName, PayLines, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { employeeCount } from "@/lib/format"
 import { useUnsaved } from "@/lib/use-unsaved"
 import { cn } from "@/lib/utils"
 
-type Components = Structure["components"]
-
-/** مرتب كل موظف قبل وبعد: ما تغيّر من مكوّناته يظهر بمبلغيه، ثم المجموع والفرق. */
+/** مرتب كل موظف قبل وبعد: مجموعات بنوده بمبلغيها إن تغيّرت، ثم المجموع والفرق. */
 function PayTable({
   caption,
   rows,
-  components,
   pick,
 }: {
   caption: string
   rows: PayChange[]
-  components: Components
   pick?: { chosen: (id: number) => boolean; toggle: (id: number) => void }
 }) {
   return (
@@ -54,9 +50,9 @@ function PayTable({
             <th scope="col" className={th}>
               الدرجة
             </th>
-            {components.map((component) => (
-              <th key={component.id} scope="col" className={thEnd}>
-                {component.name}
+            {rows[0]?.groups.map((group) => (
+              <th key={group.kind} scope="col" className={thEnd}>
+                {group.label}
               </th>
             ))}
             <th scope="col" className={thEnd}>
@@ -86,32 +82,35 @@ function PayTable({
               ) : null}
               <th scope="row" className={cn(td, "text-start font-regular")}>
                 <EmployeeName employee={row.employee} />
+                <PayLines
+                  lines={row.lines.map((line) => ({
+                    component: line.component,
+                    before: line.before,
+                    amount: line.after,
+                  }))}
+                />
               </th>
               <td className={td}>
                 <span className="flex flex-col">
                   <span>{row.grade_name}</span>
-                  <span className="text-text-muted">{row.category_label}</span>
+                  <span className="text-text-muted">
+                    {row.admin_position_name ? `${row.admin_position_name} · ` : null}
+                    {row.family_status_label}
+                  </span>
                 </span>
               </td>
-              {components.map((component) => {
-                const part = row.lines.find((line) => line.component.id === component.id)
-                return (
-                  <td key={component.id} className={tdEnd}>
-                    {part ? (
-                      <span className="flex flex-col items-end">
-                        <Amount value={part.after} />
-                        {part.before === part.after ? null : (
-                          <span className="text-text-muted">
-                            كان <Amount value={part.before} />
-                          </span>
-                        )}
+              {row.groups.map((group) => (
+                <td key={group.kind} className={tdEnd}>
+                  <span className="flex flex-col items-end">
+                    <Amount value={group.after} />
+                    {group.before === group.after ? null : (
+                      <span className="text-text-muted">
+                        كان <Amount value={group.before} />
                       </span>
-                    ) : (
-                      <span className="text-text-muted">—</span>
                     )}
-                  </td>
-                )
-              })}
+                  </span>
+                </td>
+              ))}
               <td className={tdEnd}>
                 <Amount value={row.before} tone="secondary" />
               </td>
@@ -159,14 +158,14 @@ function Return({ request }: { request: PayRequest }) {
   )
 }
 
-/** طلب ينتظر الوكيل: يراه كاملاً ثم يعتمده أو يُرجعه، ولا يعدّل مبلغاً (R30، السؤال 293). */
+/** طلب ينتظر المدير المالي: يراه كاملاً ثم يعتمده أو يُرجعه، ولا يعدّل مبلغاً (R30، السؤال 294). */
 function PendingRequest({ request, structure }: { request: PayRequest; structure: Structure }) {
   const approve = usePayrollMutation(() => payrollApi.approvePay(request.id))
   const withdraw = usePayrollMutation(() => payrollApi.withdrawPay(request.id))
   const names = employeeCount(request.people.length)
   return (
     <Card
-      title="مرتبات تنتظر اعتماد الوكيل"
+      title="مرتبات تنتظر اعتماد المدير المالي"
       actions={
         <div className="flex flex-wrap gap-2">
           {structure.can_decide ? (
@@ -195,7 +194,7 @@ function PendingRequest({ request, structure }: { request: PayRequest; structure
             <ActionDialog
               trigger="سحب الطلب"
               title={`سحب قرار ${request.decision_ref}`}
-              description="يُسحب قبل أن يبت فيه الوكيل، ولا يتغير مرتب أحد. يمكنك إرساله من جديد."
+              description="يُسحب قبل أن يبت فيه المدير المالي، ولا يتغير مرتب أحد. يمكنك إرساله من جديد."
               confirmLabel="سحب الطلب"
               mutation={withdraw}
             />
@@ -206,8 +205,8 @@ function PendingRequest({ request, structure }: { request: PayRequest; structure
       <div className="flex flex-col gap-4">
         {request.stale ? (
           <InlineMessage tone="warning">
-            تغيّرت درجة أو مبالغها أو مرتب أحد الأسماء بعد الإرسال. لا يُعتمد هذا الطلب، ويُرسل من جديد
-            بمبالغه الأخيرة.
+            تغيّرت درجة أو مبالغها أو بيانات أحد الأسماء بعد الإرسال. لا يُعتمد هذا الطلب، ويُرسل من
+            جديد بمبالغه الأخيرة.
           </InlineMessage>
         ) : null}
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -223,11 +222,7 @@ function PendingRequest({ request, structure }: { request: PayRequest; structure
           </p>
           <AttachmentLink attachment={request.attachment} />
         </div>
-        <PayTable
-          caption={`مرتبات القرار ${request.decision_ref}`}
-          rows={request.people}
-          components={structure.components}
-        />
+        <PayTable caption={`مرتبات القرار ${request.decision_ref}`} rows={request.people} />
         <p className="text-sm">
           {names} · الفرق الشهري <Amount value={request.difference} className="font-semibold" />
         </p>
@@ -296,13 +291,12 @@ export function SendPay({ structure, onSent }: { structure: Structure; onSent: (
     <Card title="مرتبات لم تُرسل للاعتماد">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-text-secondary">
-          مرتب هؤلاء يختلف عن مبالغ درجاتهم. أرسلها إلى الوكيل بقرارها، ولا يتغير مرتب أحد قبل
-          اعتماده.
+          مرتب هؤلاء يختلف عما تحدده درجاتهم ووظائفهم وحالاتهم الاجتماعية. أرسلها إلى المدير المالي
+          بقرارها، ولا يتغير مرتب أحد قبل اعتماده.
         </p>
         <PayTable
           caption="مرتبات لم تُرسل للاعتماد"
           rows={proposals}
-          components={structure.components}
           pick={{
             chosen: (id) => !left.has(id),
             toggle: (id) => {
@@ -365,11 +359,11 @@ export function SendPay({ structure, onSent }: { structure: Structure; onSent: (
           <ActionDialog
             trigger="إرسال للاعتماد"
             triggerVariant="primary"
-            title="إرسال المرتبات إلى الوكيل"
+            title="إرسال المرتبات إلى المدير المالي"
             description={
               <>
                 {employeeCount(chosen.length)} بالقرار <Code>{draft.ref.trim()}</Code>، من{" "}
-                <MonthText value={draft.from} />. يراها الوكيل كما هي، فيعتمدها أو يُرجعها.
+                <MonthText value={draft.from} />. يراها المدير المالي كما هي، فيعتمدها أو يُرجعها.
               </>
             }
             confirmLabel="إرسال المرتبات"

@@ -22,6 +22,7 @@ import { Card } from "@/components/ui/card"
 import { DisabledReason, InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Checkbox, Field, Input, Select } from "@/components/ui/field"
 import { ListWithPanel } from "@/features/access-shared"
+import { KINDS } from "@/features/payroll/salary-items"
 import { CATEGORIES } from "@/features/payroll/shared"
 import { asMoney, formatCount, formatMoney, parseAmount, parseInteger } from "@/lib/format"
 
@@ -32,14 +33,12 @@ const LISTS: Record<StaffCategory, { title: string; empty: string }> = {
 
 type Draft = { name: string; position: string; amounts: Record<number, string> }
 
-const savedAmount = (grade: Grade, component: number) =>
-  grade.amounts.find((row) => row.component === component)?.amount
-
 function draftOf(grade: Grade): Draft {
   return {
     name: grade.name,
     position: String(grade.position),
     amounts: Object.fromEntries(
+      // البدلات محفوظة مع الدرجة، ولا تُكتب من هنا.
       grade.amounts.map((row) => [row.component, formatMoney(asMoney(row.amount))])
     ),
   }
@@ -106,6 +105,13 @@ function GradeFields({
           <Field
             key={component.id}
             label={`${component.name} (في الشهر)`}
+            hint={
+              component.entitled === "MARRIED"
+                ? "للمتزوج وحده."
+                : component.entitled === "PARENT"
+                  ? "لمن له أبناء وحده."
+                  : undefined
+            }
             error={
               text.trim() && !parseAmount(text)
                 ? "اكتب مبلغاً بأرقام وخانتين على الأكثر."
@@ -145,7 +151,7 @@ function AddGrade({ data }: { data: Grades }) {
       trigger="درجة جديدة"
       triggerVariant="primary"
       title="درجة جديدة"
-      description="مبالغها الشهرية لكل من عليها. لا يصل مبلغ إلى مرتب أحد حتى يعتمده الوكيل."
+      description="راتبها الأساسي وعلاواتها في الشهر. لا يصل مبلغ إلى مرتب أحد حتى يعتمده المدير المالي، وهو من يضع بدلاتها."
       confirmLabel="إضافة الدرجة"
       mutation={create}
       canSubmit={body !== null}
@@ -233,7 +239,7 @@ function EditGrade({ grade, data }: { grade: Grade; data: Grades }) {
       {grade.holders > 0 ? (
         <InlineMessage tone="info">
           على هذه الدرجة: {formatCount(grade.holders)}. تغيير مبالغها لا يغيّر مرتباتهم حتى تُرسل من
-          الهيكل الراتبي ويعتمدها الوكيل.
+          الهيكل الراتبي ويعتمدها المدير المالي.
         </InlineMessage>
       ) : null}
       {outdated ? (
@@ -282,21 +288,15 @@ export function GradesScreen() {
       header: "الدرجة",
       cell: (row) => <span className="font-semibold">{row.name}</span>,
     },
-    ...(data?.components ?? []).map((component): Column<Grade> => ({
-      key: `component-${component.id}`,
-      header: component.name,
+    ...KINDS.map((kind): Column<Grade> => ({
+      key: kind.value,
+      header: kind.label,
       align: "end",
       cell: (row) => {
-        const amount = savedAmount(row, component.id)
-        return amount ? <Amount value={amount} /> : <span className="text-text-muted">—</span>
+        const amount = row.groups.find((group) => group.kind === kind.value)?.amount
+        return amount ? <Amount value={amount} /> : null
       },
     })),
-    {
-      key: "total",
-      header: "المجموع الشهري",
-      align: "end",
-      cell: (row) => <Amount value={row.total} className="font-semibold" />,
-    },
     { key: "holders", header: "العدد", align: "end", cell: (row) => formatCount(row.holders) },
     {
       key: "state",
@@ -313,7 +313,7 @@ export function GradesScreen() {
     <>
       <PageHeader
         title="الدرجات"
-        description="درجة كل عامل تحدد مرتبه الشهري. تُنشأ هنا قبل تسجيل الأسماء."
+        description="درجة كل عامل تحدد راتبه الأساسي وعلاواته وبدلاته. تُنشأ هنا قبل تسجيل الأسماء، وبدلاتها في شاشة البدلات."
         actions={data && edits ? <AddGrade data={data} /> : null}
       />
       <ListWithPanel

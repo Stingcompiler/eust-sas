@@ -231,7 +231,15 @@ def test_nav_follows_capacity(staff):
     ]
     # المرتبات لمن يقرؤها (R52)، وأمين الخزينة يفتح الكشف والهيكل لأنه محطة صرفه.
     payroll = ["payroll", "payroll-records", "advances"]
-    people = ["payees", "leases", "assets", "staff-grades", "employees", "salary-structure"]
+    people = [
+        "payees",
+        "leases",
+        "assets",
+        "staff-grades",
+        "allowances",
+        "employees",
+        "salary-structure",
+    ]
     # مدير النظام والنائب الخامل لا يصلان إلى السندات ولا إلى صندوق الوارد.
     assert keys(staff.dean) == [
         "dashboard",
@@ -313,6 +321,7 @@ def test_nav_follows_capacity(staff):
         "receivables",
         "payees",
         "staff-grades",
+        "allowances",
         "employees",
         "salary-structure",
     ]

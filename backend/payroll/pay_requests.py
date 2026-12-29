@@ -1,7 +1,7 @@
-"""من الدرجة إلى المرتب (السؤال 293، R30): معدّ الرواتب يرسل، والوكيل يعتمد أو يُرجع.
+"""من الدرجة إلى المرتب (السؤالان 293 و294، R30): معدّ الرواتب يرسل، والمدير المالي يعتمد أو يُرجع.
 
-المرتب مبالغ الدرجة نفسها، بلا استثناء لشخص. الطلب يحمل ما كان وما يصير لكل موظف، والوكيل يعتمد ما
-رآه: إن تغيّرت الدرجة أو مبالغها بعد الإرسال يُرفض الاعتماد حتى يُرسل من جديد. وباعتماده يُكتب
+المرتب ما تحسبه `entitlement` من الدرجة والوظيفة والحالة الاجتماعية، بلا استثناء لشخص. الطلب يحمل ما
+كان وما يصير لكل موظف، والمدير المالي يعتمد ما رآه: إن تغيّرت الدرجة أو مبالغها بعد الإرسال يُرفض الاعتماد حتى يُرسل من جديد. وباعتماده يُكتب
 `StructureChange` بمرفقه، فيدخل الكشف من أول شهر سريانه.
 """
 
@@ -16,16 +16,14 @@ from core import attachments, audit, authority, notify, time
 from core.errors import AppError
 from core.models import User
 from core.roles import Role
-from payroll import months, staff
+from payroll import entitlement, months, staff
 from payroll.models import (
     Employee,
-    Grade,
     PayRequest,
     PayRequestLine,
     PayRequestStatus,
     SalaryComponent,
     StructureChange,
-    StructureLine,
 )
 from payroll.sources import ZERO
 
@@ -36,8 +34,8 @@ class PayState(TextChoices):
     """أين مرتب الموظف من درجته."""
 
     UNGRADED = "UNGRADED", "غير مصنَّف"
-    EMPTY = "EMPTY", "درجته بلا مبالغ"
-    PENDING = "PENDING", "بانتظار الوكيل"
+    EMPTY = "EMPTY", "درجته بلا راتب أساسي"
+    PENDING = "PENDING", "بانتظار المدير المالي"
     DIFFERS = "DIFFERS", "لم يُرسل للاعتماد"
     MATCHED = "MATCHED", "كما في درجته"
 
@@ -72,14 +70,8 @@ def standings(employees) -> list[Standing]:
     employees = list(employees)
     ids = [employee.pk for employee in employees]
     components = list(SalaryComponent.objects.all())
-    current: dict[int, dict[int, Decimal]] = {}
-    for line in StructureLine.objects.filter(employee__in=ids, effective_to__isnull=True):
-        current.setdefault(line.employee_id, {})[line.component_id] = line.amount
-    grades = Grade.objects.filter(pk__in={e.grade_id for e in employees if e.grade_id})
-    target = {
-        grade.pk: {row.component_id: row.amount for row in grade.amounts.all()}
-        for grade in grades.prefetch_related("amounts")
-    }
+    current = staff.open_amounts(ids)
+    target = entitlement.targets(employees)
     waiting = set(
         PayRequestLine.objects.filter(
             request__status=PayRequestStatus.PENDING, employee__in=ids
@@ -87,7 +79,7 @@ def standings(employees) -> list[Standing]:
     )
     found = []
     for employee in employees:
-        own, wanted = current.get(employee.pk, {}), target.get(employee.grade_id, {})
+        own, wanted = current.get(employee.pk, {}), target.get(employee.pk, {})
         parts = tuple(
             Part(c, own.get(c.pk, ZERO), wanted.get(c.pk, ZERO))
             for c in components
@@ -158,7 +150,9 @@ def submit(
     audit.lock()
     wanted = set(employees)
     people = list(
-        Employee.objects.select_related("payee", "grade").filter(pk__in=wanted, is_active=True)
+        Employee.objects.select_related("payee", "grade", "admin_position").filter(
+            pk__in=wanted, is_active=True
+        )
     )
     if len(people) != len(wanted):
         raise _field("EMPLOYEE_INVALID", "employees", "في الأسماء من هو غير موجود أو معطَّل.")
@@ -168,10 +162,12 @@ def submit(
             label = PayState(row.state).label
             message = f"{row.employee.name}: {label}، فلا يُرسل للاعتماد."
             raise _field("PAY_NOT_SENDABLE", "employees", message, 409)
-        for change in row.changes:
-            staff.refuse_later_change(
-                row.employee, change.component, effective_from, "effective_from"
-            )
+    changed = [
+        staff.NewLine(row.employee, part.component, part.before, part.after)
+        for row in rows
+        for part in row.changes
+    ]
+    staff.refuse_later_change(changed, effective_from)
     attachment = attachments.claim(attachment_id, actor, required=True, what="القرار")
     request = PayRequest.objects.create(
         decision_ref=decision_ref,
@@ -195,7 +191,7 @@ def submit(
     )
     _audit("PAY_REQUESTED", request, actor, cap, ip, lines=_recorded(lines))
     notify.send_to_roles(
-        [Role.VICE_DEAN],
+        [Role.FINANCE_MANAGER],
         kind="PAY_REQUESTED",
         title="مرتبات تنتظر اعتمادك",
         body=f"قرار {decision_ref}، من {months.label(months.of(effective_from))}",
@@ -208,7 +204,7 @@ def is_current(request: PayRequest) -> bool:
     """ما في الطلب هو ما تقوله الدرجات والهيكل الآن، وأصحابه نشطون."""
     lines = list(request.lines.all())
     saved = {(r.employee_id, r.grade_id, r.component_id): (r.before, r.after) for r in lines}
-    people = Employee.objects.select_related("payee", "grade").filter(
+    people = Employee.objects.select_related("payee", "grade", "admin_position").filter(
         pk__in={line.employee_id for line in lines}, is_active=True
     )
     now = {
@@ -249,8 +245,8 @@ def _tell(request: PayRequest, title: str, body: str) -> None:
 
 @transaction.atomic
 def approve(actor: User, request_id: int, *, ip: str | None = None) -> StructureChange:
-    """R30: لا يتغير مرتب إلا هنا، بيد الوكيل وبمرفق."""
-    cap = authority.require_role(actor, Role.VICE_DEAN)
+    """R30: لا يتغير مرتب إلا هنا، بيد المدير المالي وبمرفق."""
+    cap = authority.require_role(actor, Role.FINANCE_MANAGER)
     audit.lock()
     request = _pending(request_id)
     if request.created_by_id == actor.pk:
@@ -270,9 +266,9 @@ def approve(actor: User, request_id: int, *, ip: str | None = None) -> Structure
         created_by=actor,
     )
     lines = list(request.lines.select_related("employee__payee", "component"))
-    for no, line in enumerate(lines, start=1):
-        if line.before != line.after:
-            staff.replace_line(change, line.employee, line.component, line.after, no)
+    staff.write_lines(
+        change, [staff.NewLine(x.employee, x.component, x.before, x.after) for x in lines]
+    )
     request.change = change
     _close(request, PayRequestStatus.APPROVED, actor)
     audit.record(
@@ -291,13 +287,13 @@ def approve(actor: User, request_id: int, *, ip: str | None = None) -> Structure
         acting_for=cap.acting_for,
         ip=ip,
     )
-    _tell(request, "اعتمد الوكيل المرتبات", f"قرار {request.decision_ref}")
+    _tell(request, "اعتمد المدير المالي المرتبات", f"قرار {request.decision_ref}")
     return change
 
 
 @transaction.atomic
 def send_back(actor: User, request_id: int, reason: str, *, ip: str | None = None) -> PayRequest:
-    cap = authority.require_role(actor, Role.VICE_DEAN)
+    cap = authority.require_role(actor, Role.FINANCE_MANAGER)
     reason = " ".join(reason.split())
     if not reason:
         raise _field("RETURN_REASON_REQUIRED", "reason", "اكتب سبب الإرجاع.")
@@ -305,13 +301,13 @@ def send_back(actor: User, request_id: int, reason: str, *, ip: str | None = Non
     request = _pending(request_id)
     _close(request, PayRequestStatus.RETURNED, actor, reason=reason)
     _audit("PAY_REQUEST_RETURNED", request, actor, cap, ip, reason=reason)
-    _tell(request, "أرجع الوكيل طلب المرتبات", reason)
+    _tell(request, "أرجع المدير المالي طلب المرتبات", reason)
     return request
 
 
 @transaction.atomic
 def withdraw(actor: User, request_id: int, *, ip: str | None = None) -> PayRequest:
-    """يسحبه معدّ الرواتب قبل أن يبت فيه الوكيل، ليصحح درجة أو يغيّر الشهر."""
+    """يسحبه معدّ الرواتب قبل أن يبت فيه المدير المالي، ليصحح درجة أو يغيّر الشهر."""
     cap = authority.require_role(actor, Role.PAYROLL_CLERK)
     audit.lock()
     request = _pending(request_id)
@@ -321,7 +317,7 @@ def withdraw(actor: User, request_id: int, *, ip: str | None = None) -> PayReque
 
 
 def shown():
-    """ما ينتظر الوكيل، ومعه آخر طلب إن أُرجع: يبقى سببه ظاهراً حتى يُرسل غيره."""
+    """ما ينتظر المدير المالي، ومعه آخر طلب إن أُرجع: يبقى سببه ظاهراً حتى يُرسل غيره."""
     rows = PayRequest.objects.select_related("attachment", "created_by", "decided_by")
     found = list(rows.filter(status=PayRequestStatus.PENDING))
     last = rows.first()

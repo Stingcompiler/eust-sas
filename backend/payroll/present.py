@@ -10,6 +10,7 @@ from payroll.extension import item_label
 from payroll.models import (
     AbsenceRecord,
     AdvanceInstallment,
+    ComponentKind,
     ItemKind,
     OvertimeOrder,
     PayRequestStatus,
@@ -51,7 +52,30 @@ def employee_class(employee) -> dict:
         "category_label": category_label(employee.category),
         "grade": employee.grade_id,
         "grade_name": employee.grade_name,
+        "family_status": employee.family_status,
+        "family_status_label": employee.get_family_status_display(),
+        "admin_position": employee.admin_position_id,
+        "admin_position_name": employee.admin_position.name if employee.admin_position else "",
     }
+
+
+# اسم كل مجموعة بنود في الكشف والهيكل.
+_KIND_TITLES = {
+    ComponentKind.BASIC: "الراتب الأساسي",
+    ComponentKind.SOCIAL_ALLOWANCE: "العلاوات",
+    ComponentKind.ALLOWANCE: "البدلات",
+}
+
+
+def by_kind(rows) -> list[dict]:
+    """مجموع كل مجموعة بنود، ولو صفراً. `rows`: أزواج (البند، المبلغ)."""
+    totals = dict.fromkeys(_KIND_TITLES, ZERO)
+    for component, amount in rows:
+        totals[component.kind] += amount
+    return [
+        {"kind": kind, "label": _KIND_TITLES[kind], "amount": amount}
+        for kind, amount in totals.items()
+    ]
 
 
 def employee_row(employee) -> dict:
@@ -181,19 +205,28 @@ def _unexplained(rows: list[matching.Variance], level: str) -> Decimal:
     return sum((r.amount for r in rows if r.level == level and not r.explained), ZERO)
 
 
-def _component_totals(person: compute.EmployeePay) -> list[dict]:
-    """أعمدة الكشف المطبوع: كل مكوّن ناقصاً غيابه، ثم الإضافي والإضافات."""
+def _earning_totals(person: compute.EmployeePay, *, grouped: bool = False) -> list[dict]:
+    """أعمدة الاستحقاق: كل بند ناقصاً غيابه، أو كل مجموعة بنود، ثم الإضافي والإضافات."""
+    titles = list(_KIND_TITLES)
     totals: dict[str, dict] = {}
     for item in person.items:
         if item.kind != ItemKind.EARNING:
             continue
-        if item.component is not None:
-            key, label = f"C{item.component_id}", item.component.name
+        component, kind = item.component, ""
+        if component is not None:
+            kind = component.kind
+            if grouped:
+                key, label, order = kind, _KIND_TITLES[kind], (0, titles.index(kind), 0)
+            else:
+                key, label = f"C{component.pk}", component.name
+                order = (0, component.position, component.pk)
         elif item.source_type == SourceType.OVERTIME:
-            key, label = "OVERTIME", "عمل إضافي"
+            key, label, order = "OVERTIME", "عمل إضافي", (1, 0, 0)
         else:
-            key, label = "ADDITION", "إضافات"
-        row = totals.setdefault(key, {"key": key, "label": label, "amount": ZERO})
+            key, label, order = "ADDITION", "إضافات", (2, 0, 0)
+        row = totals.setdefault(
+            key, {"key": key, "label": label, "kind": kind, "order": order, "amount": ZERO}
+        )
         row["amount"] += item.amount
     return list(totals.values())
 
@@ -203,7 +236,8 @@ def _deduction_totals(person: compute.EmployeePay) -> list[dict]:
     for row in person.statutory:
         if row.kind == ItemKind.DEDUCTION:
             kept = totals.setdefault(
-                row.rule.code, {"key": row.rule.code, "label": row.rule.name, "amount": ZERO}
+                row.rule.code,
+                {"key": row.rule.code, "label": row.rule.name, "kind": "", "amount": ZERO},
             )
             kept["amount"] += row.amount
     for item in person.items:
@@ -211,21 +245,19 @@ def _deduction_totals(person: compute.EmployeePay) -> list[dict]:
             continue
         advance = item.source_type == SourceType.INSTALLMENT
         key, label = ("INSTALLMENT", "أقساط سلف") if advance else ("OTHER", "خصوم أخرى")
-        kept = totals.setdefault(key, {"key": key, "label": label, "amount": ZERO})
+        kept = totals.setdefault(key, {"key": key, "label": label, "kind": "", "amount": ZERO})
         kept["amount"] += item.amount
     return list(totals.values())
 
 
 def _columns(people: list[dict], field: str) -> list[dict]:
-    """اتحاد أعمدة الموظفين بترتيب ظهورها، ومجموع كل عمود."""
+    """اتحاد أعمدة الموظفين ومجموع كل عمود: البنود بترتيبها، والخصوم بترتيب ظهورها."""
     found: dict[str, dict] = {}
     for person in people:
         for row in person[field]:
-            kept = found.setdefault(
-                row["key"], {"key": row["key"], "label": row["label"], "amount": ZERO}
-            )
+            kept = found.setdefault(row["key"], {**row, "amount": ZERO})
             kept["amount"] += row["amount"]
-    return list(found.values())
+    return sorted(found.values(), key=lambda column: column.get("order", ()))
 
 
 def _totals(people: list[dict]) -> dict:
@@ -255,6 +287,7 @@ def _groups(people: list[dict]) -> list[dict]:
             "total_label": _GROUP_TITLES[category][1],
             "employees": len(rows),
             "earning_columns": _columns(rows, "earnings_by_component"),
+            "kind_columns": _columns(rows, "earnings_by_kind"),
             "deduction_columns": _columns(rows, "deductions_by_kind"),
             "totals": _totals(rows),
         }
@@ -283,7 +316,8 @@ def run_detail(user: User, run: PayrollRun) -> dict:
                 "deductions": person.deductions,
                 "net": person.net,
                 "employer": person.employer,
-                "earnings_by_component": _component_totals(person),
+                "earnings_by_component": _earning_totals(person),
+                "earnings_by_kind": _earning_totals(person, grouped=True),
                 "deductions_by_kind": _deduction_totals(person),
                 "items": _items(person, files),
                 "variances": [_variance(row, names) for row in rows],
@@ -305,6 +339,7 @@ def run_detail(user: User, run: PayrollRun) -> dict:
         "can_edit": editable,
         "employees": people,
         "earning_columns": _columns(people, "earnings_by_component"),
+        "kind_columns": _columns(people, "earnings_by_kind"),
         "deduction_columns": _columns(people, "deductions_by_kind"),
         "groups": _groups(people),
         "totals": _totals(people),
@@ -390,6 +425,7 @@ def structure_change(change) -> dict:
     return {
         "id": change.pk,
         "decision_ref": change.decision_ref,
+        "allowances_only": change.allowances_only,
         "effective_from": change.effective_from,
         "note": change.note,
         "created_by": change.created_by.full_name,
@@ -410,9 +446,19 @@ def _pay_change(employee, category: str, grade_name: str, rows) -> dict:
         "employee": employee_ref(employee),
         "category_label": category_label(category),
         "grade_name": grade_name,
+        "family_status_label": employee.get_family_status_display(),
+        "admin_position_name": employee.admin_position.name if employee.admin_position else "",
         "before": before,
         "after": after,
         "difference": after - before,
+        "groups": [
+            {**was, "before": was["amount"], "after": will["amount"]}
+            for was, will in zip(
+                by_kind((row.component, row.before) for row in rows),
+                by_kind((row.component, row.after) for row in rows),
+                strict=True,
+            )
+        ],
         "lines": [
             {"component": row.component, "before": row.before, "after": row.after} for row in rows
         ],
@@ -423,7 +469,9 @@ def pay_request(request) -> dict:
     """الطلب بما أُرسل، ولو تغيّرت الدرجات بعده."""
     waiting = request.status == PayRequestStatus.PENDING
     grouped: dict[int, list] = {}
-    for line in request.lines.select_related("employee__payee", "grade", "component"):
+    for line in request.lines.select_related(
+        "employee__payee", "employee__admin_position", "grade", "component"
+    ):
         grouped.setdefault(line.employee_id, []).append(line)
     people = [
         _pay_change(lines[0].employee, lines[0].grade.category, lines[0].grade.name, lines)
@@ -470,6 +518,7 @@ def structure_table() -> dict:
                 "state": standing.state,
                 "state_label": pay_requests.PayState(standing.state).label,
                 "salary_account": employee.salary_account.code,
+                "groups": by_kind((line.component, line.amount) for line in own),
                 "lines": [structure_line(line) for line in own],
                 "total": sum((line.amount for line in own), ZERO),
             }
@@ -479,12 +528,10 @@ def structure_table() -> dict:
         "month": months.first_day(month),
         "last_paid_month": months.first_day(last) if last is not None else None,
         # أقرب شهر يسري فيه قرار جديد.
-        "earliest_month": months.first_day(
-            max(month, months.shift(last, 1)) if last is not None else month
-        ),
+        "earliest_month": staff.earliest_open_month(),
         "rows": rows,
         "total": sum((row["total"] for row in rows), ZERO),
-        # من يختلف مرتبه عن درجته ولم يُرسل بعد، وما ينتظر الوكيل أو أرجعه.
+        # من يختلف مرتبه عن درجته ولم يُرسل بعد، وما ينتظر المدير المالي أو أرجعه.
         "proposals": proposals,
         "requests": [pay_request(row) for row in pay_requests.shown()],
         "changes": [structure_change(row) for row in staff.changes_since_last_run()],

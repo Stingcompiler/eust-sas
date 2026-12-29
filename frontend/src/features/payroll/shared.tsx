@@ -4,6 +4,7 @@ import * as React from "react"
 
 import type {
   EmployeeRef,
+  FamilyStatus,
   PayrollColumn,
   PayrollGroup,
   PayrollPerson,
@@ -16,6 +17,7 @@ import { useOfflineReason } from "@/components/shell/connection"
 import { Button, buttonClass } from "@/components/ui/button"
 import { DisabledReason } from "@/components/ui/feedback"
 import { Field, Select } from "@/components/ui/field"
+import { employeeCount } from "@/lib/format"
 
 export const runHref = (id: number) => `/payroll/view/?id=${id}`
 export const runPrintHref = (id: number) => `/payroll/print/?id=${id}`
@@ -36,6 +38,13 @@ export const CATEGORIES: { value: StaffCategory; label: string }[] = [
   { value: "STAFF", label: "موظف" },
   { value: "FACULTY", label: "هيئة تدريس" },
 ]
+
+export const FAMILY: { value: FamilyStatus; label: string }[] = [
+  { value: "SINGLE", label: "غير متزوج" },
+  { value: "MARRIED", label: "متزوج" },
+  { value: "PARENT", label: "متزوج وله أبناء" },
+]
+
 export type CategoryChoice = "ALL" | "" | StaffCategory
 
 export function CategoryFilter({
@@ -124,6 +133,74 @@ export function DownloadLink({ href, children }: { href: string; children: React
   )
 }
 
+/** بنود المرتب تحت اسم صاحبه، تُفتح عند الحاجة: مجاميعها في أعمدة الجدول. */
+export function PayLines({
+  lines,
+}: {
+  lines: { component: { id: number; name: string }; amount: string; before?: string }[]
+}) {
+  if (lines.length === 0) return null
+  return (
+    <details className="mt-1 font-regular">
+      <summary className="w-fit cursor-pointer text-primary-strong underline underline-offset-2">
+        البنود
+      </summary>
+      <ul className="mt-1 flex flex-col gap-1">
+        {lines.map((line) => (
+          <li key={line.component.id} className="flex flex-wrap justify-between gap-x-4">
+            <span>{line.component.name}</span>
+            <span>
+              {line.before !== undefined && line.before !== line.amount ? (
+                <span className="text-text-muted">
+                  كان <Amount value={line.before} />{" "}
+                </span>
+              ) : null}
+              <Amount value={line.amount} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+/** أكثر من هذا يُطوى: قرار بدلات واحد قد يمس كل العاملين. */
+const OPEN_LINES = 6
+
+function ChangeLines({ change }: { change: StructureChange }) {
+  const people = new Set(change.lines.map((line) => line.employee.id)).size
+  if (people === 0) {
+    return <p className="text-text-muted">لم يتغير به مرتب أحد: غيّر مبالغ درجات أو وظائف وحدها.</p>
+  }
+  const list = (
+    <ul className="flex flex-col gap-1">
+      {change.lines.map((line) => (
+        <li
+          key={`${line.employee.id}-${line.component.id}`}
+          className="flex flex-wrap items-baseline justify-between gap-x-4"
+        >
+          <span>
+            {line.employee.name} · {line.component.name}
+          </span>
+          <span className="text-text-secondary">
+            من <Amount value={line.before} /> إلى{" "}
+            <Amount value={line.after} className="font-semibold text-text" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+  if (change.lines.length <= OPEN_LINES) return list
+  return (
+    <details>
+      <summary className="mb-2 w-fit cursor-pointer text-primary-strong underline underline-offset-2">
+        تغيّر مرتب {employeeCount(people)}
+      </summary>
+      {list}
+    </details>
+  )
+}
+
 /** قرارات الهيكل: ما كان وما صار لكل موظف ومكوّن، بمستند القرار (R30). */
 export function StructureChanges({ changes }: { changes: StructureChange[] }) {
   return (
@@ -132,8 +209,8 @@ export function StructureChanges({ changes }: { changes: StructureChange[] }) {
         <li key={change.id} className="flex flex-col gap-2 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-semibold">
-              قرار <Code>{change.decision_ref}</Code> · يسري من{" "}
-              <MonthText value={change.effective_from} />
+              {change.allowances_only ? "قرار بدلات" : "قرار"} <Code>{change.decision_ref}</Code> ·
+              يسري من <MonthText value={change.effective_from} />
             </span>
             <AttachmentLink attachment={change.attachment} />
           </div>
@@ -142,22 +219,7 @@ export function StructureChanges({ changes }: { changes: StructureChange[] }) {
             {change.created_by} في <DateTimeText value={change.created_at} />
             {change.note ? <> · {change.note}</> : null}
           </p>
-          <ul className="flex flex-col gap-1">
-            {change.lines.map((line) => (
-              <li
-                key={`${line.employee.id}-${line.component.id}`}
-                className="flex flex-wrap items-baseline justify-between gap-x-4"
-              >
-                <span>
-                  {line.employee.name} · {line.component.name}
-                </span>
-                <span className="text-text-secondary">
-                  من <Amount value={line.before} /> إلى{" "}
-                  <Amount value={line.after} className="font-semibold text-text" />
-                </span>
-              </li>
-            ))}
-          </ul>
+          <ChangeLines change={change} />
         </li>
       ))}
     </ul>

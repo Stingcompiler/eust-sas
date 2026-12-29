@@ -12,6 +12,7 @@ from ledger import balances
 from payroll import compute, matching, present, records, runs, sources
 from payroll.models import (
     AdjustmentKind,
+    Employee,
     OvertimeOrder,
     OvertimeStatus,
     PayrollAdjustment,
@@ -228,6 +229,7 @@ def test_draft_run_is_deleted_with_its_voucher(pair):
 
 
 def test_R28_insurance_base_is_the_flagged_components_only(pair):
+    Employee.objects.filter(pk=pair.sara.pk).update(family_status="MARRIED")
     change(pair, pair.sara, SOCIAL_ALLOWANCE=5000)
     SalaryComponent.objects.filter(code="ALLOWANCE").update(in_insurance_base=False)
     SalaryComponent.objects.filter(code__in=("BASIC", "SOCIAL_ALLOWANCE")).update(

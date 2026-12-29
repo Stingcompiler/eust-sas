@@ -36,7 +36,7 @@ def _basic(employee) -> Decimal:
 # ---------- R30 ----------
 
 
-def test_R30_structure_changes_only_when_the_vice_dean_approves_a_decision(pair):
+def test_R30_structure_changes_only_when_the_finance_manager_approves_a_decision(pair):
     set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
     # مبالغ الدرجة تغيّرت، ومرتب صاحبتها كما هو.
     assert _basic(pair.sara) == D("60000")
@@ -45,20 +45,20 @@ def test_R30_structure_changes_only_when_the_vice_dean_approves_a_decision(pair)
     with refused("DECISION_REQUIRED"):
         send(pair, pair.sara, decision_ref=" ")
     request = send(pair, pair.sara)
-    others = (pair.dean, pair.fm, pair.auditor, pair.payroll, pair.clerk, pair.admin, pair.viewer)
+    others = (pair.dean, pair.vice, pair.auditor, pair.payroll, pair.clerk, pair.admin, pair.viewer)
     for user in others:
         with refused("PERMISSION_DENIED", 403):
             pay_requests.approve(user, request.pk)
         with refused("PERMISSION_DENIED", 403):
             pay_requests.send_back(user, request.pk, "سبب")
     with refused("DEPUTY_IDLE", 403):
-        pay_requests.approve(pair.vice_deputy, request.pk)
+        pay_requests.approve(pair.fm_deputy, request.pk)
     assert _basic(pair.sara) == D("60000")
-    decision = pay_requests.approve(pair.vice, request.pk)
+    decision = pay_requests.approve(pair.fm, request.pk)
     assert _basic(pair.sara) == D("65000")
-    assert (decision.created_by, decision.attachment) == (pair.vice, request.attachment)
+    assert (decision.created_by, decision.attachment) == (pair.fm, request.attachment)
     with refused("PAY_REQUEST_DECIDED", 409):
-        pay_requests.approve(pair.vice, request.pk)
+        pay_requests.approve(pair.fm, request.pk)
 
 
 def test_R30_earlier_lines_are_ended_and_never_erased(pair):
@@ -99,7 +99,7 @@ def test_structure_change_starts_a_month_after_the_last_paid_run(pair):
     paid_run(pair)
     # صُرف شهره وهو ينتظر: لا يُعتمد عليه، ولا يُرسل غيره له.
     with refused("STRUCTURE_MONTH_PAID", 409):
-        pay_requests.approve(pair.vice, waiting.pk)
+        pay_requests.approve(pair.fm, waiting.pk)
     pay_requests.withdraw(pair.payroll, waiting.pk)
     with refused("STRUCTURE_MONTH_PAID", 409):
         send(pair, pair.sara)

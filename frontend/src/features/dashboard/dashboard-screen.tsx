@@ -73,30 +73,22 @@ function FinancialSetupPrompt() {
   )
 }
 
-/** في الخطوة 5 من المعالج يُدخل الوكيل الموازنة ويعتمد الهيكل، ولا سند يُصرف بلا موازنة. تختفي متى أتمّ نصيبه. */
+/** في الخطوة 5 من المعالج يُدخل الوكيل الموازنة، ولا سند يُصرف بلا موازنة. تختفي متى أرسلها. */
 function ViceSetupPrompt() {
   const { data } = useFinancialSetup()
-  if (!data?.first_year || (data.salary_structure_set && data.budget_submitted)) return null
+  if (!data?.first_year || data.budget_submitted) return null
   return (
-    <Card title="إعداد ينتظرك">
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-text-secondary">
-          أنت من يُدخل موازنة السنة ويؤكدها العميد، ومن يعتمد المرتبات التي يرسلها معدّ الرواتب. لا
-          سند يُصرف بلا موازنة معتمدة.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {data.budget_submitted ? null : (
-            <Link href="/budget/" className={buttonClass("primary")}>
-              إدخال الموازنة
-            </Link>
-          )}
-          {data.salary_structure_set ? null : (
-            <Link href="/payroll/structure/" className={buttonClass("secondary")}>
-              الهيكل الراتبي
-            </Link>
-          )}
-        </div>
-      </div>
+    <Card
+      title="إعداد ينتظرك"
+      actions={
+        <Link href="/budget/" className={buttonClass("primary")}>
+          إدخال الموازنة
+        </Link>
+      }
+    >
+      <p className="text-sm text-text-secondary">
+        أنت من يُدخل موازنة السنة ويؤكدها العميد. لا سند يُصرف بلا موازنة معتمدة.
+      </p>
     </Card>
   )
 }

@@ -43,6 +43,7 @@ export const PAGE_KEYS: Record<string, readonly string[] | null> = {
   "/payroll/": ["payroll"],
   "/payroll/advances/": ["advances"],
   "/payroll/employees/": ["employees"],
+  "/payroll/allowances/": ["allowances"],
   "/payroll/grades/": ["staff-grades"],
   "/payroll/insurance/": ["payroll"],
   "/payroll/print/": ["payroll"],

@@ -1,6 +1,7 @@
 """الدرجات العلمية والوظيفية ومبالغها (السؤال 293): يُنشئها معدّ الرواتب.
 
-مبالغ الدرجة قائمة لا مرتب: تغييرها لا يمس مرتب أحد حتى يُرسل ويعتمده الوكيل (`pay_requests`).
+يكتب بنود الراتب الأساسي والعلاوات. والبدلات بقرار المدير المالي (`allowances`، السؤال 294).
+مبالغ الدرجة قائمة لا مرتب: تغييرها لا يمس مرتب أحد حتى يُرسل ويعتمده المدير المالي (`pay_requests`).
 الدرجة لا تُحذف، بل تُعطَّل: لا تُختار لأحد بعدها، ومن عليها يبقى عليها.
 """
 
@@ -13,7 +14,7 @@ from core import audit, authority
 from core.errors import AppError
 from core.models import User
 from core.roles import Role
-from payroll.models import Grade, GradeAmount, SalaryComponent, StaffCategory
+from payroll.models import ComponentKind, Grade, GradeAmount, SalaryComponent, StaffCategory
 
 
 def _field(code: str, field: str, message: str, status: int = 400) -> AppError:
@@ -44,6 +45,12 @@ def _values(amounts: list[dict]) -> dict[int, Decimal]:
     for no, row in enumerate(amounts, start=1):
         if row["component"] not in known:
             raise _field("COMPONENT_INVALID", f"amounts.{no}.component", "المكوّن غير موجود.")
+        item = known[row["component"]]
+        if item.kind == ComponentKind.ALLOWANCE or not item.is_active:
+            message = (
+                f"«{item.name}» ليس من بنود الراتب الأساسي المفعَّلة. البدلات يضعها المدير المالي."
+            )
+            raise _field("COMPONENT_NOT_BASIC", f"amounts.{no}.component", message)
         if row["amount"] < 0:
             raise _field("AMOUNT_INVALID", f"amounts.{no}.amount", "المبلغ لا يكون سالباً.")
     return {row["component"]: row["amount"] for row in amounts if row["amount"] > 0}
@@ -91,7 +98,8 @@ def save_grade(
     grade.name, grade.position, grade.is_active = name, position, is_active
     grade.revision += 1
     grade.save()
-    grade.amounts.all().delete()
+    # البدلات ليست في نموذج معدّ الرواتب، فتبقى كما وضعها المدير المالي.
+    grade.amounts.exclude(component__kind=ComponentKind.ALLOWANCE).delete()
     GradeAmount.objects.bulk_create(
         GradeAmount(grade=grade, component_id=component, amount=amount)
         for component, amount in values.items()

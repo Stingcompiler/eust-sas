@@ -83,7 +83,16 @@ class MonthSources:
                 [
                     row.employee.pk,
                     row.employee.salary_account_id,
-                    [[line.pk, line.component_id, f"{line.amount:.2f}"] for line in row.structure],
+                    [
+                        [
+                            line.pk,
+                            line.component_id,
+                            f"{line.amount:.2f}",
+                            line.component.in_insurance_base,
+                            line.component.in_tax_base,
+                        ]
+                        for line in row.structure
+                    ],
                     *(
                         [[item.pk, f"{item.amount:.2f}"] for item in rows]
                         for rows in (

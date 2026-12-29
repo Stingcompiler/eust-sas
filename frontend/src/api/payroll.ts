@@ -31,6 +31,13 @@ export type StaffCategory = Schemas["PayrollGroup"]["category"] & ("STAFF" | "FA
 export type Grade = Schemas["Grade"]
 export type Grades = Schemas["Grades"]
 export type GradeOption = Schemas["GradeOption"]
+export type PositionOption = Schemas["PositionOption"]
+export type FamilyStatus = Schemas["FamilyStatusEnum"]
+export type Allowances = Schemas["Allowances"]
+export type AllowanceAmounts = Schemas["AllowanceAmountsRequest"]
+export type AdminPosition = Schemas["Position"]
+export type SalaryItem = Schemas["SalaryItem"]
+export type ItemKind = Schemas["SalaryComponentKindEnum"]
 export type PayChange = Schemas["PayChange"]
 export type PayRequest = Schemas["SalaryRequest"]
 export type PayrollGroup = Schemas["PayrollGroup"]
@@ -80,6 +87,8 @@ export const usePayrollOptions = (enabled: boolean) =>
   usePayrollRead<PayrollOptions>(["options"], "/api/payroll/options/", { enabled })
 
 export const useGrades = () => usePayrollRead<Grades>(["grades"], "/api/payroll/grades/")
+export const useAllowances = () =>
+  usePayrollRead<Allowances>(["allowances"], "/api/payroll/allowances/")
 export const useStructure = () =>
   usePayrollRead<Structure>(["structure"], "/api/payroll/structure/")
 export const useStructureAnnual = (year: number, enabled: boolean) =>
@@ -156,6 +165,21 @@ export function useSchedulePreview(body: string | null) {
   })
 }
 
+/** أثر قرار بدلات قبل تسجيله، بحسبة الخادم. */
+export function useAllowanceEffect(body: string) {
+  return useQuery({
+    queryKey: [...root, "allowance-effect", body],
+    queryFn: ({ signal }) =>
+      apiRequest<Schemas["AllowanceEffect"]>("/api/payroll/allowances/preview/", {
+        method: "POST",
+        body: JSON.parse(body) as unknown,
+        signal,
+      }),
+    retry: false,
+    gcTime: 0,
+  })
+}
+
 // ---------- الكتابة ----------
 
 const post = <T>(path: string, body?: unknown) => apiRequest<T>(path, { method: "POST", body })
@@ -176,6 +200,16 @@ export const payrollApi = {
   createGrade: (body: Schemas["GradeCreateRequest"]) => post<Grades>("/api/payroll/grades/", body),
   updateGrade: (id: number, body: Schemas["GradeUpdateRequest"]) =>
     put<Grades>(`/api/payroll/grades/${id}/`, body),
+  changeAllowances: (body: Schemas["AllowanceDecisionRequest"]) =>
+    post<Allowances>("/api/payroll/allowances/", body),
+  createItemKind: (body: Schemas["SalaryItemCreateRequest"]) =>
+    post<Allowances>("/api/payroll/items/", body),
+  updateItemKind: (id: number, body: Schemas["SalaryItemUpdateRequest"]) =>
+    put<Allowances>(`/api/payroll/items/${id}/`, body),
+  createPosition: (body: Schemas["PositionCreateRequest"]) =>
+    post<Allowances>("/api/payroll/positions/", body),
+  updatePosition: (id: number, body: Schemas["PositionUpdateRequest"]) =>
+    put<Allowances>(`/api/payroll/positions/${id}/`, body),
   submitPay: (body: Schemas["SalaryRequestWriteRequest"]) =>
     post<Structure>("/api/payroll/pay-requests/", body),
   approvePay: (id: number) => post<Structure>(`/api/payroll/pay-requests/${id}/approve/`),

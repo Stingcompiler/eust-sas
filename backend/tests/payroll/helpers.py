@@ -5,14 +5,16 @@ import itertools
 from decimal import Decimal
 
 from core import attachments, time
-from payroll import grades, months, pay_requests, runs, staff
+from payroll import allowances, grades, months, pay_requests, runs, staff
 from payroll.models import (
+    ComponentKind,
     Employee,
     Grade,
     PayRequest,
     PayrollRun,
     SalaryComponent,
     StaffAdvance,
+    StructureChange,
 )
 from tests.factories import PDF_BYTES, account, pdf
 from tests.vouchers import flow
@@ -37,8 +39,53 @@ def component(code: str) -> SalaryComponent:
     return SalaryComponent.objects.get(code=code)
 
 
-def set_grade(people, grade=None, *, name="", category="STAFF", position=0, **amounts) -> Grade:
-    """درجة ومبالغها من معدّ الرواتب: `BASIC=100000, ALLOWANCE=50000`."""
+def allowances_of(grade: Grade) -> dict[str, Decimal]:
+    rows = grade.amounts.filter(component__kind=ComponentKind.ALLOWANCE)
+    return {row.component.code: row.amount for row in rows}
+
+
+def decide(
+    people,
+    grade: Grade | None = None,
+    *,
+    on: datetime.date | None = None,
+    positions: dict | None = None,
+    cash: bool | None = None,
+    **amounts,
+):
+    """قرار بدلات من المدير المالي: `decide(people, grade, ALLOWANCE=50000)`. ما لم يُذكر يبقى."""
+    return allowances.change(
+        people.fm,
+        effective_from=on or month(),
+        decision_ref=f"قرار بدلات {next(_serial)}",
+        attachment_id=document(people.fm),
+        seen=allowances.version(),
+        grades=[
+            {"grade": grade.pk, "component": component(code).pk, "amount": Decimal(amount)}
+            for code, amount in amounts.items()
+        ],
+        wanted_positions=[
+            {"position": position.pk, "amount": Decimal(amount)}
+            for position, amount in (positions or {}).items()
+        ],
+        cash_substitute=allowances.cash_is_open() if cash is None else cash,
+    )
+
+
+def set_grade(people, grade=None, *, on=None, **fields) -> Grade:
+    """درجة بمبالغها: `BASIC=100000, ALLOWANCE=50000`. الأساسي من معدّ الرواتب، والبدلات بقرار."""
+    known = {row.code: row.kind for row in SalaryComponent.objects.all()}
+    amounts = {code: fields.pop(code) for code in list(fields) if code in known}
+    bonus = {c: a for c, a in amounts.items() if known[c] == ComponentKind.ALLOWANCE}
+    grade = _basic(people, grade, **fields, **{c: a for c, a in amounts.items() if c not in bonus})
+    held = allowances_of(grade)
+    bonus = {c: Decimal(0) for c in held} | bonus
+    if any(held.get(code, 0) != amount for code, amount in bonus.items()):
+        decide(people, grade, on=on, **bonus)
+    return grade
+
+
+def _basic(people, grade, *, name="", category="STAFF", position=0, **amounts) -> Grade:
     rows = [
         {"component": component(code).pk, "amount": Decimal(amount)}
         for code, amount in amounts.items()
@@ -72,11 +119,16 @@ def send(people, *employees: Employee, on: datetime.date | None = None, **fields
 
 
 def change(people, employee: Employee, *, on: datetime.date | None = None, **amounts):
-    """مرتب جديد لصاحب الدرجة: تتغير مبالغ درجته، ثم يُرسل ويعتمده الوكيل. ما لم يُذكر يبقى."""
+    """مرتب جديد لصاحب الدرجة. ما لم يُذكر يبقى.
+
+    البدلات تسري بقرارها على من له مرتب معتمد، وما بقي يُرسل ويعتمده المدير المالي.
+    """
     employee.refresh_from_db()
     kept = {row.component.code: row.amount for row in employee.grade.amounts.all()}
-    set_grade(people, employee.grade, **{**kept, **amounts})
-    return pay_requests.approve(people.vice, send(people, employee, on=on).pk)
+    set_grade(people, employee.grade, on=on, **{**kept, **amounts})
+    if pay_requests.standings([employee])[0].state != pay_requests.PayState.DIFFERS:
+        return StructureChange.objects.order_by("-pk").first()
+    return pay_requests.approve(people.fm, send(people, employee, on=on).pk)
 
 
 def hire(

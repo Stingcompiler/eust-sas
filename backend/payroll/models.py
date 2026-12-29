@@ -35,13 +35,42 @@ class ComponentKind(models.TextChoices):
     SOCIAL_ALLOWANCE = "SOCIAL_ALLOWANCE", "علاوة اجتماعية"
 
 
+class AmountSource(models.TextChoices):
+    """من أين مبلغ البند (السؤال 294)."""
+
+    GRADE = "GRADE", "مبلغ لكل درجة"
+    POSITION = "POSITION", "حسب الوظيفة الإدارية"
+    CASH = "CASH", "محسوب من الراتب الأساسي والحالة الاجتماعية"
+
+
+class FamilyStatus(models.TextChoices):
+    SINGLE = "SINGLE", "غير متزوج"
+    MARRIED = "MARRIED", "متزوج"
+    PARENT = "PARENT", "متزوج وله أبناء"
+
+
+class Entitled(models.TextChoices):
+    ALL = "ALL", "الكل"
+    MARRIED = "MARRIED", "المتزوج"
+    PARENT = "PARENT", "من له أبناء"
+
+
 class SalaryComponent(Timestamped):
+    """بند في المرتب. يضيفه المدير المالي ويعدّله (السؤال 294)، ولا يُحذف."""
+
     code = models.CharField(max_length=32, unique=True)
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=20, choices=ComponentKind.choices)
     account = models.ForeignKey("accounts.Account", on_delete=models.PROTECT, related_name="+")
     in_insurance_base = models.BooleanField(default=False)
     in_tax_base = models.BooleanField(default=False)
+    amount_source = models.CharField(
+        max_length=8, choices=AmountSource.choices, default=AmountSource.GRADE
+    )
+    entitled = models.CharField(max_length=7, choices=Entitled.choices, default=Entitled.ALL)
+    # يدخل المرتب الذي يُحسب منه البديل النقدي.
+    in_cash_base = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
     position = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -49,7 +78,8 @@ class SalaryComponent(Timestamped):
 
 
 class Grade(Timestamped):
-    """درجة ومبالغها الشهرية (السؤال 293). تغييرها لا يغيّر مرتب أحد حتى يعتمده الوكيل بطلب."""
+    """درجة ومبالغها الشهرية (السؤال 293). بنود الراتب الأساسي والعلاوات من معدّ الرواتب،
+    ولا تغيّر مرتب أحد حتى تُعتمد بطلب. والبدلات بقرار المدير المالي (السؤال 294)."""
 
     category = models.CharField(max_length=8, choices=StaffCategory.choices)
     name = models.CharField(max_length=100)
@@ -70,7 +100,7 @@ class Grade(Timestamped):
 
 class GradeAmount(models.Model):
     grade = models.ForeignKey(Grade, on_delete=models.CASCADE, related_name="amounts")
-    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="+")
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="amounts")
     amount = models.DecimalField(max_digits=18, decimal_places=2)
 
     class Meta:
@@ -78,6 +108,24 @@ class GradeAmount(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["grade", "component"], name="gradeamount_unique"),
             models.CheckConstraint(condition=Q(amount__gt=0), name="gradeamount_positive"),
+        ]
+
+
+class AdminPosition(Timestamped):
+    """وظيفة إدارية لها بدل أعباء (السؤال 294): عميد، رئيس قسم. المبلغ بقرار البدلات."""
+
+    name = models.CharField(max_length=100, unique=True)
+    amount = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    position = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(name=""), name="adminposition_name_present"),
+            models.CheckConstraint(
+                condition=Q(amount__gte=0), name="adminposition_amount_not_negative"
+            ),
         ]
 
 
@@ -93,6 +141,12 @@ class Employee(Timestamped):
     )
     # ما كُتب نصاً حراً قبل التصنيف. يُمحى عند اختيار درجة من القائمة.
     old_grade = models.CharField(max_length=100, blank=True, default="")
+    family_status = models.CharField(
+        max_length=7, choices=FamilyStatus.choices, default=FamilyStatus.SINGLE
+    )
+    admin_position = models.ForeignKey(
+        AdminPosition, null=True, blank=True, on_delete=models.PROTECT, related_name="employees"
+    )
     hire_date = models.DateField()
     is_active = models.BooleanField(default=True)
     # حساب المكوّن الأساسي: 52101، أو 52105 للمعيَّن على وظيفة مقترحة (البند 1-04).
@@ -121,7 +175,7 @@ class Employee(Timestamped):
 
 
 class StructureChange(Timestamped):
-    """قرار يعدّل الهيكل (R30): يعتمده الوكيل وحده، بمرفقه وتاريخ سريانه. `created_by` من اعتمده."""
+    """قرار يعدّل الهيكل (R30) بمرفقه وتاريخ سريانه: يعتمده المدير المالي وحده (`created_by`)."""
 
     decision_ref = models.CharField(max_length=200)
     attachment = models.OneToOneField("core.Attachment", on_delete=models.PROTECT, related_name="+")
@@ -131,6 +185,9 @@ class StructureChange(Timestamped):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
+
+    # قرار بدلات من المدير المالي مباشرة، بلا طلب من معدّ الرواتب (السؤال 294).
+    allowances_only = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-id"]
@@ -172,14 +229,14 @@ class StructureLine(models.Model):
 
 
 class PayRequestStatus(models.TextChoices):
-    PENDING = "PENDING", "بانتظار الوكيل"
+    PENDING = "PENDING", "بانتظار المدير المالي"
     APPROVED = "APPROVED", "معتمد"
     RETURNED = "RETURNED", "مُرجع"
     WITHDRAWN = "WITHDRAWN", "مسحوب"
 
 
 class PayRequest(Timestamped):
-    """مرتبات أعدّها معدّ الرواتب من درجات أصحابها، ولا تسري حتى يعتمدها الوكيل (السؤال 293)."""
+    """مرتبات أعدّها معدّ الرواتب من درجات أصحابها، ولا تسري حتى يعتمدها المدير المالي (السؤال 294)."""
 
     decision_ref = models.CharField(max_length=200)
     attachment = models.OneToOneField("core.Attachment", on_delete=models.PROTECT, related_name="+")
@@ -217,7 +274,7 @@ class PayRequest(Timestamped):
 
 
 class PayRequestLine(models.Model):
-    """ما سيراه الوكيل ويعتمده: كل مكوّن لموظف، وما كان وما يصير، ودرجته لحظة الإرسال."""
+    """ما سيراه المدير المالي ويعتمده: كل مكوّن لموظف، وما كان وما يصير، ودرجته لحظة الإرسال."""
 
     request = models.ForeignKey(PayRequest, on_delete=models.CASCADE, related_name="lines")
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="+")

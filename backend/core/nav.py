@@ -203,6 +203,13 @@ _CATALOG = [
             ("leases", "عقود الإيجار", "/leases/", "building-2", _leases),
             ("assets", "الأصول الثابتة", "/assets/", "monitor", _assets),
             ("staff-grades", "الدرجات", "/payroll/grades/", "award", _payroll_records),
+            (
+                "allowances",
+                "البدلات والبنود",
+                "/payroll/allowances/",
+                "sliders-horizontal",
+                _payroll_records,
+            ),
             ("employees", "العاملون", "/payroll/employees/", "id-card", _payroll_records),
             (
                 "salary-structure",
