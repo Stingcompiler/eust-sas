@@ -33,6 +33,9 @@ export type PayBody = Schemas["PayRequest"]
 export type Opening = Schemas["Opening"]
 export type OpeningAccount = Schemas["OpeningAccount"]
 export type OpeningWrite = Schemas["OpeningWriteRequest"]
+export type OpeningCorrectionWrite = Schemas["OpeningCorrectionWriteRequest"]
+export type OpeningChange = Schemas["OpeningChange"]
+export type OpeningReversed = Schemas["OpeningReversed"]
 
 export type VoucherFilters = {
   type: string
@@ -188,11 +191,19 @@ export function useOpeningReplies() {
     saved: (opening: Opening) => queryClient.setQueryData(keys.opening, opening),
     /** مرفق لا يغيّر الصفوف. زادت المراجعة أكثر من واحدة: صفوف غيرنا لم تُقرأ، فتأتي معها لا قبلها. */
     changed: ({ id, revision }: Voucher) =>
-      queryClient.setQueryData<Opening>(keys.opening, (old) =>
-        old?.voucher?.id === id && old.voucher.revision + 1 === revision
-          ? { ...old, voucher: { ...old.voucher, revision } }
-          : old
-      ),
+      queryClient.setQueryData<Opening>(keys.opening, (old) => {
+        if (old?.voucher?.id === id && old.voucher.revision + 1 === revision) {
+          return { ...old, voucher: { ...old.voucher, revision } }
+        }
+        const correction = old?.correction
+        if (old && correction?.voucher.id === id && correction.voucher.revision + 1 === revision) {
+          return {
+            ...old,
+            correction: { ...correction, voucher: { ...correction.voucher, revision } },
+          }
+        }
+        return old
+      }),
   }
 }
 
@@ -241,6 +252,9 @@ export const voucherApi = {
     }),
   saveOpening: (body: OpeningWrite) =>
     apiRequest<Opening>("/api/financial-setup/opening/", { method: "PUT", body }),
+  /** الأرصدة الصحيحة كلها، وسبب التصحيح. القيد المرحَّل لا يتغير حتى يؤكد العميد. */
+  saveOpeningCorrection: (body: OpeningCorrectionWrite) =>
+    apiRequest<Opening>("/api/financial-setup/opening/correction/", { method: "PUT", body }),
 }
 
 /**

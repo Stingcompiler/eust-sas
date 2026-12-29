@@ -11,6 +11,7 @@ import { QueryState } from "@/components/query-state"
 import { Card } from "@/components/ui/card"
 import { InlineMessage } from "@/components/ui/feedback"
 import { runHref } from "@/features/payroll/shared"
+import { hasOpeningTrail, OpeningTrail } from "@/features/setup/opening-changes"
 import { HoldNotice } from "@/features/vouchers/budget"
 import { DeductionNote, RecheckNotice } from "@/features/vouchers/deductions"
 import { isShort, VoucherBadge, VoucherName, voucherHref } from "@/features/vouchers/shared"
@@ -65,6 +66,18 @@ export function VoucherPanel({ id }: { id: number }) {
         {voucher.preview.budget.map((row) => (
           <BudgetPosition key={row.item.id} row={row} className="rounded-md bg-surface-alt p-4" />
         ))}
+        {hasOpeningTrail(voucher) ? (
+          <OpeningTrail
+            voucher={voucher}
+            compact
+            frame={(title, content) => (
+              <div>
+                <h3 className="pb-1 text-sm font-semibold text-text-secondary">{title}</h3>
+                {content}
+              </div>
+            )}
+          />
+        ) : null}
         <div>
           <h3 className="pb-1 text-sm font-semibold text-text-secondary">مسار الاعتماد</h3>
           <ApprovalPathList route={voucher.route} confirms={short} />

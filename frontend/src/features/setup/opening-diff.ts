@@ -6,11 +6,15 @@ type Named = { code?: string; name: string } | null
 export type ComparedRows = {
   rows: { key: string; account: Named; payee: Named }[]
   /** ما يُرسل، ومفتاح صف كل سطر فيه. */
-  read: { body: { rows: OpeningWrite["rows"] }; keys: string[] }
+  read: { body: { rows: OpeningWrite["rows"] }; keys: string[]; reason?: string }
 }
 
 export function openingDifferences(mine: ComparedRows, theirs: ComparedRows): Difference[] {
   const found: Difference[] = []
+  const reason = ({ read }: ComparedRows): Shown | null =>
+    read.reason ? { kind: "text", value: read.reason } : null
+  if (reason(mine)?.value !== reason(theirs)?.value)
+    found.push({ key: "reason", label: "سبب التصحيح", mine: reason(mine), theirs: reason(theirs) })
   const at = ({ rows, read }: ComparedRows, index: number) => ({
     row: rows.find((row) => row.key === read.keys[index]),
     body: read.body.rows[index],

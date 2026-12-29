@@ -12,8 +12,8 @@ from custody import standing
 from custody.models import Custodian
 from custody.standing import ZERO
 from vouchers import extensions
-from vouchers.models import EDITABLE, Voucher, VoucherStatus, VoucherType
-from vouchers.rules import CUSTODY_TYPES, Problem
+from vouchers.models import EDITABLE, POSTED, Voucher, VoucherStatus, VoucherType
+from vouchers.rules import CUSTODY_TYPES, Problem, is_opening_correction, opening_changes
 
 
 def _money(value: Decimal) -> str:
@@ -208,6 +208,32 @@ def _unsettled(draft, custodian: Custodian) -> list[Problem]:
     ]
 
 
+def _correction_problems(draft) -> list[Problem]:
+    """تصحيح القيد الافتتاحي (QUESTIONS 291): لا يرفع رصيد عهدة فوق سقفها القائم."""
+    found = []
+    for row in opening_changes(draft.corrects_voucher, draft.lines):
+        if row.payee is None or row.difference <= 0:
+            continue
+        custodian = Custodian.objects.filter(
+            payee=row.payee, account=row.account, ceiling__gt=0
+        ).first()
+        if custodian is None:
+            continue
+        held = standing.balance(custodian) + row.difference
+        if held > custodian.ceiling:
+            found.append(
+                Problem(
+                    "CUSTODY_CEILING_EXCEEDED",
+                    f"التصحيح يرفع رصيد عهدة {custodian.name} إلى {_money(held)}، فوق سقفها "
+                    f"{_money(custodian.ceiling)}.",
+                    "amount",
+                    row.line_no,
+                    {"ceiling": f"{custodian.ceiling:.2f}", "balance": f"{held:.2f}"},
+                )
+            )
+    return found
+
+
 # ---------- التسجيل في مسار السند ----------
 
 
@@ -217,6 +243,9 @@ class CustodyExtension(extensions.Extension):
             return _issue_problems(draft)
         if draft.type == VoucherType.CUSTODY_SETTLEMENT:
             return _settlement_problems(draft)
+        posted = draft.voucher is not None and draft.voucher.status in POSTED
+        if is_opening_correction(draft) and not posted:
+            return _correction_problems(draft)
         if (
             draft.custodian is not None
             or draft.new_custody_ceiling is not None

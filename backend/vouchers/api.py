@@ -4,6 +4,8 @@
 والصرف والتأكيد بمفتاح عدم التكرار (3.4).
 """
 
+from decimal import Decimal
+
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
@@ -22,6 +24,8 @@ from deductions.models import BorneBy
 from registers.models import AssetStatus
 from vouchers import opening, present, reading, rules, services
 from vouchers.models import (
+    EDITABLE,
+    POSTED,
     JournalPurpose,
     LineKind,
     PaymentMethod,
@@ -33,6 +37,8 @@ from vouchers.models import (
     VoucherType,
 )
 from workflow.paths import Action, Path, Station
+
+ZERO = Decimal("0.00")
 
 _RATE = {"max_digits": 18, "decimal_places": 6}
 # ما يعرضه السند من أزرار للمستخدم (services.actions_for).
@@ -1208,6 +1214,12 @@ class OpeningWriteSerializer(serializers.Serializer):
     voucher = serializers.IntegerField(min_value=1, allow_null=True)
 
 
+class OpeningCorrectionWriteSerializer(OpeningWriteSerializer):
+    """الأرصدة الصحيحة كلها، لا الفرق. `revision` و`voucher` للتصحيح المعروض لا للقيد الساري."""
+
+    reason = serializers.CharField(max_length=500, trim_whitespace=True)
+
+
 class OpeningRowSerializer(serializers.Serializer):
     account = CashAccountSerializer()
     amount = MoneyField()
@@ -1235,9 +1247,57 @@ class OpeningVoucherSerializer(serializers.Serializer):
     actions = serializers.ListField(child=serializers.ChoiceField(choices=VOUCHER_ACTIONS))
 
 
+class OpeningChangeSerializer(serializers.Serializer):
+    """رصيد حساب في القيد الساري وفي تصحيحه، بطبيعة الحساب. الفرق سالب إن نقص."""
+
+    account = CashAccountSerializer()
+    payee = PayeeRefSerializer(allow_null=True)
+    before = MoneyField()
+    after = MoneyField()
+    difference = MoneyField()
+    changed = serializers.BooleanField()
+    # سطر 31101 الذي يكوّنه النظام.
+    system = serializers.BooleanField()
+
+
+class OpeningCorrectionSerializer(serializers.Serializer):
+    voucher = OpeningVoucherSerializer()
+    # سبب التصحيح: بيان قيده.
+    reason = serializers.CharField()
+    can_edit = serializers.BooleanField()
+    rows = OpeningRowSerializer(many=True)
+    equity_debit = MoneyField()
+    equity_credit = MoneyField()
+    total = MoneyField()
+    attachments = serializers.IntegerField()
+    issues = IssueSerializer(many=True)
+    changes = OpeningChangeSerializer(many=True)
+
+
+class OpeningReversedSerializer(serializers.Serializer):
+    """قيد افتتاحي عُكس بتصحيحه: يبقى بقيده وقيد عكسه وما حل محله."""
+
+    id = serializers.IntegerField()
+    number = serializers.IntegerField()
+    year = serializers.IntegerField()
+    status = serializers.ChoiceField(choices=VoucherStatus.choices)
+    status_label = serializers.CharField()
+    total = MoneyField()
+    entry_number = serializers.IntegerField()
+    reversal_entry_number = serializers.IntegerField(allow_null=True)
+    reversed_at = serializers.DateTimeField(allow_null=True)
+    replaced_by = serializers.IntegerField(allow_null=True)
+    replaced_by_number = serializers.IntegerField(allow_null=True)
+    reason = serializers.CharField(allow_blank=True)
+
+
 class OpeningSerializer(serializers.Serializer):
     go_live_date = serializers.DateField(allow_null=True)
     can_edit = serializers.BooleanField()
+    # القيد مرحَّل ولا تصحيح له قيد الإعداد: المدير المالي يبدأ تصحيحه.
+    can_correct = serializers.BooleanField()
+    correction = OpeningCorrectionSerializer(allow_null=True)
+    reversed = OpeningReversedSerializer(many=True)
     voucher = OpeningVoucherSerializer(allow_null=True)
     rows = OpeningRowSerializer(many=True)
     # ما كوّنه النظام مقابل الأرصدة على 31101.
@@ -1249,46 +1309,112 @@ class OpeningSerializer(serializers.Serializer):
     accounts = OpeningAccountSerializer(many=True)
 
 
+def _opening_rows(voucher) -> tuple[list[dict], Decimal, Decimal]:
+    """ما أدخله المدير المالي، وسطر 31101 الذي كوّنه النظام: (الأرصدة، مدينه، دائنه)."""
+    rows, equity_debit, equity_credit = [], ZERO, ZERO
+    schedules = dict(voucher.opening_advances.values_list("payee", "schedule"))
+    for line in voucher.lines.select_related("account", "payee").prefetch_related("assets"):
+        if line.account.code == rules.OPENING_EQUITY:
+            equity_debit, equity_credit = line.debit, line.credit
+            continue
+        rows.append(
+            {
+                "account": line.account,
+                "amount": line.debit or line.credit,
+                "side": "DEBIT" if line.debit else "CREDIT",
+                "payee": line.payee,
+                "fc_amount": line.fc_amount,
+                "fx_rate": line.fx_rate,
+                "schedule": schedules.get(line.payee_id, [])
+                if line.account.code == rules.ADVANCES
+                else [],
+                "assets": list(line.assets.all()),
+            }
+        )
+    return rows, equity_debit, equity_credit
+
+
+def _opening_voucher(user, voucher) -> dict:
+    return {
+        "id": voucher.pk,
+        "status": voucher.status,
+        "status_label": voucher.get_status_display(),
+        "version": voucher.version,
+        "revision": voucher.revision,
+        "actions": services.actions_for(user, voucher),
+    }
+
+
+def _opening_correction(user, voucher, is_manager: bool) -> dict:
+    rows, equity_debit, equity_credit = _opening_rows(voucher)
+    lines = voucher.lines.select_related("account", "payee__merged_into")
+    changes = rules.opening_changes(voucher.corrects_voucher, lines)
+    return {
+        "voucher": _opening_voucher(user, voucher),
+        "reason": voucher.description,
+        "can_edit": is_manager and voucher.status in EDITABLE,
+        "rows": rows,
+        "equity_debit": equity_debit,
+        "equity_credit": equity_credit,
+        "total": voucher.gross_total,
+        "attachments": services.attachments_count(voucher),
+        "issues": [present.issue(problem) for problem in services.describe(voucher).problems],
+        "changes": [
+            {
+                "account": row.account,
+                "payee": row.payee,
+                "before": row.before,
+                "after": row.after,
+                "difference": row.difference,
+                "changed": row.changed,
+                "system": row.account.code == rules.OPENING_EQUITY,
+            }
+            for row in changes
+        ],
+    }
+
+
+def _opening_reversed(voucher) -> dict:
+    counter = voucher.journal_entry.reversed_by.first()
+    replaced_by = (
+        voucher.corrections.filter(status__in=POSTED).select_related("fiscal_year").first()
+    )
+    return {
+        "id": voucher.pk,
+        "number": voucher.number,
+        "year": voucher.fiscal_year.year,
+        "status": voucher.status,
+        "status_label": voucher.get_status_display(),
+        "total": voucher.gross_total,
+        "entry_number": voucher.journal_entry.number,
+        "reversal_entry_number": counter.number if counter is not None else None,
+        "reversed_at": counter.posted_at if counter is not None else None,
+        "replaced_by": replaced_by.pk if replaced_by is not None else None,
+        "replaced_by_number": replaced_by.number if replaced_by is not None else None,
+        "reason": replaced_by.description if replaced_by is not None else "",
+    }
+
+
 def _opening_body(user) -> dict:
     voucher = opening.current()
-    cap = authority.capacity(user)
-    rows, issues, equity_debit, equity_credit, total = [], [], 0, 0, 0
+    correction = opening.correction()
+    is_manager = authority.capacity(user).role == Role.FINANCE_MANAGER
+    rows, issues, equity_debit, equity_credit, total = [], [], ZERO, ZERO, ZERO
     if voucher is not None:
-        schedules = dict(voucher.opening_advances.values_list("payee", "schedule"))
         issues = [present.issue(problem) for problem in services.describe(voucher).problems]
-        for line in voucher.lines.select_related("account", "payee").prefetch_related("assets"):
-            if line.account.code == rules.OPENING_EQUITY:
-                equity_debit, equity_credit = line.debit, line.credit
-                continue
-            rows.append(
-                {
-                    "account": line.account,
-                    "amount": line.debit or line.credit,
-                    "side": "DEBIT" if line.debit else "CREDIT",
-                    "payee": line.payee,
-                    "fc_amount": line.fc_amount,
-                    "fx_rate": line.fx_rate,
-                    "schedule": schedules.get(line.payee_id, [])
-                    if line.account.code == rules.ADVANCES
-                    else [],
-                    "assets": list(line.assets.all()),
-                }
-            )
+        rows, equity_debit, equity_credit = _opening_rows(voucher)
         total = voucher.gross_total
-    editable = voucher is None or voucher.status in (VoucherStatus.DRAFT, VoucherStatus.RETURNED)
+    editable = voucher is None or voucher.status in EDITABLE
+    posted = voucher is not None and voucher.status == VoucherStatus.PAID
     return {
         "go_live_date": fiscal_service.go_live_date(),
-        "can_edit": cap.role == Role.FINANCE_MANAGER and editable,
-        "voucher": {
-            "id": voucher.pk,
-            "status": voucher.status,
-            "status_label": voucher.get_status_display(),
-            "version": voucher.version,
-            "revision": voucher.revision,
-            "actions": services.actions_for(user, voucher),
-        }
-        if voucher is not None
+        "can_edit": is_manager and editable,
+        "can_correct": is_manager and posted and correction is None,
+        "correction": _opening_correction(user, correction, is_manager)
+        if correction is not None
         else None,
+        "reversed": [_opening_reversed(row) for row in opening.history()],
+        "voucher": _opening_voucher(user, voucher) if voucher is not None else None,
         "rows": rows,
         "equity_debit": equity_debit,
         "equity_credit": equity_credit,
@@ -1330,6 +1456,30 @@ class OpeningView(APIView):
         opening.save(
             request.user,
             data["rows"],
+            revision=data["revision"],
+            shown=data["voucher"],
+            ip=audit.client_ip(request),
+        )
+        return Response(OpeningSerializer(_opening_body(request.user)).data)
+
+
+class OpeningCorrectionView(APIView):
+    """تصحيح القيد الافتتاحي المرحَّل (QUESTIONS 291). يُرسل ويُعتمد بإجراءات السند نفسها."""
+
+    financial = True
+    permission_classes = [FinancialWrite]
+
+    @extend_schema(
+        operation_id="opening_correction_save",
+        request=OpeningCorrectionWriteSerializer,
+        responses={200: OpeningSerializer, **ERRORS},
+    )
+    def put(self, request):
+        data = _valid(OpeningCorrectionWriteSerializer, request)
+        opening.correct(
+            request.user,
+            data["rows"],
+            reason=data["reason"],
             revision=data["revision"],
             shown=data["voucher"],
             ip=audit.client_ip(request),

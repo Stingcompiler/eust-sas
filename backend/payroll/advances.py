@@ -23,12 +23,13 @@ from payroll.models import (
     AdvanceStatus,
     InstallmentStatus,
     OpeningAdvance,
+    PayrollItem,
     PayrollRun,
     SourceType,
     StaffAdvance,
 )
 from payroll.sources import ZERO
-from vouchers.models import LineKind, Voucher
+from vouchers.models import LineKind, Voucher, VoucherLine
 
 CENT = Decimal("0.01")
 MAX_INSTALLMENTS = 120
@@ -171,6 +172,60 @@ def open_opening(voucher: Voucher) -> None:
     """رُحّل القيد الافتتاحي: جداول السلف القائمة تصير سلفاً بلا سند صرف."""
     for row in voucher.opening_advances.select_related("payee__merged_into"):
         _create(row.payee.root.employee, slots_of(row), voucher=None)
+
+
+def opening_schedules(voucher: Voucher) -> dict[int, OpeningAdvance]:
+    """جداول السلف القائمة في قيد افتتاحي، بمستفيدها الباقي بعد الدمج."""
+    rows = voucher.opening_advances.select_related("payee__merged_into")
+    return {row.payee.root.pk: row for row in rows}
+
+
+def in_use(advance: StaffAdvance) -> bool:
+    """جرى على السلفة شيء بعد نشوئها: قسط خُصم أو أُجّل أو سُدّد أو دخل كشفاً، أو سند يسددها
+    أو يعدمها ولو لم يُرحَّل."""
+    if advance.status != AdvanceStatus.ACTIVE:
+        return True
+    rows = list(advance.schedule.all())
+    if any(
+        row.status != InstallmentStatus.DUE
+        or row.amount != row.original_amount
+        or row.payroll_item_id is not None
+        for row in rows
+    ):
+        return True
+    in_runs = PayrollItem.objects.filter(
+        source_type=SourceType.INSTALLMENT, source_id__in=[row.pk for row in rows]
+    )
+    return in_runs.exists() or VoucherLine.objects.filter(staff_advance=advance).exists()
+
+
+def opening_in_use(employee) -> bool:
+    return any(in_use(row) for row in StaffAdvance.objects.filter(employee=employee, opening=True))
+
+
+def replace_opening(original: Voucher, voucher: Voucher) -> None:
+    """رُحّل تصحيح القيد الافتتاحي (QUESTIONS 291): سلفة لم يتغير جدولها تبقى بأقساطها وما جرى
+    عليها، وسلفة تغيّر جدولها أو حُذفت تُستبدل، وما أُضيف يُنشأ. فيبقى مجموع الأقساط غير المخصومة
+    رصيد الموظف في 11301 (I6)."""
+    before, after = opening_schedules(original), opening_schedules(voucher)
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key), after.get(key)
+        if old is not None and new is not None and old.schedule == new.schedule:
+            continue
+        employee = (old or new).payee.root.employee
+        standing = StaffAdvance.objects.select_for_update().filter(employee=employee, opening=True)
+        for advance in standing:
+            if in_use(advance):
+                raise AppError(
+                    "OPENING_ADVANCE_IN_USE",
+                    f"سلفة {employee.payee.name} القائمة جرى عليها خصم أو سداد أو تأجيل بعد "
+                    "الافتتاح، فلا تتغير بتصحيحه.",
+                    status_code=409,
+                )
+            advance.schedule.all().delete()
+            advance.delete()
+        if new is not None:
+            _create(employee, slots_of(new), voucher=None)
 
 
 def slots_of(row: OpeningAdvance) -> list[Slot]:

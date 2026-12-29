@@ -102,6 +102,7 @@ urlpatterns = [
     path("inbox/", vouchers.InboxView.as_view()),
     path("inbox/approve/", vouchers.InboxApproveView.as_view()),
     path("financial-setup/opening/", vouchers.OpeningView.as_view()),
+    path("financial-setup/opening/correction/", vouchers.OpeningCorrectionView.as_view()),
     # المرحلة 6: الموازنة السنوية، الاحتياط، وتقرير الأداء.
     path("budgets/", budget_api.BudgetsView.as_view()),
     path("budgets/pending/", budget_api.BudgetPendingView.as_view()),

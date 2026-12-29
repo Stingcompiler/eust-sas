@@ -110,7 +110,7 @@ test("wizard step 3: opening balances are entered, submitted, and confirmed by t
   await line(page, "الحساب", 1).fill("11104")
   await page.keyboard.press("Enter")
   await line(page, "الرصيد", 1).fill("50000000")
-  await button(page, "سطر جديد").click()
+  await button(page, "إضافة رصيد حساب آخر").click()
   await line(page, "الحساب", 2).fill("الخزينة الرئيسية")
   await page.keyboard.press("Enter")
   await line(page, "الرصيد", 2).fill("2,000,000")
@@ -119,7 +119,7 @@ test("wizard step 3: opening balances are entered, submitted, and confirmed by t
   await expect(page.getByText(/الفرق على\s*31101\s*دائن/)).toBeVisible()
 
   // سلفة قائمة قبل البدء: جدولها يساوي رصيدها، وإلا فلا إرسال (القسم 10.4).
-  await button(page, "سطر جديد").click()
+  await button(page, "إضافة رصيد حساب آخر").click()
   await line(page, "الحساب", 3).fill("11301")
   await page.keyboard.press("Enter")
   await page.getByLabel("الموظف، السطر 3").fill("هاشم")
@@ -234,9 +234,10 @@ test("wizard step 3: opening balances are entered, submitted, and confirmed by t
   await page.getByRole("button", { name: "إعادة المحاولة" }).first().click()
   await expect(page.getByText("53,000,000.00").first()).toBeVisible()
   await expect(conflict(page)).toHaveCount(0)
-  await line(page, "الرصيد", 2).fill("2000000")
+  // رصيد الخزينة الصحيح مليونان: يُرحَّل ناقصاً هنا، ويصححه الاختبار التالي.
+  await line(page, "الرصيد", 2).fill("1500000")
   await button(page, "حفظ الأرصدة").click()
-  await expect(page.getByText("52,000,000.00").first()).toBeVisible()
+  await expect(page.getByText("51,500,000.00").first()).toBeVisible()
 
   await button(page, "إرسال للمراجع الداخلي").click()
   await dialog(page).getByRole("button", { name: "إرسال الأرصدة" }).click()
@@ -250,6 +251,125 @@ test("wizard step 3: opening balances are entered, submitted, and confirmed by t
 
   await page.reload()
   await expect(page.getByText("رُحّل القيد الافتتاحي، فلا تُعدَّل أرصدته.")).toBeVisible()
+})
+
+/** السؤال 291: القيد المرحَّل يُعكس كله ويُرحَّل الصحيح معه، بعد أن يرى كل موقّع الفرق. */
+test("test_q291_posted_opening_balances_are_corrected_by_reversal_and_stay_documented", async ({
+  browser,
+}) => {
+  const page = await open(browser, FM, "/setup/")
+  const editor = page.getByRole("region", { name: "تصحيح الأرصدة الافتتاحية", exact: true })
+  const reason = editor.getByLabel("سبب التصحيح")
+  await button(page, "تصحيح الأرصدة الافتتاحية").click()
+  await expect(reason).toBeFocused()
+  await expect(line(page, "الرصيد", 1)).toHaveValue("50,000,000.00")
+  await expect(line(page, "الرصيد", 2)).toHaveValue("1,500,000.00")
+
+  // ترك تصحيح كُتب ولم يُحفظ يسأل أولاً.
+  await line(page, "الرصيد", 2).fill("2000000")
+  await button(page, "ترك التصحيح").click()
+  await dialog(page).getByRole("button", { name: "البقاء في التصحيح" }).click()
+  await expect(line(page, "الرصيد", 2)).toHaveValue("2,000,000.00")
+
+  // بلا سبب، ثم بسبب لا يشرح شيئاً: لا يُحفظ.
+  await button(page, "حفظ التصحيح").click()
+  await expect(editor.getByText("اكتب سبب التصحيح: ما الخطأ في القيد المرحَّل.")).toBeVisible()
+  await reason.fill("خطأ")
+  await button(page, "حفظ التصحيح").click()
+  await expect(reason).toHaveAttribute("aria-invalid", "true")
+  await reason.fill("رصيد الخزينة الرئيسية أُدخل ناقصاً عن محضر الجرد")
+  await button(page, "حفظ التصحيح").click()
+
+  const changes = (on: Page) => on.getByRole("table", { name: "الأرصدة قبل التصحيح وبعده" })
+  const cash = (on: Page) => changes(on).getByRole("row").filter({ hasText: "11101" })
+  await expect(cash(page)).toContainText(/1,500,000\.00\s*2,000,000\.00\s*500,000\.00/)
+  await expect(changes(page).getByRole("row").filter({ hasText: "11104" })).toContainText(
+    "بلا تغيير"
+  )
+
+  // نافذة أخرى غيّرت السبب وحده: يُعرض الفرق قبل أن يُحفظ فوقه.
+  const other = await open(browser, FM, "/setup/")
+  await other.getByLabel("سبب التصحيح").fill("رصيد الخزينة الرئيسية أُدخل ناقصاً خمسمئة ألف")
+  await button(other, "حفظ التصحيح").click()
+  await expect(button(other, "حفظ التصحيح")).toBeDisabled()
+  await line(page, "الرصيد", 2).fill("2100000")
+  await button(page, "حفظ التصحيح").click()
+  const conflict = page.getByRole("region", { name: "عُدّل التصحيح من نافذة أخرى" })
+  await expect(conflict.getByRole("row", { name: /سبب التصحيح/ })).toContainText("خمسمئة ألف")
+  await button(page, "عرض ما في الخادم").click()
+  await expect(conflict).toHaveCount(0)
+  await expect(line(page, "الرصيد", 2)).toHaveValue("2,000,000.00")
+
+  // لا إرسال بلا مرفق.
+  const send = button(page, "إرسال للمراجع الداخلي")
+  await expect(send).toBeDisabled()
+  await page.getByLabel("إرفاق مستند").setInputFiles(PDF_FILE)
+  await expect(send).toBeEnabled()
+  await expect(conflict).toHaveCount(0)
+  await review(page, "phase4-opening-correction")
+  const submit = async () => {
+    await send.click()
+    await dialog(page).getByRole("button", { name: "إرسال التصحيح" }).click()
+    await expect(editor.getByText("في الاعتماد")).toBeVisible()
+  }
+  await submit()
+  await expect(button(page, "تصحيح الأرصدة الافتتاحية")).toHaveCount(0)
+
+  // المراجع يرى الفرق في صندوقه، ويعيده بسبب يقرؤه المدير المالي حيث يصحح.
+  const title = "رصيد الخزينة الرئيسية أُدخل ناقصاً خمسمئة ألف"
+  const auditor = await open(browser, AUDITOR, "/inbox/")
+  const changed = (on: Page) => on.getByRole("list", { name: "ما يغيّره التصحيح" })
+  await auditor.getByRole("button", { name: title }).click()
+  await expect(changed(auditor).getByRole("listitem").filter({ hasText: "11101" })).toContainText(
+    /1,500,000\.00.*2,000,000\.00.*500,000\.00/
+  )
+  await expect(changed(auditor)).not.toContainText("11104")
+  await review(auditor, "phase4-opening-correction-inbox")
+  await button(auditor, "إرجاع بسبب").click()
+  await dialog(auditor).getByLabel("سبب الإرجاع").fill("أرفق محضر جرد الخزينة")
+  await dialog(auditor).getByRole("button", { name: "إرجاع السند" }).click()
+  await expect(auditor.getByText(/أُعيد السند إلى/)).toBeVisible()
+
+  await page.reload()
+  await expect(editor.getByText(/أرفق محضر جرد الخزينة/)).toBeVisible()
+  await page.getByLabel("إرفاق مستند").setInputFiles({ ...PDF_FILE, name: "count.pdf" })
+  await expect(page.getByText("count.pdf")).toBeVisible()
+  await submit()
+
+  await auditor.goto("/inbox/")
+  await auditor.getByRole("button", { name: title }).click()
+  await button(auditor, "موافقة").click()
+  await dialog(auditor).getByRole("button", { name: "أوافق على السند" }).click()
+  await expect(auditor.getByText(/سُجلت موافقتك/)).toBeVisible()
+
+  // العميد لا يفتح المعالج: الفرق أمامه في السند نفسه، والقيد المرحَّل ما زال سارياً.
+  const dean = await open(browser, DEAN, "/inbox/")
+  await dean.getByRole("button", { name: title }).click()
+  await dean.getByRole("link", { name: "عرض السند كاملاً ومرفقاته" }).click()
+  await expect(cash(dean)).toContainText(/1,500,000\.00\s*2,000,000\.00\s*500,000\.00/)
+  await review(dean, "phase4-opening-correction-view")
+  await button(dean, "تأكيد").click()
+  await expect(dialog(dean)).toContainText("ويُعكس معه")
+  await dialog(dean).getByRole("button", { name: "أؤكد وأرحّل" }).click()
+  await expect(dean.getByText(/ورُحّل برقم .* وعُكس القيد الافتتاحي السابق/)).toBeVisible()
+
+  // القيد الجديد هو الساري، والمعكوس باقٍ بقيد عكسه وما حل محله وسببه.
+  await page.reload()
+  await expect(page.getByText("52,000,000.00").first()).toBeVisible()
+  const reversed = page.getByRole("list", { name: "قيود افتتاحية عُكست" }).getByRole("listitem")
+  await expect(reversed).toHaveCount(1)
+  await expect(reversed).toContainText("51,500,000.00")
+  await expect(reversed).toContainText("معكوس")
+  await expect(reversed).toContainText(title)
+  await expect(button(page, "تصحيح الأرصدة الافتتاحية")).toBeVisible()
+  await review(page, "phase4-opening-reversed")
+  await reversed.getByRole("link").first().click()
+  await expect(page.getByRole("heading", { name: "عكس القيد الافتتاحي" })).toBeVisible()
+  await page
+    .getByRole("link", { name: /^السند/ })
+    .last()
+    .click()
+  await expect(header(page)).toContainText("مرحَّل")
 })
 
 test("payment voucher: full path from keyboard entry to payment and print", async ({ browser }) => {

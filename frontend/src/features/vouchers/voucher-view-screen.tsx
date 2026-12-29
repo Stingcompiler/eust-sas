@@ -18,6 +18,7 @@ import { Detail } from "@/features/access-shared"
 import { monthOf, reconciliationHref } from "@/features/banking/shared"
 import { runHref } from "@/features/payroll/shared"
 import { ReversalsCard } from "@/features/reversals/reversals-card"
+import { hasOpeningTrail, OpeningTrail } from "@/features/setup/opening-changes"
 import { SchedulePreview } from "@/features/vouchers/advance-fields"
 import { BudgetCard, HoldNotice } from "@/features/vouchers/budget"
 import {
@@ -533,6 +534,12 @@ function VoucherView({ voucher }: { voucher: Voucher }) {
             <Card title="بيانات السند">
               <VoucherFacts voucher={voucher} />
             </Card>
+            {hasOpeningTrail(voucher) ? (
+              <OpeningTrail
+                voucher={voucher}
+                frame={(title, content) => <Card title={title}>{content}</Card>}
+              />
+            ) : null}
             <Card title="السطور">
               {voucher.lines.length > 0 || voucher.cash_returned !== NOTHING ? (
                 <div className="flex flex-col gap-3">

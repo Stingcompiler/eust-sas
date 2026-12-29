@@ -8,6 +8,7 @@
 """
 
 import datetime
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -134,7 +135,15 @@ def _period_for(
     return fiscal_year, period
 
 
-def _check_reversal(source: str, reverses: JournalEntry | None) -> None:
+def open_period(date: datetime.date) -> tuple[FiscalYear, Period]:
+    """فترة التاريخ وسنتها إن قبلتا قيداً عادياً الآن. وإلا الخطأ الذي سيرفض به الترحيل."""
+    return _period_for(date, EntrySource.OPENING, adjustment=False, year_close=False)
+
+
+def _check_reversal(source: str, reverses: JournalEntry | None, kept: list) -> None:
+    if source == EntrySource.OPENING and reverses is not None:
+        _check_opening_reversal(reverses, kept)
+        return
     if (source == EntrySource.REVERSAL) != (reverses is not None):
         raise AppError(
             "REVERSAL_LINK_INVALID",
@@ -142,6 +151,41 @@ def _check_reversal(source: str, reverses: JournalEntry | None) -> None:
         )
     if reverses is not None and reverses.source == EntrySource.REVERSAL:
         raise AppError("REVERSAL_OF_REVERSAL", "القيد العكسي لا يُعكس.", status_code=409)
+
+
+def _check_opening_reversal(reverses: JournalEntry, kept: list) -> None:
+    """تصحيح الأرصدة الافتتاحية (QUESTIONS 291): القيد الافتتاحي يُعكس كله، مرة واحدة.
+
+    عكسه مصدره `OPENING` لا `REVERSAL`: رصيد أول المدة في التقارير صافي سطور الافتتاح، وسطور
+    `REVERSAL` استرداد لسطر سند مصروف (I10). وسطوره سطور الأصل نفسها بالطرف المقابل.
+    """
+    if reverses.source != EntrySource.OPENING or reverses.reverses_id is not None:
+        raise AppError(
+            "REVERSAL_LINK_INVALID",
+            "القيد الافتتاحي لا يعكس إلا قيداً افتتاحياً أصلياً (R6).",
+        )
+    if reverses.reversed_by.exists():
+        raise AppError("ENTRY_ALREADY_REVERSED", "القيد الافتتاحي معكوس من قبل.", status_code=409)
+    original = Counter(
+        (row.account_id, row.payee_id, row.credit, row.debit, row.fc_amount, row.fx_rate)
+        for row in reverses.lines.all()
+    )
+    given = Counter(
+        (
+            line.account.pk,
+            line.payee.pk if line.payee is not None else None,
+            debit,
+            credit,
+            line.fc_amount,
+            line.fx_rate,
+        )
+        for line, debit, credit in kept
+    )
+    if original != given:
+        raise AppError(
+            "REVERSAL_NOT_MIRROR",
+            "عكس القيد الافتتاحي يعكس سطوره كلها بمبالغها، لا بعضها ولا غيرها.",
+        )
 
 
 def _fc_fields(line: Line, account: Account, line_no: int) -> tuple[Decimal | None, Decimal | None]:
@@ -180,8 +224,9 @@ def _build_line(
     credit: Decimal,
     line_no: int,
     items: dict[int, int | None],
+    *,
+    system: bool,
 ) -> JournalLine:
-    system = entry_source in SYSTEM_SOURCES
     # R3، واستثناء R59 للحساب المعطَّل.
     if not account.is_postable:
         raise AppError(
@@ -301,7 +346,7 @@ def post_entry(
             "القيد غير متوازن: مجموع المدين لا يساوي مجموع الدائن.",
             details={"debit": str(total_debit), "credit": str(total_credit)},
         )
-    _check_reversal(source, reverses)
+    _check_reversal(source, reverses, kept)
     # قيود الإقفال تاريخها بالقاعدة (آخر يوم، أو أول يوم من السنة الجديدة) لا بيوم إدخالها.
     if date > time.today() and source not in CLOSING_SOURCES and not year_close:
         raise AppError("ENTRY_DATE_FUTURE", "تاريخ القيد هو يوم الحركة الفعلي، فلا يكون قادماً.")
@@ -315,9 +360,19 @@ def post_entry(
     )
     # خريطة موازنة السنة إن اعتُمدت، وإلا الربط الحالي (budgets.mapping).
     items = mapping.item_ids_for(accounts.values(), fiscal_year)
+    # R59. وعكس القيد الافتتاحي كذلك: أصله معتمد، وحسابه قد عُطّل بعده.
+    system = source in SYSTEM_SOURCES or reverses is not None
     rows = [
         _build_line(
-            source, fiscal_year, accounts[line.account.pk], line, debit, credit, line_no, items
+            source,
+            fiscal_year,
+            accounts[line.account.pk],
+            line,
+            debit,
+            credit,
+            line_no,
+            items,
+            system=system,
         )
         for line_no, (line, debit, credit) in enumerate(kept, start=1)
     ]
@@ -359,3 +414,39 @@ def post_entry(
     )
     hooks.entry_posted(entry, rows, posted_by, ip)
     return entry
+
+
+def reverse_opening(
+    entry: JournalEntry,
+    *,
+    description: str,
+    posted_by: User,
+    voucher=None,
+    ip: str | None = None,
+) -> JournalEntry:
+    """يعكس قيداً افتتاحياً كله بتاريخه (QUESTIONS 291). القيد الصحيح يرحّله المستدعي معه.
+
+    القيدان في معاملة المستدعي: يُرحَّلان معاً أو لا يُرحَّل منهما شيء.
+    """
+    rows = entry.lines.select_related("account", "payee").order_by("line_no")
+    return post_entry(
+        date=entry.date,
+        description=description,
+        source=EntrySource.OPENING,
+        lines=[
+            Line(
+                account=row.account,
+                debit=row.credit,
+                credit=row.debit,
+                description=row.description,
+                payee=row.payee,
+                fc_amount=row.fc_amount,
+                fx_rate=row.fx_rate,
+            )
+            for row in rows
+        ],
+        posted_by=posted_by,
+        reverses=entry,
+        voucher=voucher,
+        ip=ip,
+    )

@@ -216,11 +216,24 @@ class Voucher(Timestamped):
                 | ~Q(status__in=WAITING) & Q(current_station=""),
                 name="voucher_station_while_waiting",
             ),
-            # القسم 8.6: قيد افتتاحي واحد قائم.
+            # القسم 8.6: قيد افتتاحي واحد سارٍ. المعكوس بتصحيح يبقى بحالته (QUESTIONS 291).
             models.UniqueConstraint(
                 fields=["journal_purpose"],
-                condition=Q(journal_purpose="OPENING") & ~Q(status="CANCELLED"),
+                condition=Q(journal_purpose="OPENING", status="PAID"),
                 name="voucher_single_opening",
+            ),
+            # وواحد قيد الإعداد: الأول قبل ترحيله، أو تصحيح للساري.
+            models.UniqueConstraint(
+                fields=["journal_purpose"],
+                condition=Q(journal_purpose="OPENING")
+                & ~Q(status__in=("PAID", "CANCELLED", "REVERSED")),
+                name="voucher_single_open_opening",
+            ),
+            # السند الأصلي لقيد تصحيح الحساب النقدي ولتصحيح الأرصدة الافتتاحية وحدهما.
+            models.CheckConstraint(
+                condition=Q(corrects_voucher__isnull=True)
+                | Q(journal_purpose__in=("CASH_CORRECTION", "OPENING")),
+                name="voucher_corrects_by_purpose",
             ),
             models.CheckConstraint(
                 condition=Q(gross_total__gte=0)

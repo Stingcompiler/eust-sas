@@ -26,7 +26,7 @@ import { exceeding } from "@/features/vouchers/budget"
 import { isTransfer, voucherNumber } from "@/features/vouchers/draft"
 import { runHref } from "@/features/payroll/shared"
 import { requestHref } from "@/features/reversals/shared"
-import { editHref } from "@/features/vouchers/shared"
+import { editHref, VoucherName } from "@/features/vouchers/shared"
 import { formatDate, isZero, parseDate, parseInteger } from "@/lib/format"
 
 /** ما حدث وأين السند الآن (DESIGN_SYSTEM 9.2)، من رد الخادم وحده. */
@@ -39,7 +39,12 @@ export function outcomeOf(done: "APPROVE" | "PAY" | "CONFIRM", voucher: Voucher)
         : voucher.type === "CUSTODY_SETTLEMENT"
           ? "رُحّلت التسوية"
           : "صُرف السند"
-    return `${verb} برقم \u2066${number}\u2069.`
+    // تصحيح الأرصدة الافتتاحية: القيد السابق عُكس في الترحيل نفسه.
+    const undone =
+      voucher.journal_purpose === "OPENING" && voucher.corrects_voucher
+        ? ` وعُكس القيد الافتتاحي السابق.`
+        : ""
+    return `${verb} برقم \u2066${number}\u2069.${undone}`
   }
   // D36: حسبة يوم الصرف خالفت ما اعتُمد، فعاد السند بنسخة جديدة ولم يُصرف.
   if (done === "PAY") {
@@ -141,7 +146,14 @@ function ConfirmAction({ voucher, onOutcome }: ActionProps) {
               بتاريخ <Code>{formatDate(voucher.effective_date)}</Code>
             </>
           ) : null}{" "}
-          ويأخذ رقمه. القيد المرحَّل لا يُعدَّل ولا يُحذف.
+          ويأخذ رقمه.{" "}
+          {voucher.journal_purpose === "OPENING" && voucher.corrects_voucher ? (
+            <>
+              ويُعكس معه <VoucherName voucher={voucher.corrects_voucher} /> كله، ويبقى مقروءاً بحالته
+              «معكوس».{" "}
+            </>
+          ) : null}
+          القيد المرحَّل لا يُعدَّل ولا يُحذف.
         </>
       }
       confirmLabel="أؤكد وأرحّل"

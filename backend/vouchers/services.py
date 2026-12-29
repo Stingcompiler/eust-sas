@@ -1121,6 +1121,8 @@ def _post(
         if overruns:
             raise control.exceeded(overruns)
     opening = voucher.journal_purpose == JournalPurpose.OPENING
+    # تصحيح أرصدة افتتاحية: يُعكس القيد الساري كله أولاً، والصحيح يُرحَّل بعده في المعاملة نفسها.
+    original = _reverse_opening(voucher, actor, cap, ip) if opening else None
     # القاعدة نفسها قد تكون جُدّدت بالقيمة ذاتها: يُحفظ ما رُحّل به فعلاً.
     generated = _store_generated(voucher, computed)
     entry = ledger.post_entry(
@@ -1174,7 +1176,10 @@ def _post(
     voucher.current_station = ""
     voucher.arrived_at = None
     voucher.save()
-    extensions.posted(voucher)
+    if original is not None:
+        extensions.replaced(original, voucher)
+    else:
+        extensions.posted(voucher)
     name = "VOUCHER_PAID" if action == Action.PAY else "VOUCHER_CONFIRMED"
     _record(
         name,
@@ -1187,6 +1192,52 @@ def _post(
     engine.notify_preparer(voucher, kind="VOUCHER_POSTED", title=f"رُحّل {_title(voucher)}")
     control.warn(entry.fiscal_year, found.amounts)
     return voucher
+
+
+def _reverse_opening(voucher: Voucher, actor: User, cap, ip: str | None) -> Voucher | None:
+    """يعكس القيد الافتتاحي الذي يصححه `voucher` ويجعله «معكوس». None: ليس تصحيحاً.
+
+    يبقى الأصل بسطوره وقيده، وقيد عكسه مربوط به (`reverses`)، وما حل محله يشير إليه
+    (`corrects_voucher`). يُستدعى قبل ترحيل الصحيح، والاثنان في معاملة التأكيد نفسها.
+    """
+    if voucher.corrects_voucher_id is None:
+        return None
+    original = (
+        Voucher.objects.select_for_update(of=("self",))
+        .select_related("journal_entry", "fiscal_year")
+        .get(pk=voucher.corrects_voucher_id)
+    )
+    if original.journal_purpose != JournalPurpose.OPENING or original.status != VoucherStatus.PAID:
+        raise AppError(
+            "OPENING_CORRECTION_STALE",
+            "القيد الافتتاحي الذي يصححه هذا التصحيح لم يعد سارياً.",
+            status_code=409,
+        )
+    before = _audit_view(original)
+    counter = ledger.reverse_opening(
+        original.journal_entry,
+        description=f"عكس القيد الافتتاحي رقم {original.number} لتصحيحه: {voucher.description}",
+        posted_by=actor,
+        voucher=original,
+        ip=ip,
+    )
+    original.status = VoucherStatus.REVERSED
+    original.save(update_fields=["status", "updated_at"])
+    _record(
+        "OPENING_REVERSED",
+        original,
+        actor,
+        cap,
+        ip,
+        before=before,
+        extra={
+            "entry": counter.number,
+            "year": counter.fiscal_year.year,
+            "replaced_by": voucher.pk,
+            "reason": voucher.description,
+        },
+    )
+    return original
 
 
 def track_lines(entry) -> None:

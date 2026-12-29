@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Sum
 
 from accounts.models import Account, AccountKind, Payee, PayeeKind
 from budgets.models import BudgetItem
@@ -107,16 +108,16 @@ def opening_ceiling_allowed(custodian: Custodian) -> bool:
     """عهدة قائمة عند بدء التشغيل: لها رصيد افتتاحي، ولم يُصرف لها سند عهدة، ولا سقف لها بعد."""
     if custodian.ceiling or not custodian.is_active:
         return False
-    lines = JournalLine.objects.filter(
+    # صافي سطور الافتتاح: قيد افتتاحي عُكس بتصحيحه لا يترك رصيداً افتتاحياً (QUESTIONS 291).
+    opened = JournalLine.objects.filter(
         balances.of_payee(custodian.payee),
         account=custodian.account,
         entry__source=EntrySource.OPENING,
-        debit__gt=0,
-    )
+    ).aggregate(debit=Sum("debit"), credit=Sum("credit"))
     issued = Voucher.objects.filter(
         custodian=custodian, type=VoucherType.CUSTODY_ISSUE, status__in=POSTED
     )
-    return lines.exists() and not issued.exists()
+    return (opened["debit"] or 0) > (opened["credit"] or 0) and not issued.exists()
 
 
 def _set_opening_ceiling(custodian: Custodian, ceiling: Decimal | None) -> None:

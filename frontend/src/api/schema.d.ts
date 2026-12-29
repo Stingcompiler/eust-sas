@@ -1167,6 +1167,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/financial-setup/opening/correction/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description تصحيح القيد الافتتاحي المرحَّل (QUESTIONS 291). يُرسل ويُعتمد بإجراءات السند نفسها. */
+        put: operations["opening_correction_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fiscal-periods/{id}/{action}/": {
         parameters: {
             query?: never;
@@ -4833,12 +4850,15 @@ export interface components {
         };
         Opening: {
             accounts: components["schemas"]["OpeningAccount"][];
+            can_correct: boolean;
             can_edit: boolean;
+            correction: components["schemas"]["OpeningCorrection"] | null;
             equity_credit: string;
             equity_debit: string;
             /** Format: date */
             go_live_date: string | null;
             issues: components["schemas"]["Issue"][];
+            reversed: components["schemas"]["OpeningReversed"][];
             rows: components["schemas"]["OpeningRow"][];
             total: string;
             voucher: components["schemas"]["OpeningVoucher"] | null;
@@ -4853,6 +4873,35 @@ export interface components {
             requires_payee: boolean;
             requires_schedule: boolean;
         };
+        /** @description رصيد حساب في القيد الساري وفي تصحيحه، بطبيعة الحساب. الفرق سالب إن نقص. */
+        OpeningChange: {
+            account: components["schemas"]["CashAccount"];
+            after: string;
+            before: string;
+            changed: boolean;
+            difference: string;
+            payee: components["schemas"]["PayeeRef"] | null;
+            system: boolean;
+        };
+        OpeningCorrection: {
+            attachments: number;
+            can_edit: boolean;
+            changes: components["schemas"]["OpeningChange"][];
+            equity_credit: string;
+            equity_debit: string;
+            issues: components["schemas"]["Issue"][];
+            reason: string;
+            rows: components["schemas"]["OpeningRow"][];
+            total: string;
+            voucher: components["schemas"]["OpeningVoucher"];
+        };
+        /** @description الأرصدة الصحيحة كلها، لا الفرق. `revision` و`voucher` للتصحيح المعروض لا للقيد الساري. */
+        OpeningCorrectionWriteRequest: {
+            reason: string;
+            revision: number;
+            rows: components["schemas"]["OpeningRowWriteRequest"][];
+            voucher: number | null;
+        };
         OpeningInstallment: {
             amount: string;
             /** Format: date */
@@ -4862,6 +4911,22 @@ export interface components {
             amount: string;
             /** Format: date */
             month: string;
+        };
+        /** @description قيد افتتاحي عُكس بتصحيحه: يبقى بقيده وقيد عكسه وما حل محله. */
+        OpeningReversed: {
+            entry_number: number;
+            id: number;
+            number: number;
+            reason: string;
+            replaced_by: number | null;
+            replaced_by_number: number | null;
+            reversal_entry_number: number | null;
+            /** Format: date-time */
+            reversed_at: string | null;
+            status: components["schemas"]["VoucherStatusEnum"];
+            status_label: string;
+            total: string;
+            year: number;
         };
         OpeningRow: {
             account: components["schemas"]["CashAccount"];
@@ -11002,6 +11067,61 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OpeningWriteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opening"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    opening_correction_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpeningCorrectionWriteRequest"];
             };
         };
         responses: {

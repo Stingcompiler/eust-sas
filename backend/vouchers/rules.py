@@ -12,12 +12,22 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from accounts import fiscal_service
-from accounts.models import Account, AccountKind, AccountType, FiscalYear, PaymentClass, YearStatus
+from accounts.models import (
+    Account,
+    AccountKind,
+    AccountType,
+    FiscalYear,
+    Payee,
+    PaymentClass,
+    YearStatus,
+)
 from core import time
 from core.errors import AppError
 from core.models import FinancialPolicy, OfflinePaymentPolicy
 from core.roles import Role
 from ledger import balances, dates
+from ledger import services as ledger_services
+from ledger.models import EntrySource, JournalLine
 from vouchers import extensions
 from vouchers.drafts import ZERO, Draft, LineInput
 from vouchers.models import (
@@ -182,7 +192,12 @@ def dean_confirms(draft: Draft) -> bool:
         return True
     if draft.journal_purpose == JournalPurpose.YEAR_END_ADJUSTMENT:
         return any(line.account.kind in DEAN_KINDS for line in draft.lines)
-    return False
+    # تصحيح الأرصدة الافتتاحية يعكس قيداً مرحَّلاً: المراجع ثم العميد (QUESTIONS 291).
+    return is_opening_correction(draft)
+
+
+def is_opening_correction(draft: Draft) -> bool:
+    return draft.journal_purpose == JournalPurpose.OPENING and draft.corrects_voucher is not None
 
 
 def type_path(kind: str) -> str:
@@ -706,7 +721,10 @@ def _journal(draft: Draft) -> list[Problem]:
             )
         )
         return found
-    if purpose != JournalPurpose.CASH_CORRECTION and draft.corrects_voucher is not None:
+    if (
+        purpose not in (JournalPurpose.CASH_CORRECTION, JournalPurpose.OPENING)
+        and draft.corrects_voucher is not None
+    ):
         found.append(
             Problem(
                 "CORRECTION_ORIGINAL_NOT_ALLOWED",
@@ -932,7 +950,165 @@ def _opening(draft: Draft) -> list[Problem]:
                 "effective_date",
             )
         ]
-    return []
+    return _opening_correction(draft)
+
+
+# ---------- تصحيح الأرصدة الافتتاحية (QUESTIONS 291) ----------
+
+
+@dataclass(frozen=True, kw_only=True)
+class OpeningChange:
+    """رصيد حساب (ومستفيده) في القيد الافتتاحي الساري وفي تصحيحه، بطبيعة الحساب."""
+
+    account: Account
+    payee: Payee | None
+    before: Decimal
+    after: Decimal
+    fc_before: tuple | None = None
+    fc_after: tuple | None = None
+    # سطره في التصحيح. None: حُذف منه.
+    line_no: int | None = None
+
+    @property
+    def difference(self) -> Decimal:
+        return self.after - self.before
+
+    @property
+    def changed(self) -> bool:
+        return self.before != self.after or self.fc_before != self.fc_after
+
+
+def _fc(line) -> tuple | None:
+    return (line.fc_amount, line.fx_rate) if line.fc_amount is not None else None
+
+
+def opening_changes(original: Voucher, lines) -> list[OpeningChange]:
+    """كل حساب في القيد الساري أو في سطور تصحيحه، بترتيب رموز الحسابات. ومنها سطر 31101."""
+    found: dict[tuple[int, int | None], dict] = {}
+
+    def slot(account, payee):
+        root = payee.root if payee is not None else None
+        key = (account.pk, root.pk if root is not None else None)
+        return found.setdefault(
+            key, {"account": account, "payee": root, "before": ZERO, "after": ZERO}
+        )
+
+    for line in original.lines.select_related("account", "payee__merged_into"):
+        row = slot(line.account, line.payee)
+        row["before"] += balances.natural(line.account.normal_balance, line.debit - line.credit)
+        row["fc_before"] = _fc(line)
+    for no, line in enumerate(lines, start=1):
+        row = slot(line.account, line.payee)
+        row["after"] += balances.natural(line.account.normal_balance, line.debit - line.credit)
+        row["fc_after"] = _fc(line)
+        row["line_no"] = no
+    rows = [OpeningChange(**row) for row in found.values()]
+    return sorted(rows, key=lambda row: (row.account.code, row.payee.name if row.payee else ""))
+
+
+def _guard(account: Account) -> str | None:
+    """رصيد لا يخالف طبيعته في نهاية أي يوم: `PAYEE` لكل مستفيد، `ACCOUNT` للحساب. None: بلا حد."""
+    scope = _limited(account)
+    if scope is not None:
+        return scope
+    if account.kind in CASH_KINDS or account.kind == AccountKind.FC_HOLDING:
+        return "ACCOUNT"
+    return None
+
+
+def _opening_correction(draft: Draft) -> list[Problem]:
+    """تصحيح قيد افتتاحي مرحَّل: يُعكس الأصل كله ويُرحَّل الصحيح معه بتاريخ بدء التشغيل.
+
+    - الأصل هو القيد الافتتاحي الساري، وفترة تاريخ البدء وسنتها مفتوحتان.
+    - تخفيض رصيد نقدية أو بنك أو عهدة أو ذمة أو تأمين أو استقطاع لا يجعله سالباً في أي يوم منذ
+      البدء: ما تلاه من حركات صُرف من هذا الرصيد.
+    - حساب بعملة أجنبية عليه حركات بعد الافتتاح قُيّمت بسعره، فلا يتغير رصيده الافتتاحي.
+    """
+    original = draft.corrects_voucher
+    if original is None:
+        return []
+    # ما رُحّل لا يُعاد فحصه: أصله صار معكوساً بترحيله.
+    if draft.voucher is not None and draft.voucher.status in POSTED:
+        return []
+    if original.type != VoucherType.JOURNAL or original.journal_purpose != JournalPurpose.OPENING:
+        return [
+            Problem(
+                "CORRECTION_ORIGINAL_NOT_ALLOWED",
+                "تصحيح الأرصدة الافتتاحية أصله القيد الافتتاحي وحده.",
+                "corrects_voucher",
+            )
+        ]
+    if original.status != VoucherStatus.PAID:
+        return [
+            Problem(
+                "OPENING_CORRECTION_STALE",
+                "القيد الافتتاحي الذي يصححه هذا التصحيح لم يعد سارياً. ألغِ التصحيح وابدأ "
+                "من القيد الساري.",
+                "corrects_voucher",
+            )
+        ]
+    found = []
+    go_live = draft.effective_date
+    try:
+        ledger_services.open_period(go_live)
+    except AppError as error:
+        found.append(Problem(error.app_code, error.message, "effective_date"))
+    changes = [
+        row
+        for row in opening_changes(original, draft.lines)
+        if row.changed and row.account.code != OPENING_EQUITY
+    ]
+    reduced: dict[int, Decimal] = {}
+    for row in changes:
+        account, scope = row.account, _guard(row.account)
+        if account.currency and (
+            JournalLine.objects.filter(account=account)
+            .exclude(entry__source=EntrySource.OPENING)
+            .exists()
+        ):
+            found.append(
+                Problem(
+                    "OPENING_CORRECTION_FC_MOVED",
+                    f"الحساب {_name(account)} بعملة أجنبية، وعليه حركات بعد الافتتاح قُيّمت "
+                    "بسعره. رصيده الافتتاحي لا يُصحَّح: يبقى كما رُحّل.",
+                    "fc_amount",
+                    row.line_no,
+                    {"account": account.code},
+                )
+            )
+            continue
+        if scope == "ACCOUNT":
+            reduced[account.pk] = reduced.get(account.pk, ZERO) + row.difference
+        elif scope == "PAYEE" and row.payee is not None and row.difference < 0:
+            low = balances.lowest_from(account, go_live, payee=row.payee)
+            if low + row.difference < 0:
+                who = f"رصيد {row.payee.name} على {_name(account)}"
+                found.append(_correction_balance(row, who, low))
+    for row in changes:
+        delta = reduced.pop(row.account.pk, ZERO)
+        if delta >= 0:
+            continue
+        low = balances.lowest_from(row.account, go_live)
+        if low + delta < 0:
+            found.append(_correction_balance(row, f"رصيد {_name(row.account)}", low, delta))
+    return found
+
+
+def _correction_balance(row: OpeningChange, who: str, low: Decimal, delta=None) -> Problem:
+    delta = row.difference if delta is None else delta
+    return Problem(
+        "OPENING_CORRECTION_BALANCE",
+        f"تخفيض {who} الافتتاحي بمقدار {_money(-delta)} يجعله سالباً: أدنى رصيد له منذ بدء "
+        f"التشغيل {_money(low)}، وما تلاه من حركات صُرف منه.",
+        "amount",
+        row.line_no,
+        {
+            "account": row.account.code,
+            "payee": row.payee.pk if row.payee else None,
+            "lowest": _plain(low),
+            "reduction": _plain(-delta),
+        },
+    )
 
 
 # ---------- حدود الأرصدة (R60) ----------
@@ -1035,6 +1211,15 @@ def _attachments(draft: Draft, count: int) -> list[Problem]:
             Problem(
                 "ATTACHMENT_REQUIRED",
                 f"الحساب {_name(needing[0])} يلزمه مرفق. أرفق المستند ثم أرسل السند.",
+                "attachments",
+                incomplete=True,
+            )
+        ]
+    if is_opening_correction(draft):
+        return [
+            Problem(
+                "ATTACHMENT_REQUIRED",
+                "تصحيح الأرصدة الافتتاحية يلزمه مستند يثبته. أرفقه ثم أرسل التصحيح.",
                 "attachments",
                 incomplete=True,
             )

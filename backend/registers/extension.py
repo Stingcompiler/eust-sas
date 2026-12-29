@@ -10,11 +10,12 @@ import datetime
 from decimal import Decimal
 
 from accounts.models import AccountKind
+from core.errors import AppError
 from registers import leases
 from registers.leases import DEPOSITS, RENT, ZERO
 from registers.models import AssetStatus, FixedAsset
-from vouchers import extensions
-from vouchers.models import EDITABLE, JournalPurpose, LineKind, VoucherType
+from vouchers import extensions, rules
+from vouchers.models import EDITABLE, POSTED, JournalPurpose, LineKind, VoucherType
 from vouchers.rules import Problem
 
 
@@ -155,9 +156,93 @@ def _asset_problems(draft) -> list[Problem]:
     return found
 
 
+# ---------- بطاقات القيد الافتتاحي عند تصحيحه (QUESTIONS 291) ----------
+
+
+def _posted(draft) -> bool:
+    return draft.voucher is not None and draft.voucher.status in POSTED
+
+
+def _card_key(account_id: int, card) -> tuple:
+    """ما يعرّف البطاقة بين القيد الساري وتصحيحه. الموقع والمسؤول والحالة تتغير بسجلها."""
+    return (account_id, card.description, card.serial_no, card.cost, card.acquired_on)
+
+
+def _used(card: FixedAsset) -> bool:
+    """سُجّل عليها شيء بعد الافتتاح: تغيير موقع أو مسؤول أو حالة، أو استرداد."""
+    return card.status != AssetStatus.IN_USE or card.changes.exists() or card.recoveries.exists()
+
+
+def _standing_cards(original) -> list[FixedAsset]:
+    """بطاقات القيد الساري. ما سُجّل عليه شيء أولاً: هو الأولى بأن يبقى إن تكررت البطاقة."""
+    cards = FixedAsset.objects.filter(voucher_line__voucher=original).exclude(
+        status=AssetStatus.PENDING
+    )
+    return sorted(cards, key=lambda card: (not _used(card), card.pk))
+
+
+def _correction_problems(draft) -> list[Problem]:
+    """بطاقة سُجّل عليها شيء بعد الافتتاح تبقى في التصحيح كما هي: بحسابها ووصفها وتكلفتها."""
+    wanted: dict[tuple, int] = {}
+    for line in draft.lines:
+        for card in line.assets:
+            key = _card_key(line.account.pk, card)
+            wanted[key] = wanted.get(key, 0) + 1
+    found = []
+    for card in _standing_cards(draft.corrects_voucher):
+        key = _card_key(card.account_id, card)
+        if wanted.get(key):
+            wanted[key] -= 1
+        elif _used(card):
+            message = (
+                f"بطاقة الأصل «{card.description}» سُجّل عليها تغيير بعد الافتتاح (موقع أو مسؤول "
+                "أو حالة)، فتبقى في التصحيح بحسابها ووصفها ورقمها وتكلفتها وتاريخ اقتنائها."
+            )
+            found.append(
+                Problem("OPENING_ASSET_IN_USE", message, "assets", details={"asset": card.pk})
+            )
+    return found
+
+
+def _replace_cards(original, voucher) -> None:
+    """بطاقات التصحيح بعد ترحيله: ما لم يتغير يبقى ببطاقته وسجلها وينتقل إلى سطر التصحيح،
+    وما حُذف يخرج من السجل، وما أُضيف يسري. فيبقى مجموع البطاقات رصيد حسابها (I7)."""
+    standing: dict[tuple, list[FixedAsset]] = {}
+    for card in _standing_cards(original):
+        standing.setdefault(_card_key(card.account_id, card), []).append(card)
+    pending = FixedAsset.objects.filter(
+        voucher_line__voucher=voucher, status=AssetStatus.PENDING
+    ).order_by("pk")
+    for card in pending:
+        kept = standing.get(_card_key(card.account_id, card))
+        if kept:
+            same = kept.pop(0)
+            same.voucher_line_id = card.voucher_line_id
+            same.save(update_fields=["voucher_line", "updated_at"])
+            card.delete()
+        else:
+            card.status = AssetStatus.IN_USE
+            card.save(update_fields=["status", "updated_at"])
+    for card in (card for cards in standing.values() for card in cards):
+        if _used(card):
+            raise AppError(
+                "OPENING_ASSET_IN_USE",
+                f"بطاقة الأصل «{card.description}» سُجّل عليها تغيير بعد الافتتاح، فلا تُحذف بتصحيحه.",
+                status_code=409,
+            )
+        # تبقى في لقطة نسخة القيد المعكوس (R48).
+        card.delete()
+
+
 class RegistersExtension(extensions.Extension):
     def problems(self, draft):
-        return _lease_problems(draft) + _asset_problems(draft)
+        found = _lease_problems(draft) + _asset_problems(draft)
+        if rules.is_opening_correction(draft) and not _posted(draft):
+            found += _correction_problems(draft)
+        return found
+
+    def replaced(self, original, voucher):
+        _replace_cards(original, voucher)
 
     def written(self, voucher, draft):
         lines = {line.line_no: line for line in voucher.lines.filter(kind=LineKind.NORMAL)}

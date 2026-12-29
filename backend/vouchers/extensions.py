@@ -37,6 +37,13 @@ class Extension:
     def posted(self, voucher) -> None:
         """بعد القيد والرقم، في المعاملة نفسها."""
 
+    def replaced(self, original, voucher) -> None:
+        """بدل `posted` لتصحيح أرصدة افتتاحية رُحّل: `original` عُكس كله و`voucher` حل محله.
+
+        ما أنشأه ترحيل الأصل (سلف قائمة، بطاقات أصول) يبقى إن لم يتغير، ويُستبدل إن تغيّر.
+        """
+        self.posted(voucher)
+
     def cancelled(self, voucher) -> None:
         """بعد إلغاء سند أُرسل ولم يُرحَّل."""
 
@@ -98,6 +105,11 @@ def store(voucher, computed) -> None:
 def posted(voucher) -> None:
     for item in _registered:
         item.posted(voucher)
+
+
+def replaced(original, voucher) -> None:
+    for item in _registered:
+        item.replaced(original, voucher)
 
 
 def cancelled(voucher) -> None:

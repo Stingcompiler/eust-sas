@@ -366,6 +366,71 @@ def test_R6_correction_is_a_new_entry_linked_to_the_original(books):
     assert original.lines.count() == 2
 
 
+def test_q291_opening_entry_is_reversed_whole_and_once_by_an_opening_entry(books):
+    """تصحيح الأرصدة الافتتاحية (QUESTIONS 291): عكس القيد الافتتاحي مصدره `OPENING`، وسطوره
+    سطور أصله كلها بالطرف المقابل، ومرة واحدة."""
+    debtor = Payee.objects.create(name="مدين عند البدء", search_name="مدين عند البدء", kind="STAFF")
+    date = time.today().replace(month=1, day=1)
+    first = [
+        line("11104", 900, 0),
+        line("11303", 100, 0, payee=debtor),
+        line("11105", 250, 0, fc_amount=Decimal("100"), fx_rate=Decimal("2.5")),
+        line("31101", 0, 1250),
+    ]
+    original = entry(books.fm, first, source="OPENING", date=date)
+    payment = entry(books.fm, [("54201", 100, 0), ("11104", 0, 100)], source="PAYMENT")
+
+    mirror = [
+        line("11104", 0, 900),
+        line("11303", 0, 100, payee=debtor),
+        line("11105", 0, 250, fc_amount=Decimal("100"), fx_rate=Decimal("2.5")),
+        line("31101", 1250, 0),
+    ]
+    # ليس عكساً جزئياً ولا بمبلغ آخر ولا بمستفيد آخر، ولا لقيد غير افتتاحي، ولا بمصدر آخر.
+    wrong = {
+        "partial": mirror[:1] + [line("31101", 900, 0)],
+        "amount": [line("11104", 0, 800), *mirror[1:3], line("31101", 1150, 0)],
+        "payee": [mirror[0], line("11303", 0, 100), *mirror[2:]],
+        "same side": first,
+    }
+    for lines in wrong.values():
+        with refused("REVERSAL_NOT_MIRROR"):
+            entry(books.fm, lines, source="OPENING", reverses=original, date=date)
+    with refused("REVERSAL_LINK_INVALID"):
+        entry(
+            books.fm,
+            [("11104", 100, 0), ("54201", 0, 100)],
+            source="OPENING",
+            reverses=payment,
+        )
+    with refused("REVERSAL_LINK_INVALID"):
+        entry(books.fm, mirror, source="JOURNAL", reverses=original, date=date)
+
+    # الحساب عُطّل بعد الافتتاح: عكسه يُرحَّل عليه (R59).
+    Account.objects.filter(code="11303").update(is_active=False)
+    counter = services.reverse_opening(original, description="عكس لتصحيحه", posted_by=books.fm)
+    assert (counter.source, counter.reverses, counter.date) == ("OPENING", original, date)
+    assert [
+        (row.account.code, row.debit, row.credit, row.payee, row.fc_amount, row.fx_rate)
+        for row in counter.lines.select_related("account", "payee").order_by("line_no")
+    ] == [
+        ("11104", 0, 900, None, None, None),
+        ("11303", 0, 100, debtor, None, None),
+        ("11105", 0, 250, None, Decimal("100"), Decimal("2.5")),
+        ("31101", 1250, 0, None, None, None),
+    ]
+    # R49: سطور الافتتاح وعكسه بلا بند موازنة، ولا مرجع سطر معكوس.
+    assert set(counter.lines.values_list("budget_item", "reverses_line")) == {(None, None)}
+    logged = AuditLog.objects.get(action="ENTRY_POSTED", object_id=counter.pk)
+    assert logged.after["reverses"] == original.pk
+    # مرة واحدة، وعكسه لا يُعكس.
+    with refused("ENTRY_ALREADY_REVERSED"):
+        services.reverse_opening(original, description="عكس ثانٍ", posted_by=books.fm)
+    with refused("REVERSAL_LINK_INVALID"):
+        services.reverse_opening(counter, description="عكس العكس", posted_by=books.fm)
+    assert JournalEntry.objects.count() == 3
+
+
 def test_R6_reversal_link_rules(books):
     original = entry(books.fm, [("54201", 100, 0), ("11102", 0, 100)], source="PAYMENT")
     debit_line = original.lines.get(line_no=1)

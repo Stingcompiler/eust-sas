@@ -43,6 +43,8 @@ ACTION_LABELS = {
     "VOUCHER_ATTACHMENT_ADDED": "إرفاق مستند بسند",
     "VOUCHER_ATTACHMENT_REMOVED": "حذف مرفق من سند",
     "OPENING_SAVED": "حفظ الأرصدة الافتتاحية",
+    "OPENING_CORRECTION_SAVED": "حفظ تصحيح الأرصدة الافتتاحية",
+    "OPENING_REVERSED": "عكس القيد الافتتاحي بتصحيحه",
     "PAYEE_MERGED": "دمج مستفيد مكرر",
     "LOGIN": "دخول",
     "LOGIN_FAILED": "محاولة دخول فاشلة",

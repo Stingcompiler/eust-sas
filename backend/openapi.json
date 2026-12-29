@@ -7544,8 +7544,19 @@
             },
             "type": "array"
           },
+          "can_correct": {
+            "type": "boolean"
+          },
           "can_edit": {
             "type": "boolean"
+          },
+          "correction": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpeningCorrection"
+              }
+            ],
+            "nullable": true
           },
           "equity_credit": {
             "type": "string"
@@ -7561,6 +7572,12 @@
           "issues": {
             "items": {
               "$ref": "#/components/schemas/Issue"
+            },
+            "type": "array"
+          },
+          "reversed": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningReversed"
             },
             "type": "array"
           },
@@ -7584,11 +7601,14 @@
         },
         "required": [
           "accounts",
+          "can_correct",
           "can_edit",
+          "correction",
           "equity_credit",
           "equity_debit",
           "go_live_date",
           "issues",
+          "reversed",
           "rows",
           "total",
           "voucher"
@@ -7634,6 +7654,135 @@
         ],
         "type": "object"
       },
+      "OpeningChange": {
+        "description": "رصيد حساب في القيد الساري وفي تصحيحه، بطبيعة الحساب. الفرق سالب إن نقص.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/CashAccount"
+          },
+          "after": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "difference": {
+            "type": "string"
+          },
+          "payee": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayeeRef"
+              }
+            ],
+            "nullable": true
+          },
+          "system": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "account",
+          "after",
+          "before",
+          "changed",
+          "difference",
+          "payee",
+          "system"
+        ],
+        "type": "object"
+      },
+      "OpeningCorrection": {
+        "properties": {
+          "attachments": {
+            "type": "integer"
+          },
+          "can_edit": {
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningChange"
+            },
+            "type": "array"
+          },
+          "equity_credit": {
+            "type": "string"
+          },
+          "equity_debit": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "string"
+          },
+          "voucher": {
+            "$ref": "#/components/schemas/OpeningVoucher"
+          }
+        },
+        "required": [
+          "attachments",
+          "can_edit",
+          "changes",
+          "equity_credit",
+          "equity_debit",
+          "issues",
+          "reason",
+          "rows",
+          "total",
+          "voucher"
+        ],
+        "type": "object"
+      },
+      "OpeningCorrectionWriteRequest": {
+        "description": "الأرصدة الصحيحة كلها، لا الفرق. `revision` و`voucher` للتصحيح المعروض لا للقيد الساري.",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningRowWriteRequest"
+            },
+            "type": "array"
+          },
+          "voucher": {
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "revision",
+          "rows",
+          "voucher"
+        ],
+        "type": "object"
+      },
       "OpeningInstallment": {
         "properties": {
           "amount": {
@@ -7663,6 +7812,67 @@
         "required": [
           "amount",
           "month"
+        ],
+        "type": "object"
+      },
+      "OpeningReversed": {
+        "description": "قيد افتتاحي عُكس بتصحيحه: يبقى بقيده وقيد عكسه وما حل محله.",
+        "properties": {
+          "entry_number": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "replaced_by": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "replaced_by_number": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "reversal_entry_number": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "reversed_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VoucherStatusEnum"
+          },
+          "status_label": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_number",
+          "id",
+          "number",
+          "reason",
+          "replaced_by",
+          "replaced_by_number",
+          "reversal_entry_number",
+          "reversed_at",
+          "status",
+          "status_label",
+          "total",
+          "year"
         ],
         "type": "object"
       },
@@ -21206,6 +21416,82 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/OpeningWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opening"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/financial-setup/opening/correction/": {
+      "put": {
+        "description": "تصحيح القيد الافتتاحي المرحَّل (QUESTIONS 291). يُرسل ويُعتمد بإجراءات السند نفسها.",
+        "operationId": "opening_correction_save",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningCorrectionWriteRequest"
               }
             }
           },

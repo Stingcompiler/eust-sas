@@ -15,7 +15,7 @@ from accounts import fiscal_service
 from core import time
 from core.invariants import check_all
 from core.roles import Role
-from ledger import balances
+from ledger import balances, services
 from ledger.models import JournalEntry, JournalLine, Sequence
 from tests import timing
 from tests.factories import UserFactory, account, entry, plain_accounts
@@ -206,3 +206,27 @@ def test_trial_balance_and_ledger_take_under_two_seconds_on_100_000_lines(fm):
         )
     assert ledger.count == 25_001 and len(ledger.lines) == 200
     print(f"ميزان المراجعة {trial_time.seconds:.3f}s، دفتر الأستاذ {ledger_time.seconds:.3f}s")
+
+
+def test_q291_opening_reversal_and_the_right_entry_commit_together_through_the_guards(fm):
+    """تصحيح الأرصدة الافتتاحية (QUESTIONS 291): قيد العكس والقيد الصحيح يثبتان في معاملة واحدة،
+    وحماية الجداول تقبلهما. وما فشل بعد قيد العكس لا يترك منه شيئاً."""
+    date = time.today().replace(month=1, day=1)
+    original = entry(fm, [("11104", 900, 0), ("31101", 0, 900)], source="OPENING", date=date)
+    right = [("11104", 700, 0), ("11101", 50, 0), ("31101", 0, 750)]
+
+    with pytest.raises(RuntimeError), transaction.atomic():
+        services.reverse_opening(original, description="عكس لتصحيحه", posted_by=fm)
+        raise RuntimeError("تعذر القيد الصحيح")
+    assert JournalEntry.objects.count() == 1
+    assert balances.balance(account("11104")) == Decimal("900")
+
+    with transaction.atomic():
+        counter = services.reverse_opening(original, description="عكس لتصحيحه", posted_by=fm)
+        correct = entry(fm, right, source="OPENING", date=date)
+    assert (counter.reverses_id, correct.reverses_id) == (original.pk, None)
+    assert [item.number for item in JournalEntry.objects.order_by("number")] == [1, 2, 3]
+    assert balances.balance(account("11104")) == Decimal("700")
+    assert balances.balance(account("31101")) == Decimal("750")
+    assert balances.trial_balance().balanced
+    assert check_all() == []

@@ -25,13 +25,14 @@ from payroll.sources import ZERO
 from vouchers import extensions
 from vouchers.models import (
     EDITABLE,
+    POSTED,
     JournalPurpose,
     Voucher,
     VoucherLine,
     VoucherStatus,
     VoucherType,
 )
-from vouchers.rules import ADVANCES, OVERTIME, Problem
+from vouchers.rules import ADVANCES, OVERTIME, Problem, is_opening_correction
 from workflow.paths import Station
 
 
@@ -355,6 +356,41 @@ def _opening_problems(draft) -> list[Problem]:
     return found
 
 
+def _correction_problems(draft) -> list[Problem]:
+    """تصحيح القيد الافتتاحي (QUESTIONS 291): سلفة قائمة جرى عليها خصم أو سداد أو تأجيل بعد
+    الافتتاح يبقى رصيدها وجدولها كما رُحّلا."""
+    # الجداول المحفوظة تخص سطوراً قُرئت من السند. ما لم يُحفظ بعد يُفحص بعد حفظه (`opening`).
+    if draft.voucher is None or any(line.source is None for line in draft.lines):
+        return []
+    before = advances.opening_schedules(draft.corrects_voucher)
+    after = advances.opening_schedules(draft.voucher)
+    lines = {
+        line.root_payee.pk: no
+        for no, line in enumerate(draft.lines, start=1)
+        if line.account.code == ADVANCES and line.payee is not None
+    }
+    found = []
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key), after.get(key)
+        if old is not None and new is not None and old.schedule == new.schedule:
+            continue
+        payee = (old or new).payee.root
+        employee = employee_of(payee)
+        if employee is None or not advances.opening_in_use(employee):
+            continue
+        found.append(
+            Problem(
+                "OPENING_ADVANCE_IN_USE",
+                f"سلفة {payee.name} القائمة جرى عليها خصم أو سداد أو تأجيل بعد الافتتاح، فيبقى "
+                "رصيدها وجدول أقساطها في التصحيح كما رُحّلا.",
+                "schedule",
+                lines.get(key),
+                {"payee": payee.pk},
+            )
+        )
+    return found
+
+
 # ---------- التسجيل في مسار السند ----------
 
 
@@ -381,7 +417,11 @@ class PayrollExtension(extensions.Extension):
         if draft.type == VoucherType.PAYMENT:
             return _overtime_problems(draft)
         if draft.journal_purpose == JournalPurpose.OPENING:
-            return _opening_problems(draft)
+            found = _opening_problems(draft)
+            posted = draft.voucher is not None and draft.voucher.status in POSTED
+            if is_opening_correction(draft) and not posted:
+                found += _correction_problems(draft)
+            return found
         if draft.journal_purpose == JournalPurpose.WRITE_OFF:
             return _write_off_problems(draft)
         return []
@@ -454,6 +494,9 @@ class PayrollExtension(extensions.Extension):
             # إعدام السلفة يلغي أقساطها في معاملة قيده نفسها (I6).
             for line in voucher.lines.filter(staff_advance__isnull=False):
                 advances.write_off(line.staff_advance, line.credit)
+
+    def replaced(self, original, voucher):
+        advances.replace_opening(original, voucher)
 
     def cancelled(self, voucher):
         if voucher.type == VoucherType.PAYROLL:
