@@ -376,6 +376,8 @@ class PayrollVarianceSerializer(serializers.Serializer):
     level_label = serializers.CharField()
     kind = serializers.ChoiceField(choices=VarianceKind.choices)
     kind_label = serializers.CharField()
+    # اسم البند الذي أحدثه. فارغ لغير المفسَّر، ولسجل لم يدخل الكشف.
+    name = serializers.CharField(allow_blank=True)
     amount = MoneyField()
     source_type = serializers.CharField(allow_blank=True)
     source_label = serializers.CharField(allow_blank=True)

@@ -350,6 +350,11 @@ def test_both_levels_are_explained_by_their_records(pair):
         ("NET", "ADVANCE_INSTALLMENT", D("-3000")),
         ("NET", "DEDUCTION", D("-500")),
     }
+    # كل فرق يُسمّى باسم بنده في الكشف، فلا يظهر استقطاعان نظاميان بلا تمييز.
+    labels = {item["label"] for item in sara["items"]}
+    named = [v["name"] for v in sara["variances"]]
+    assert all(named) and set(named) <= labels
+    assert {"التأمين الاجتماعي: حصة الموظف", "دمغة المرتب"} <= set(named)
     voucher = ready(pair, run)
     voucher = services.pay(pair.treasurer, voucher.pk, version=voucher.version)
     entry = entry_lines(voucher)

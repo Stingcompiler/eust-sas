@@ -56,6 +56,7 @@ const pickAccount = async (page: Page, code: string) => {
   await expect(page.getByRole("listbox").getByRole("option").first()).toContainText(code)
   await page.keyboard.press("Enter")
 }
+const deductions = (page: Page) => page.getByRole("table", { name: "استقطاعات الكشف بالموظفين" })
 const matching = (page: Page) => page.getByRole("table", { name: "مطابقة الكشف بالموظفين" })
 const person = (page: Page, name: string) =>
   matching(page).locator("tr", { has: page.locator("button[aria-expanded]", { hasText: name }) })
@@ -250,6 +251,14 @@ test("test_R29_run_matches_the_worked_example_and_colours_what_is_unexplained", 
   await expect(page.getByRole("region", { name: "الصافي مقابل الإجمالي" })).toContainText(
     /20,000\.00/
   )
+  // كل استقطاع باسمه في المعادلة، وبعموده في التفصيل دون فتح صف.
+  await expect(page.getByRole("region", { name: "الصافي مقابل الإجمالي" })).toContainText(
+    "دمغة المرتب"
+  )
+  const cells = deductions(page)
+    .getByRole("row", { name: /أحمد عثمان/ })
+    .getByRole("cell")
+  await expect(cells).toHaveText([/8,000\.00/, /1\.00/, /20,000\.00/, /28,001\.00/])
   await person(page, "هاشم الأمين").getByRole("button").click()
   await expect(matching(page)).toContainText("overtime-order.pdf")
 
@@ -295,6 +304,8 @@ test("test_R29_run_matches_the_worked_example_and_colours_what_is_unexplained", 
   await dialog(page).getByRole("button", { name: "إعادة التوليد" }).click()
   await expect(page.getByText(/الكشف قديم/)).toHaveCount(0)
   await expect(person(page, "سارة الطيب")).toContainText("70,199.00")
+  await expect(deductions(page)).toContainText("خصوم أخرى")
+  await expect(deductions(page).getByRole("row", { name: /سارة الطيب/ })).toContainText("5,000.00")
 
   await page.getByLabel("حساب الصرف").selectOption({ index: 1 })
   await page.getByLabel("طريقة الدفع").selectOption({ index: 1 })

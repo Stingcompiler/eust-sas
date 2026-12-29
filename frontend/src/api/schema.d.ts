@@ -5490,6 +5490,7 @@ export interface components {
             kind_label: string;
             level: components["schemas"]["VarianceLevelEnum"];
             level_label: string;
+            name: string;
             source_label: string;
             source_type: string;
         };

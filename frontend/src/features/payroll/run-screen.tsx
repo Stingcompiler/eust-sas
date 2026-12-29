@@ -26,7 +26,7 @@ import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DisabledReason, EmptyState, InlineMessage } from "@/components/ui/feedback"
 import { Field, Input, Select, Textarea } from "@/components/ui/field"
-import { MatchingTable } from "@/features/payroll/matching"
+import { DeductionsTable, MatchingTable } from "@/features/payroll/matching"
 import {
   insuranceHref,
   recordsHref,
@@ -314,6 +314,24 @@ function RunView({ run }: { run: PayrollRun }) {
           actions={run.can_edit ? <Regenerate run={run} onDone={announce} /> : null}
         >
           <MatchingTable key={run.generated_at} run={run} />
+          <p className="pt-3 text-sm text-text-muted">
+            افتح اسم الموظف لترى بنود استحقاقه واستقطاعه ومصدر كل بند.
+          </p>
+        </Card>
+        <Card title="تفصيل الاستقطاعات">
+          <DeductionsTable run={run} />
+          {run.can_edit && canOpen("/payroll/records/") ? (
+            <p className="pt-3 text-sm text-text-muted">
+              لخصم أو غياب جديد: سجّله بمرفقه في{" "}
+              <Link
+                href={recordsHref(month)}
+                className="font-semibold text-primary-strong underline underline-offset-2"
+              >
+                سجلات الشهر
+              </Link>
+              ، ثم أعد توليد الكشف.
+            </p>
+          ) : null}
         </Card>
         <div className="flex flex-col items-start gap-5 xl:flex-row">
           <div className="flex w-full min-w-0 flex-1 flex-col gap-5">

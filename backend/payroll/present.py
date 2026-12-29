@@ -135,12 +135,19 @@ def _items(person: compute.EmployeePay, files: dict) -> list[dict]:
     return rows
 
 
-def _variance(row: matching.Variance) -> dict:
+def _names(person: compute.EmployeePay) -> dict[tuple[str, int | None], str]:
+    """اسم كل بند بمصدره، ليُسمّى الفرق باسم خصمه لا بنوعه وحده."""
+    names = {(item.source_type, item.source_id): item_label(item) for item in person.items}
+    return names | {(SourceType.RULE, row.rule.pk): row.rule.name for row in person.statutory}
+
+
+def _variance(row: matching.Variance, names: dict[tuple[str, int | None], str]) -> dict:
     return {
         "level": row.level,
         "level_label": VarianceLevel(row.level).label,
         "kind": row.kind,
         "kind_label": VarianceKind(row.kind).label,
+        "name": names.get((row.source_type, row.source_id), ""),
         "amount": row.amount,
         "source_type": row.source_type,
         "source_label": SourceType(row.source_type).label if row.source_type else "",
@@ -209,6 +216,7 @@ def run_detail(user: User, run: PayrollRun) -> dict:
     people = []
     for person in pay.employees:
         rows = variances[person.line.pk]
+        names = _names(person)
         people.append(
             {
                 "employee": employee_ref(person.line.employee),
@@ -221,7 +229,7 @@ def run_detail(user: User, run: PayrollRun) -> dict:
                 "earnings_by_component": _component_totals(person),
                 "deductions_by_kind": _deduction_totals(person),
                 "items": _items(person, files),
-                "variances": [_variance(row) for row in rows],
+                "variances": [_variance(row, names) for row in rows],
                 "unexplained_gross": _unexplained(rows, VarianceLevel.GROSS),
                 "unexplained_net": _unexplained(rows, VarianceLevel.NET),
                 "has_unexplained": any(not row.explained for row in rows),

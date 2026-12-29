@@ -9697,6 +9697,9 @@
           "level_label": {
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "source_label": {
             "type": "string"
           },
@@ -9711,6 +9714,7 @@
           "kind_label",
           "level",
           "level_label",
+          "name",
           "source_label",
           "source_type"
         ],

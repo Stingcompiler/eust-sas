@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { ChevronDownIcon, ChevronLeftIcon } from "lucide-react"
 
 import {
   payrollApi,
@@ -17,7 +18,7 @@ import { AttachmentLink } from "@/components/attachment"
 import { AmountInput } from "@/components/typed-inputs"
 import { StatusBadge } from "@/components/ui/feedback"
 import { Field } from "@/components/ui/field"
-import { EmployeeName, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
+import { amountOf, EmployeeName, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { asMoney, formatMoney, isZero, parseAmount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -159,7 +160,7 @@ function Equation({
           >
             <dt>
               {row.explained ? null : <span aria-hidden="true">! </span>}
-              {row.kind_label}
+              {row.name || row.kind_label}
               {row.explained && row.source_label ? (
                 <span className="text-text-muted"> · {row.source_label}</span>
               ) : null}
@@ -266,6 +267,7 @@ export function MatchingTable({ run }: { run: PayrollRun }) {
         <tbody>
           {run.employees.map((person) => {
             const shown = open.has(person.employee.id)
+            const Chevron = shown ? ChevronDownIcon : ChevronLeftIcon
             return (
               <React.Fragment key={person.employee.id}>
                 <tr
@@ -282,8 +284,9 @@ export function MatchingTable({ run }: { run: PayrollRun }) {
                       type="button"
                       aria-expanded={shown}
                       onClick={() => toggle(person.employee.id)}
-                      className="text-start text-primary-strong underline-offset-2 hover:underline"
+                      className="flex items-start gap-2 text-start text-primary-strong underline-offset-2 hover:underline"
                     >
+                      <Chevron aria-hidden="true" className="mt-1 size-icon-inline shrink-0" />
                       <EmployeeName employee={person.employee} />
                     </button>
                   </th>
@@ -334,5 +337,83 @@ export function MatchingTable({ run }: { run: PayrollRun }) {
         </tfoot>
       </table>
     </div>
+  )
+}
+
+/** ما يُخصم من كل موظف بنوعه: عمود لكل استقطاع كما جمعه الخادم، ومجموعه يساوي عمود المطابقة. */
+export function DeductionsTable({ run }: { run: PayrollRun }) {
+  const columns = run.deduction_columns
+  if (columns.length === 0)
+    return <p className="text-sm text-text-muted">لا استقطاع على أحد في هذا الكشف.</p>
+  const absent = run.employees.some((person) =>
+    person.items.some((item) => item.source_type === "ABSENCE")
+  )
+  return (
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full table-wide border-collapse text-sm">
+          <caption className="sr-only">استقطاعات الكشف بالموظفين</caption>
+          <thead>
+            <tr className="bg-surface-alt text-text-muted">
+              <th scope="col" className={th}>
+                الموظف
+              </th>
+              {columns.map((column) => (
+                <th key={column.key} scope="col" className="px-3 py-2 text-end font-semibold">
+                  {column.label}
+                </th>
+              ))}
+              <th scope="col" className={thEnd}>
+                مجموع الاستقطاعات
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {run.employees.map((person) => (
+              <tr key={person.employee.id} className="border-b border-border">
+                <th scope="row" className={cn(td, "text-start font-regular")}>
+                  <EmployeeName employee={person.employee} />
+                </th>
+                {columns.map((column) => {
+                  const amount = amountOf(person.deductions_by_kind, column.key)
+                  return (
+                    <td key={column.key} className={tdEnd}>
+                      {amount === undefined ? (
+                        <span className="text-text-muted">—</span>
+                      ) : (
+                        <Amount value={amount} />
+                      )}
+                    </td>
+                  )
+                })}
+                <td className={cn(tdEnd, "font-semibold")}>
+                  <Amount value={person.deductions} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-border-strong font-bold">
+              <th scope="row" className={cn(td, "text-start")}>
+                المجموع
+              </th>
+              {columns.map((column) => (
+                <td key={column.key} className={tdEnd}>
+                  <Amount value={column.amount} />
+                </td>
+              ))}
+              <td className={tdEnd}>
+                <Amount value={run.totals.deductions} />
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {absent ? (
+        <p className="pt-3 text-sm text-text-muted">
+          الغياب ليس في هذا الجدول: ينقص إجمالي الموظف قبل الاستقطاع. افتح اسمه في المطابقة لتراه.
+        </p>
+      ) : null}
+    </>
   )
 }

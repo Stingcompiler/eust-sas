@@ -3,13 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 
-import {
-  useInsurance,
-  useRunPrint,
-  type Insurance,
-  type PayrollColumn,
-  type PayrollPrint,
-} from "@/api/payroll"
+import { useInsurance, useRunPrint, type Insurance, type PayrollPrint } from "@/api/payroll"
 import { Amount, Code, DateText, DateTimeText } from "@/components/amount"
 import { stationName, stationTask } from "@/components/approval-path"
 import { PrintOrg } from "@/components/org-logo"
@@ -20,6 +14,7 @@ import { Button, buttonClass } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/feedback"
 import {
+  amountOf,
   DownloadLink,
   EmployeeName,
   runHref,
@@ -54,9 +49,6 @@ function Missing({
     </>
   )
 }
-
-const amountOf = (columns: PayrollColumn[], key: string) =>
-  columns.find((column) => column.key === key)?.amount
 
 /** جدول الكشف: عمود لكل مكوّن ولكل استقطاع كما كوّنها الخادم. */
 function RunTable({ run }: { run: PayrollPrint["run"] }) {

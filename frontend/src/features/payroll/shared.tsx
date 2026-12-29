@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import type { EmployeeRef, StructureChange } from "@/api/payroll"
+import type { EmployeeRef, PayrollColumn, StructureChange } from "@/api/payroll"
 import { Amount, Code, DateTimeText, MonthText } from "@/components/amount"
 import { AttachmentLink } from "@/components/attachment"
 import { useOfflineReason } from "@/components/shell/connection"
@@ -18,6 +18,10 @@ export const th = "px-3 py-2 text-start font-semibold whitespace-nowrap"
 export const thEnd = "px-3 py-2 text-end font-semibold whitespace-nowrap"
 export const td = "px-3 py-2"
 export const tdEnd = "px-3 py-2 text-end"
+
+/** مبلغ الموظف في عمود من أعمدة الكشف، كما جمعه الخادم. */
+export const amountOf = (columns: PayrollColumn[], key: string) =>
+  columns.find((column) => column.key === key)?.amount
 
 /** الموظف باسمه ورقمه الوظيفي. */
 export function EmployeeName({ employee }: { employee: EmployeeRef }) {
