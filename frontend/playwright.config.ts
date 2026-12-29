@@ -9,6 +9,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
+  // مهلة الاختبار كله: اختبارات تصوير الشاشات تأخذ نحو 25 ثانية وثلاث مجموعات تعمل معاً. مهلة كل فحص كما هي.
+  timeout: 90_000,
   reporter: [["list"]],
   globalSetup: "./e2e/global-setup.ts",
   use: {

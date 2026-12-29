@@ -13,6 +13,7 @@ import {
   review,
   scanQr,
   totp,
+  totpWindow,
   VIEWER,
 } from "./helpers"
 
@@ -173,6 +174,7 @@ test("an authenticator app is linked by scanning, then changed from the account"
   await page.getByText("لا يمكنك مسح الرمز").click()
   await expect(page.getByText(first.secret, { exact: true })).toBeVisible()
   await review(page, "authenticator-login")
+  await totpWindow()
   await page.getByLabel("رمز التحقق").fill(totp(first.secret))
   await page.getByRole("button", { name: "تفعيل التحقق والدخول" }).click()
   await expect(page.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
@@ -188,6 +190,7 @@ test("an authenticator app is linked by scanning, then changed from the account"
   await expect(qr(page)).toBeVisible()
   const next = readLink(await scanQr(qr(page)))
   expect(next.secret).not.toBe(first.secret)
+  await totpWindow()
   await box.getByLabel("رمز التحقق").fill(totp(next.secret))
   await box.getByRole("button", { name: "تأكيد الربط" }).click()
   await expect(box).toBeHidden()

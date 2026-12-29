@@ -117,6 +117,15 @@ export function seededTotp(at = Date.now()): string {
   return totpFromKey(Buffer.from(key, "hex"), at)
 }
 
+/**
+ * ينتظر نافذة رمز جديدة إن أوشكت الحالية أن تنتهي. رمز يصل بعد نافذته يُقبل، لكن الخادم يحفظ أن ساعة
+ * صاحبه متأخرة، فيرفض بعده رمز النافذة التالية الذي تستعمله اختبارات الدخول الثاني.
+ */
+export async function totpWindow(): Promise<void> {
+  const left = 30_000 - (Date.now() % 30_000)
+  if (left < 5_000) await new Promise((done) => setTimeout(done, left + 100))
+}
+
 const sessions = new Map<string, Awaited<ReturnType<BrowserContext["storageState"]>>>()
 
 /**
@@ -132,6 +141,7 @@ export async function sessionFor(browser: Browser, username: string): Promise<Br
   await page.getByLabel("اسم المستخدم").fill(username)
   await page.getByLabel("كلمة المرور").fill(password())
   await page.getByRole("button", { name: "دخول" }).click()
+  await totpWindow()
   await page.getByLabel("رمز التحقق").fill(seededTotp())
   await page.getByRole("button", { name: /تحقق|دخول/ }).click()
   await expect(page.getByRole("navigation", { name: "القائمة الرئيسية" })).toBeVisible()
