@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 
-import type { AttachmentRef } from "@/api/access"
 import {
   bankingApi,
   useBankingMutation,
@@ -25,30 +24,23 @@ import { Card } from "@/components/ui/card"
 import { DisabledReason, EmptyState, InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Checkbox, Field } from "@/components/ui/field"
 import { Detail } from "@/features/access-shared"
+import {
+  editDifferences,
+  editOf,
+  editOnto,
+  readBalance,
+  type Edit,
+} from "@/features/banking/reconciliation-edit"
 import { monthOf, newChargeHref } from "@/features/banking/shared"
 import { td, tdEnd, th, thEnd } from "@/features/payroll/shared"
+import { DraftConflict } from "@/features/vouchers/draft-conflict"
 import { VoucherBadge, voucherHref } from "@/features/vouchers/shared"
-import { asMoney, formatCount, formatMoney, isZero, parseAmount } from "@/lib/format"
+import { formatCount, isZero } from "@/lib/format"
 import { useQueryId } from "@/lib/use-query-id"
 import { useUnsaved } from "@/lib/use-unsaved"
 
 const AMOUNT_HINT = "اكتب مبلغاً بأرقام وخانتين على الأكثر."
 const linkClass = "font-semibold text-primary-strong underline-offset-2 hover:underline"
-
-/** ما في النموذج: من الخادم حتى يُغيَّر، وبنسخة المطابقة التي بدأ عليها التغيير. */
-type Edit = {
-  version: number
-  balance: string
-  file: AttachmentRef | null
-  cleared: ReadonlySet<number>
-}
-
-const editOf = (rec: Reconciliation): Edit => ({
-  version: rec.version,
-  balance: rec.statement_balance === null ? "" : formatMoney(asMoney(rec.statement_balance)),
-  file: rec.statement_file,
-  cleared: new Set(rec.lines.filter((line) => line.cleared).map((line) => line.id)),
-})
 
 const side = (value: string) => (isZero(value) ? null : <Amount value={value} />)
 
@@ -384,19 +376,15 @@ function Editor({ rec }: { rec: Reconciliation }) {
   const [edit, setEdit] = React.useState<Edit | null>(null)
   const [done, setDone] = React.useState<string | null>(null)
   const canEdit = rec.actions.includes("EDIT")
-  const shown = edit ?? editOf(rec)
-  // حساب مكشوف في الكشف رصيده سالب، فتُقرأ إشارته من النص كما كُتبت.
-  const typed = shown.balance.trim()
-  const amount = parseAmount(typed.replace(/^-/, ""))
-  const sent = amount && typed.startsWith("-") ? `-${amount}` : amount
-  const badBalance = typed !== "" && amount === null
+  const shown = canEdit && edit ? edit : editOf(rec)
+  const { bad: badBalance } = readBalance(shown.balance)
   useUnsaved("reconciliation", edit !== null)
 
   const save = useBankingMutation(
     (body: Edit) =>
       bankingApi.update(rec.id, {
-        version: body.version,
-        statement_balance: sent,
+        version: body.base.version,
+        statement_balance: readBalance(body.balance).value,
         statement_file: body.file?.id ?? null,
         cleared: [...body.cleared],
       }),
@@ -410,6 +398,14 @@ function Editor({ rec }: { rec: Reconciliation }) {
     setDone(null)
     save.reset()
     setEdit((old) => ({ ...(old ?? editOf(rec)), ...patch }))
+  }
+  // المطابقة تغيّرت بعد أن بدأ التعديل: لا حفظ حتى يرى صاحبه الفرق ويختار.
+  const conflict = edit !== null && rec.version > edit.base.version && !save.isPending
+  const differences = edit && conflict ? editDifferences(edit, rec) : []
+  const blocked = conflict ? "راجع أولاً ما تغيّر في المطابقة." : null
+  const resolve = (next: Edit | null) => {
+    save.reset()
+    setEdit(next)
   }
   const balanced = rec.unexplained !== null && isZero(rec.unexplained)
   return (
@@ -440,7 +436,7 @@ function Editor({ rec }: { rec: Reconciliation }) {
               <Link href="/banking/" className={buttonClass("quiet")}>
                 كل المطابقات
               </Link>
-              <DisabledReason reason={edit ? "احفظ التغيير قبل الطباعة." : null}>
+              <DisabledReason reason={blocked ?? (edit ? "احفظ التغيير قبل الطباعة." : null)}>
                 <Button variant="secondary" onClick={() => window.print()}>
                   طباعة المذكرة
                 </Button>
@@ -450,6 +446,25 @@ function Editor({ rec }: { rec: Reconciliation }) {
         />
         <div className="flex flex-col gap-5">
           {done ? <InlineMessage tone="success">{done}</InlineMessage> : null}
+          {edit && conflict ? (
+            <DraftConflict
+              title="تغيّرت المطابقة أثناء التعديل"
+              intro={
+                differences.length === 0
+                  ? "تغيّرت المطابقة بعد أن بدأت التعديل هنا، وما كتبته هو ما في الخادم الآن."
+                  : canEdit
+                    ? "حُفظت المطابقة من نافذة أخرى، أو رُحّلت عليها عمولة، بعد أن بدأت التعديل هنا. لم يُحفظ ما في هذه النافذة. راجع الفرق، ثم احفظ."
+                    : `حالة المطابقة الآن «${rec.status_label}»، فلا يُحفظ عليها تعديل. لم يُحفظ ما في هذه النافذة.`
+              }
+              differences={differences}
+              onTheirs={() => resolve(null)}
+              onMine={
+                canEdit
+                  ? () => resolve(differences.length > 0 ? editOnto(edit, rec) : null)
+                  : undefined
+              }
+            />
+          ) : null}
           <div className="flex flex-col items-start gap-5 xl:flex-row">
             <div className="flex w-full min-w-0 flex-1 flex-col gap-5">
               <Card title="كشف البنك">
@@ -509,7 +524,7 @@ function Editor({ rec }: { rec: Reconciliation }) {
                 actions={balanced ? <StatusBadge tone="success">بلا فرق</StatusBadge> : null}
               >
                 <MemoFigures rec={rec} />
-                {edit ? (
+                {edit && canEdit ? (
                   <p role="status" className="pt-3 text-sm text-text-secondary">
                     الأرقام لآخر حفظ. احفظ ليُحسب الفرق بما في النموذج.
                   </p>
@@ -535,10 +550,14 @@ function Editor({ rec }: { rec: Reconciliation }) {
             </div>
           </div>
         </div>
-        {rec.actions.length > 0 ? (
+        {rec.actions.length > 0 || conflict ? (
           <ActionBar
             status={
-              save.error ? (
+              conflict ? (
+                <InlineMessage tone="warning">
+                  تغيّرت المطابقة بعد أن بدأت التعديل. راجع ما تغيّر في أعلى الصفحة.
+                </InlineMessage>
+              ) : save.error ? (
                 <InlineMessage tone="danger">{errorMessage(save.error)}</InlineMessage>
               ) : edit ? (
                 <p>
@@ -552,7 +571,7 @@ function Editor({ rec }: { rec: Reconciliation }) {
           >
             {canEdit ? (
               <>
-                {edit ? (
+                {edit && !conflict ? (
                   <Button
                     variant="secondary"
                     disabled={save.isPending}
@@ -564,7 +583,7 @@ function Editor({ rec }: { rec: Reconciliation }) {
                     تراجع
                   </Button>
                 ) : null}
-                <DisabledReason reason={offline}>
+                <DisabledReason reason={offline ?? blocked}>
                   <Button
                     loading={save.isPending}
                     disabled={!edit || badBalance}

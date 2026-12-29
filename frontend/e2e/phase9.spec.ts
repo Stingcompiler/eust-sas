@@ -159,6 +159,15 @@ test("test_R41_a_finished_month_is_reconciled_with_its_charge_and_approved", asy
   await expect(button(page, "إرسال للاعتماد")).toBeEnabled()
   await review(page, "phase9-charge-form")
   const charge = await send(page)
+
+  // نافذة ثانية تعدّل المطابقة حين تُرحَّل العمولة عليها.
+  const editing = await open(browser, CLERK, "/banking/")
+  await editing.goto(rec)
+  const balance = (on: Page) => on.getByLabel("رصيد الكشف في آخر الشهر")
+  const deposit = (on: Page) => on.getByRole("checkbox", { name: /رسوم دراسية مودعة/ })
+  const changed = editing.getByRole("region", { name: "تغيّرت المطابقة أثناء التعديل" })
+  await expect(deposit(editing)).toBeChecked()
+  await balance(editing).fill("4999400")
   const confirming = await open(browser, FM, `/vouchers/view/?id=${charge}`)
   await expect(confirming.getByText("مطابقة البنك").last()).toBeVisible()
   await button(confirming, "تأكيد").click()
@@ -167,6 +176,39 @@ test("test_R41_a_finished_month_is_reconciled_with_its_charge_and_approved", asy
   await expect(dialog(confirming)).toBeHidden()
   await expect(confirming.getByText(/رُحّل|رقم/).first()).toBeVisible()
   await review(confirming, "phase9-charge-posted")
+
+  // الحفظ مرفوض، وما كُتب باقٍ، والسطر الذي لم يُعرض يُعرض بعلامته.
+  await button(editing, "حفظ وحساب الفرق").click()
+  await expect(changed.getByRole("row", { name: /رصيد الكشف/ })).toContainText(
+    /4,999,400\.00\s*4,999,500\.00/
+  )
+  await expect(changed.getByRole("row", { name: /عمولة كشف الشهر/ })).toContainText(
+    /لم يكن معروضاً\s*ظهر في الكشف/
+  )
+  await expect(button(editing, "حفظ وحساب الفرق")).toBeDisabled()
+  await review(editing, "phase9-reconciliation-changed")
+  await button(editing, "إبقاء ما كتبته هنا").click()
+  await expect(changed).toHaveCount(0)
+  await expect(balance(editing)).toHaveValue("4,999,400.00")
+  await expect(
+    editing.getByRole("checkbox", { name: "ظهر في الكشف: عمولة كشف الشهر" })
+  ).toBeChecked()
+  await button(editing, "حفظ وحساب الفرق").click()
+  await expect(editing.getByText("حُفظت المطابقة")).toBeVisible()
+
+  // حفظ من نافذة أخرى: عرض ما في الخادم يترك ما كُتب هنا.
+  await deposit(editing).uncheck()
+  await page.goto(rec)
+  await balance(page).fill("4999500")
+  await button(page, "حفظ وحساب الفرق").click()
+  await expect(page.getByText("حُفظت المطابقة")).toBeVisible()
+  await button(editing, "حفظ وحساب الفرق").click()
+  await expect(changed.getByRole("row", { name: /رسوم دراسية مودعة/ })).toContainText(
+    /لم يظهر في الكشف\s*ظهر في الكشف/
+  )
+  await button(editing, "عرض ما في الخادم").click()
+  await expect(deposit(editing)).toBeChecked()
+  await expect(balance(editing)).toHaveValue("4,999,500.00")
 
   await page.goto(rec)
   await expect(page.getByRole("link", { name: "عمولة كشف الشهر" }).first()).toBeVisible()
@@ -192,10 +234,19 @@ test("test_R41_a_finished_month_is_reconciled_with_its_charge_and_approved", asy
   await button(dialog(fm), "إلغاء").click()
   await expect(unseen).toBeVisible()
   await expect(fm.getByText("بلا فرق")).toBeVisible()
+  await balance(editing).fill("1")
   await button(fm, "اعتماد المطابقة").click()
   await button(dialog(fm), "أعتمد المطابقة").click()
   await expect(fm.getByText(/اعتُمدت مطابقة/)).toBeVisible()
   await review(fm, "phase9-reconciliation-approved")
+  // اعتُمدت أثناء التعديل: يُقال، ولا يُعرض ما لم يُحفظ كأنه منها.
+  await button(editing, "حفظ وحساب الفرق").click()
+  await expect(changed).toContainText("فلا يُحفظ عليها تعديل")
+  await expect(button(editing, "إبقاء ما كتبته هنا")).toHaveCount(0)
+  await review(editing, "phase9-reconciliation-approved-while-editing")
+  await button(editing, "عرض ما في الخادم").click()
+  await expect(changed).toHaveCount(0)
+  await expect(editing.getByText("4,999,500.00").first()).toBeVisible()
   await fm.emulateMedia({ media: "print" })
   await expect(fm.getByRole("article", { name: "مذكرة التسوية المطبوعة" })).toBeVisible()
   await fm.screenshot({ path: "test-results/phase9-memo-print.png", fullPage: true })

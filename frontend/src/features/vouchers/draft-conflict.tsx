@@ -10,6 +10,8 @@ import { Card } from "@/components/ui/card"
 import type { Difference, Shown } from "@/features/vouchers/draft-diff"
 
 const TITLE = "عُدّلت المسودة من نافذة أخرى"
+const INTRO =
+  "حُفظت المسودة من نافذة أخرى بعد أن فتحتها هنا. لم يُحفظ ما في هذه النافذة ولم يُرسل. راجع الفرق، ثم احفظ أو أرسل."
 
 function Value({ shown }: { shown: Shown | null }) {
   if (!shown) return <span className="text-text-muted">فارغ</span>
@@ -27,6 +29,8 @@ export function DraftConflict({
   differences,
   attachments = { added: [], removed: [] },
   note,
+  title = TITLE,
+  intro = INTRO,
   onTheirs,
   onMine,
 }: {
@@ -34,16 +38,18 @@ export function DraftConflict({
   /** ما يُقال حين لا فرق يُعرض في الحقول. */
   note?: string
   attachments?: { added: Voucher["attachments"]; removed: Voucher["attachments"] }
+  title?: string
+  intro?: string
   onTheirs: () => void
-  onMine: () => void
+  /** بدونه لا يُبقى ما كُتب هنا: لم يعد ما في الخادم يقبل تعديلاً. */
+  onMine?: () => void
 }) {
   const cell = "px-3 py-2 text-start align-top"
   return (
-    <Card title={TITLE} role="region" aria-label={TITLE}>
+    <Card title={title} role="region" aria-label={title}>
       <div className="flex flex-col gap-4">
         <p role="alert" className="text-sm text-text-secondary">
-          حُفظت المسودة من نافذة أخرى بعد أن فتحتها هنا. لم يُحفظ ما في هذه النافذة ولم يُرسل. راجع
-          الفرق، ثم احفظ أو أرسل.
+          {intro}
         </p>
         {note && differences.length === 0 ? <p className="text-sm">{note}</p> : null}
         {differences.length > 0 ? (
@@ -115,12 +121,14 @@ export function DraftConflict({
           {differences.length > 0 ? (
             <>
               <Button onClick={onTheirs}>عرض ما في الخادم</Button>
-              <Button variant="secondary" onClick={onMine}>
-                إبقاء ما كتبته هنا
-              </Button>
+              {onMine ? (
+                <Button variant="secondary" onClick={onMine}>
+                  إبقاء ما كتبته هنا
+                </Button>
+              ) : null}
             </>
           ) : (
-            <Button onClick={onMine}>راجعتُ التغيير</Button>
+            <Button onClick={onMine ?? onTheirs}>راجعتُ التغيير</Button>
           )}
         </div>
       </div>
