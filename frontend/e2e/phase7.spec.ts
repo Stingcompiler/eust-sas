@@ -75,34 +75,97 @@ const latest = (page: Page, type: string) =>
     return body.results[0]?.id ?? 0
   }, type)
 
-test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ browser }) => {
+test("test_q295_academic_and_job_grades_are_made_without_amounts", async ({ browser }) => {
   const page = await open(browser, PAYROLL, "/payroll/grades/")
-  for (const [name, category, list, basic] of [
-    ["السادسة", "موظف", "الدرجات الوظيفية", "100000"],
-    ["مساعد تدريس", "هيئة تدريس", "الدرجات العلمية", "35000"],
+  for (const [name, add, list] of [
+    ["السادسة", "درجة وظيفية جديدة", "الدرجات الوظيفية"],
+    ["مساعد تدرس", "درجة علمية جديدة", "الدرجات العلمية"],
   ] as const) {
-    await button(page, "درجة جديدة").click()
+    await button(page, add).click()
     const box = dialog(page)
     await expect(box.getByRole("button", { name: "إضافة الدرجة" })).toBeDisabled()
-    await box.getByLabel("التصنيف").selectOption({ label: category })
+    // الاسم والترتيب وحدهما: لا مبلغ في النموذج.
+    await expect(box.getByRole("textbox")).toHaveCount(2)
     await box.getByLabel("اسم الدرجة").fill(name)
-    await box.getByLabel("مرتب (في الشهر)", { exact: true }).fill(basic)
-    // البدلات يضعها المدير المالي.
-    await expect(box.getByLabel("طبيعة عمل (في الشهر)")).toHaveCount(0)
     if (name === "السادسة") await review(page, "phase7-grade-form")
     await box.getByRole("button", { name: "إضافة الدرجة" }).click()
     await expect(box).toBeHidden()
     await expect(page.getByRole("table", { name: list })).toContainText(name)
   }
-  await page.getByRole("row", { name: /مساعد تدريس/ }).click()
-  await page.getByLabel("مرتب (في الشهر)", { exact: true }).fill("40000")
-  await page.getByLabel("غلاء معيشة (في الشهر)", { exact: true }).fill("20000")
+  await page.getByRole("row", { name: /مساعد تدرس/ }).click()
+  await page.getByLabel("اسم الدرجة").fill("مساعد تدريس")
   await button(page, "حفظ الدرجة").click()
   await expect(page.getByText("حُفظت الدرجة.")).toBeVisible()
-  await expect(page.getByRole("row", { name: /مساعد تدريس/ })).toContainText("60,000.00")
+  await expect(page.getByRole("table", { name: "الدرجات العلمية" })).toContainText("مساعد تدريس")
   await review(page, "phase7-grades")
+})
 
-  await page.goto("/payroll/employees/")
+test("test_q295_the_structure_is_written_by_grade_and_approved_by_the_finance_manager", async ({
+  browser,
+}) => {
+  const clerk = await open(browser, PAYROLL, "/payroll/structure/")
+  const cell = (name: string) => clerk.getByRole("textbox", { name, exact: true })
+  const send = async (ref: string) => {
+    await clerk.getByLabel("رقم القرار").fill(ref)
+    // المستند إلزامي.
+    await expect(button(clerk, "مراجعة وإرسال")).toBeDisabled()
+    await attach(clerk, "scale-decision")
+    if (ref === "هـ/1") await review(clerk, "phase7-structure-edit")
+    await button(clerk, "مراجعة وإرسال").click()
+    await expect(dialog(clerk).getByText(/لا يتغير مرتب أحد الآن/)).toBeVisible()
+    if (ref === "هـ/1") await review(clerk, "phase7-structure-send")
+    await dialog(clerk).getByRole("button", { name: "إرسال للاعتماد" }).click()
+    await expect(clerk.getByText("أُرسل الهيكل إلى المدير المالي.")).toBeVisible()
+  }
+  await button(clerk, "تعديل الهيكل").click()
+  // البدلات ليست من عمل معدّ الرواتب.
+  await expect(cell("طبيعة عمل، السادسة")).toHaveCount(0)
+  await cell("مرتب، السادسة").fill("100000")
+  await cell("مرتب، مساعد تدريس").fill("ألف")
+  await expect(button(clerk, "مراجعة وإرسال")).toBeDisabled()
+  await cell("مرتب، مساعد تدريس").fill("35000")
+  await cell("غلاء معيشة، مساعد تدريس").fill("20000")
+  await send("هـ/1")
+  await expect(button(clerk, "اعتماد")).toHaveCount(0)
+  await expect(button(clerk, "تعديل الهيكل")).toHaveCount(0)
+
+  // المدير المالي يصل من طلباته إلى المبالغ، ويُرجع بسبب، ولا خانة عنده لمبلغ.
+  const manager = await open(browser, FM, "/confirmations/")
+  await expect(manager.getByText("قرار هـ/1")).toBeVisible()
+  await manager.getByRole("link", { name: "مراجعة المبالغ" }).click()
+  const waiting = (ref: string) => manager.getByRole("table", { name: `مبالغ القرار ${ref}` })
+  await expect(waiting("هـ/1").getByRole("row", { name: /السادسة/ })).toContainText("100,000.00")
+  await expect(manager.locator("main input")).toHaveCount(0)
+  await review(manager, "phase7-structure-request")
+  await button(manager, "إرجاع").click()
+  await dialog(manager).getByLabel("سبب الإرجاع").fill("مرتب مساعد التدريس أربعون ألفاً")
+  await dialog(manager).getByRole("button", { name: "إرجاع الطلب" }).click()
+  await expect(waiting("هـ/1")).toHaveCount(0)
+
+  // التصحيح يبدأ من مبالغ الطلب المُرجع.
+  await clerk.reload()
+  await expect(clerk.getByText(/أربعون ألفاً/)).toBeVisible()
+  await button(clerk, "تعديل الهيكل").click()
+  await expect(cell("مرتب، السادسة")).toHaveValue("100,000.00")
+  await cell("مرتب، مساعد تدريس").fill("40000")
+  await send("هـ/2")
+
+  await manager.reload()
+  await button(manager, "اعتماد").click()
+  await dialog(manager).getByRole("button", { name: "اعتماد الهيكل" }).click()
+  await expect(waiting("هـ/2")).toHaveCount(0)
+  await expect(
+    manager.getByRole("table", { name: "الدرجات العلمية" }).getByRole("row", { name: /مساعد/ })
+  ).toContainText("60,000.00")
+  await button(manager, "عرض").click()
+  await expect(manager.getByText("scale-decision.pdf")).toBeVisible()
+  // الدرجات وحدها: اسم الموظف الذي مرتبه معتمد لا يظهر هنا.
+  await expect(manager.locator("main")).not.toContainText("هاشم")
+  await review(manager, "phase7-structure")
+})
+
+test("test_q293_the_payroll_clerk_puts_names_on_the_grades", async ({ browser }) => {
+  const page = await open(browser, PAYROLL, "/payroll/employees/")
   for (const [name, no, category, grade] of [
     ["أحمد عثمان", "S-101", "موظف", "السابعة"],
     ["سارة الطيب", "S-102", "هيئة تدريس", "مساعد تدريس"],
@@ -126,7 +189,10 @@ test("test_q293_the_payroll_clerk_makes_grades_then_names_on_them", async ({ bro
     await expect(box).toBeHidden()
     await expect(page.getByRole("table", { name: "العاملون" })).toContainText(name)
   }
-  await page.getByRole("row", { name: /أحمد عثمان/ }).click()
+  await page
+    .getByRole("table", { name: "العاملون" })
+    .getByRole("row", { name: /أحمد عثمان/ })
+    .click()
   await page.locator("form").getByLabel("الدرجة").selectOption({ label: "السادسة" })
   await button(page, "حفظ التعديل").click()
   await expect(page.getByText("حُفظ التعديل.")).toBeVisible()
@@ -192,8 +258,9 @@ test("test_q294_the_finance_manager_sets_items_and_allowances_by_a_decision", as
 test("test_R30_salaries_change_only_when_the_finance_manager_approves_them", async ({
   browser,
 }) => {
-  const clerk = await open(browser, PAYROLL, "/payroll/structure/")
-  const table = (page: Page) => page.getByRole("table", { name: "الهيكل الراتبي بالموظفين" })
+  const clerk = await open(browser, PAYROLL, "/payroll/employees/")
+  const table = (page: Page) => page.getByRole("table", { name: "العاملون" })
+  const total = (page: Page) => page.getByText(/مجموع مرتبات/).locator("..")
   await expect(table(clerk).getByRole("row", { name: /أحمد عثمان/ })).toContainText("لم يُرسل")
   const send = async (ref: string) => {
     await clerk.getByLabel("رقم القرار").fill(ref)
@@ -214,13 +281,13 @@ test("test_R30_salaries_change_only_when_the_finance_manager_approves_them", asy
   await manager.getByRole("link", { name: "مراجعة المبالغ" }).click()
   const waiting = (ref: string) => manager.getByRole("table", { name: `مرتبات القرار ${ref}` })
   await expect(waiting("ق/2").getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
-  await expect(manager.locator("main input")).toHaveCount(0)
+  await expect(manager.locator("main table input")).toHaveCount(0)
   await review(manager, "phase7-pay-request")
   await button(manager, "إرجاع").click()
   await dialog(manager).getByLabel("سبب الإرجاع").fill("رقم القرار غير صحيح")
   await dialog(manager).getByRole("button", { name: "إرجاع الطلب" }).click()
   await expect(waiting("ق/2")).toHaveCount(0)
-  await expect(table(manager).getByRole("row", { name: /مجموع الهيكل/ })).toContainText("40,000.00")
+  await expect(total(manager)).toContainText("40,000.00")
 
   await clerk.reload()
   await expect(clerk.getByText(/رقم القرار غير صحيح/)).toBeVisible()
@@ -230,13 +297,11 @@ test("test_R30_salaries_change_only_when_the_finance_manager_approves_them", asy
   await dialog(manager).getByRole("button", { name: "اعتماد المرتبات" }).click()
   await expect(waiting("ق/3")).toHaveCount(0)
   await expect(table(manager).getByRole("row", { name: /أحمد عثمان/ })).toContainText("150,000.00")
-  await expect(table(manager).getByRole("row", { name: /مجموع الهيكل/ })).toContainText(
-    "270,000.00"
-  )
+  await expect(total(manager)).toContainText("270,000.00")
   await expect(manager.getByText("structure-decision.pdf")).toBeVisible()
   await button(manager, "عرض").click()
   await expect(manager.getByText("ق/1").last()).toBeVisible()
-  await review(manager, "phase7-structure")
+  await review(manager, "phase7-people-pay")
 })
 
 test("an advance is entered with its schedule, then paid at the last station", async ({

@@ -236,9 +236,9 @@ def test_nav_follows_capacity(staff):
         "leases",
         "assets",
         "staff-grades",
+        "salary-structure",
         "allowances",
         "employees",
-        "salary-structure",
     ]
     # مدير النظام والنائب الخامل لا يصلان إلى السندات ولا إلى صندوق الوارد.
     assert keys(staff.dean) == [
@@ -321,9 +321,9 @@ def test_nav_follows_capacity(staff):
         "receivables",
         "payees",
         "staff-grades",
+        "salary-structure",
         "allowances",
         "employees",
-        "salary-structure",
     ]
     # المشاهد: الأرقام الإجمالية وحدها. المطابقة والذمم بأسماء أصحابها ليست منها (R52).
     assert keys(staff.viewer) == [

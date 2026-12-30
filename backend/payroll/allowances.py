@@ -1,42 +1,38 @@
 """بنود المرتب والوظائف الإدارية ومبالغ البدلات (السؤال 294): للمدير المالي وحده.
 
 البدلات مرنة: قراره المرفق يغيّر مبالغها لكل درجة ووظيفة، ويسري من أول شهر لم يُصرف على من بدله كما
-في درجته، دون طلب. والراتب الأساسي ليس منها: يعدّه معدّ الرواتب ويعتمده المدير المالي (`pay_requests`).
+في درجته، دون طلب. والراتب الأساسي ليس منها: يعدّه معدّ الرواتب ويعتمده المدير المالي (`scale`).
 كل قرار يظهر في تغييرات الهيكل لمن يعتمد الكشف بعده، ويُخطَر به العميد والوكيل والمراجع الداخلي.
 """
 
 import datetime
-import hashlib
-import json
-from dataclasses import dataclass
-from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Count, Exists, Max, OuterRef, Q
 
 from accounts.models import Account
-from core import attachments, audit, authority, notify
+from core import attachments, audit, authority, notify, time
 from core.errors import AppError
 from core.models import User
 from core.roles import Role
-from payroll import entitlement, months, staff
+from payroll import entitlement, months, scale, staff
+from payroll.entitlement import Effect, Scale
 from payroll.models import (
     SALARY,
     AdminPosition,
     AmountSource,
     ComponentKind,
-    Employee,
     Entitled,
-    Grade,
     GradeAmount,
     PayRequest,
     PayRequestStatus,
     PayrollRun,
     SalaryComponent,
+    ScaleDecision,
+    ScaleKind,
     StructureChange,
     StructureLine,
 )
-from payroll.sources import ZERO
 from vouchers.models import EDITABLE, POSTED
 
 LINK = "/payroll/structure/"
@@ -223,123 +219,23 @@ def request_waiting() -> bool:
     return PayRequest.objects.filter(status=PayRequestStatus.PENDING).exists()
 
 
-def _state() -> dict:
-    """المبالغ التي يغيّرها القرار: بدلات كل درجة، وأعباء كل وظيفة، وصرف البديل النقدي."""
-    rows = GradeAmount.objects.filter(component__kind=ComponentKind.ALLOWANCE)
-    return {
-        "grades": {
-            f"{grade}:{component}": f"{amount:.2f}"
-            for grade, component, amount in rows.order_by("grade_id", "component_id").values_list(
-                "grade_id", "component_id", "amount"
-            )
-        },
-        "positions": {
-            str(pk): f"{amount:.2f}"
-            for pk, amount in AdminPosition.objects.order_by("pk").values_list("pk", "amount")
-        },
-        "cash_substitute": cash_is_open(),
-    }
-
-
 def version() -> str:
-    """بصمة ما يُعدَّل: قرار بُني على مبالغ قديمة يُرفض."""
-    return hashlib.sha256(json.dumps(_state(), sort_keys=True).encode()).hexdigest()
+    return scale.version(allowances=True)
 
 
-def _read(rows: list[dict], key: str, known: dict, message: str) -> dict:
-    found = {}
-    for no, row in enumerate(rows, start=1):
-        if row[key] not in known:
-            raise _field("ALLOWANCE_INVALID", f"{key}s.{no}", message)
+def _edited(grades: list[dict], wanted_positions: list[dict], cash: bool) -> tuple[Scale, Scale]:
+    """الهيكل قبل القرار وبعده. المذكور وحده يتغير، والصفر يرفع البدل."""
+    old = entitlement.current_scale()
+    held = {}
+    for no, row in enumerate(wanted_positions, start=1):
+        if row["position"] not in old.positions:
+            raise _field("POSITION_INVALID", f"positions.{no}", "الوظيفة غير موجودة.")
         if row["amount"] < 0:
-            raise _field("AMOUNT_INVALID", f"{key}s.{no}", "المبلغ لا يكون سالباً.")
-        found[row[key], row.get("component")] = row["amount"]
-    if len(found) != len(rows):
-        raise _field("ALLOWANCE_DUPLICATE", f"{key}s", "المبلغ مكرر في القرار.")
-    return found
-
-
-def _write(grades: list[dict], wanted_positions: list[dict], cash: bool) -> None:
-    """المذكور وحده يتغير. الصفر يرفع البدل عن الدرجة."""
-    allowed = SalaryComponent.objects.filter(
-        kind=ComponentKind.ALLOWANCE, amount_source=AmountSource.GRADE, is_active=True
-    )
-    known_grades = Grade.objects.in_bulk()
-    known_items = allowed.in_bulk()
-    for (grade, component), amount in _read(
-        grades, "grade", known_grades, "الدرجة غير موجودة."
-    ).items():
-        if component not in known_items:
-            message = "البند ليس بدلاً مفعَّلاً له مبلغ لكل درجة."
-            raise _field("ALLOWANCE_INVALID", "grades", message)
-        rows = GradeAmount.objects.filter(grade_id=grade, component_id=component)
-        if amount == 0:
-            rows.delete()
-        elif not rows.update(amount=amount):
-            GradeAmount.objects.create(grade_id=grade, component_id=component, amount=amount)
-    known_positions = AdminPosition.objects.in_bulk()
-    for (pk, _), amount in _read(
-        wanted_positions, "position", known_positions, "الوظيفة غير موجودة."
-    ).items():
-        AdminPosition.objects.filter(pk=pk).update(amount=amount)
-    SalaryComponent.objects.filter(amount_source=AmountSource.CASH).update(is_active=cash)
-
-
-@dataclass(frozen=True)
-class Effect:
-    """أثر القرار: المبالغ قبله وبعده، ومن يتغير بدله، ومن لا يمسه."""
-
-    before: dict
-    after: dict
-    lines: list[staff.NewLine]
-    left_out: list[Employee]
-
-    @property
-    def employees(self) -> int:
-        return len({line.employee.pk for line in self.lines})
-
-    @property
-    def difference(self) -> Decimal:
-        return sum((line.after - line.before for line in self.lines), ZERO)
-
-
-def _people() -> list[Employee]:
-    rows = Employee.objects.select_related("payee", "grade", "admin_position")
-    return list(rows.filter(is_active=True).order_by("staff_no"))
-
-
-def _apply(grades: list[dict], wanted_positions: list[dict], cash_substitute: bool) -> Effect:
-    """يكتب المبالغ، ويعيد أثرها على من له مرتب معتمد.
-
-    من بدله الساري غير بدل درجته (رُقّي ولم يُعتمد مرتبه بعد) لا يمسه القرار، ويدخل مرتبه في طلبه.
-    """
-    old, before = _state(), entitlement.targets(_people())
-    _write(grades, wanted_positions, cash_substitute)
-    # يُقرأ العاملون من جديد: مبلغ الوظيفة يأتي معهم.
-    people = _people()
-    new, after = _state(), entitlement.targets(people)
-    allowances = SalaryComponent.objects.filter(kind=ComponentKind.ALLOWANCE).in_bulk()
-    cash_base = set(SalaryComponent.objects.filter(in_cash_base=True).values_list("pk", flat=True))
-    current = staff.open_amounts(people)
-    lines, left_out = [], []
-    for employee in people:
-        own = current.get(employee.pk)
-        if not own:
-            continue
-        was, will = before.get(employee.pk, {}), after.get(employee.pk, {})
-        moved = [pk for pk in allowances if was.get(pk, ZERO) != will.get(pk, ZERO)]
-        waits = any(own.get(pk, ZERO) != was.get(pk, ZERO) for pk in moved)
-        # البديل النقدي من الراتب الأساسي المعتمد: من تغيّر أساسه ولم يُعتمد ينتظر طلبه.
-        if any(allowances[pk].amount_source == AmountSource.CASH for pk in moved):
-            waits |= any(own.get(pk, ZERO) != will.get(pk, ZERO) for pk in cash_base)
-        if waits:
-            left_out.append(employee)
-            continue
-        lines += [
-            staff.NewLine(employee, allowances[pk], was.get(pk, ZERO), will.get(pk, ZERO))
-            for pk in moved
-        ]
-    return Effect(old, new, lines, left_out)
+            raise _field("AMOUNT_INVALID", f"positions.{no}", "المبلغ لا يكون سالباً.")
+        held[row["position"]] = row["amount"]
+    if len(held) != len(wanted_positions):
+        raise _field("AMOUNT_DUPLICATE", "positions", "الوظيفة مكررة في القرار.")
+    return old, old.changed(scale.read_amounts(grades, allowances=True), held, cash)
 
 
 def preview(
@@ -347,10 +243,7 @@ def preview(
 ) -> Effect:
     """أثر القرار قبل تسجيله. لا يُحفظ شيء."""
     authority.require_role(actor, Role.FINANCE_MANAGER)
-    with transaction.atomic():
-        effect = _apply(grades, wanted_positions, cash_substitute)
-        transaction.set_rollback(True)
-    return effect
+    return entitlement.effect(*_edited(grades, wanted_positions, cash_substitute))
 
 
 def _changed(state: dict, other: dict) -> dict:
@@ -388,15 +281,11 @@ def change(
             "تغيّرت البدلات بعد فتح الشاشة. راجع مبالغها الأخيرة ثم أعد التعديل.",
             status_code=409,
         )
-    if request_waiting():
-        raise AppError(
-            "PAY_REQUEST_WAITING",
-            "طلب مرتبات ينتظر اعتمادك بالبدلات الحالية. اعتمده أو أرجعه، ثم غيّر البدلات.",
-            status_code=409,
-        )
-    effect = _apply(grades, wanted_positions, cash_substitute)
-    if effect.after == effect.before:
+    scale.refuse_while_names_wait()
+    old, new = _edited(grades, wanted_positions, cash_substitute)
+    if new == old:
         raise AppError("ALLOWANCES_UNCHANGED", "لم يتغير مبلغ. لا قرار يُسجَّل.")
+    effect = entitlement.effect(old, new)
     attachment = attachments.claim(attachment_id, actor, required=True, what="القرار")
     decision = StructureChange.objects.create(
         decision_ref=decision_ref,
@@ -408,13 +297,29 @@ def change(
     )
     attachments.link(attachment, decision)
     staff.write_lines(decision, effect.lines)
+    scale.store(old, new)
+    recorded = ScaleDecision.objects.create(
+        kind=ScaleKind.ALLOWANCES,
+        decision_ref=decision_ref,
+        attachment=attachment,
+        effective_from=effective_from,
+        note=decision.note,
+        created_by=actor,
+        status=PayRequestStatus.APPROVED,
+        decided_by=actor,
+        decided_at=time.now(),
+        cash_substitute=new.cash if new.cash != old.cash else None,
+        change=decision,
+    )
+    scale.add_lines(recorded, old, new)
+    before, after = (scale.snapshot(part, allowances=True) for part in (old, new))
     audit.record(
         action="ALLOWANCES_CHANGED",
         object_type="StructureChange",
         object_id=decision.pk,
-        before=_changed(effect.before, effect.after),
+        before=_changed(before, after),
         after={
-            **_changed(effect.after, effect.before),
+            **_changed(after, before),
             "decision_ref": decision_ref,
             "effective_from": effective_from.isoformat(),
             "attachment": attachment.pk,

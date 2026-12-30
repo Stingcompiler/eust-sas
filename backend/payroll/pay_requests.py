@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import TextChoices
+from django.db.models import Q, TextChoices
 
 from core import attachments, audit, authority, notify, time
 from core.errors import AppError
@@ -23,18 +23,19 @@ from payroll.models import (
     PayRequestLine,
     PayRequestStatus,
     SalaryComponent,
+    ScaleDecision,
     StructureChange,
 )
 from payroll.sources import ZERO
 
-LINK = "/payroll/structure/"
+LINK = "/payroll/employees/"
 
 
 class PayState(TextChoices):
     """أين مرتب الموظف من درجته."""
 
     UNGRADED = "UNGRADED", "غير مصنَّف"
-    EMPTY = "EMPTY", "درجته بلا راتب أساسي"
+    EMPTY = "EMPTY", "لا راتب معتمد لدرجته"
     PENDING = "PENDING", "بانتظار المدير المالي"
     DIFFERS = "DIFFERS", "لم يُرسل للاعتماد"
     MATCHED = "MATCHED", "كما في درجته"
@@ -129,6 +130,25 @@ def _recorded(lines) -> list[dict]:
     ]
 
 
+def _refuse_before_the_scale(people: list[Employee], start: datetime.date) -> None:
+    """مبالغ الدرجة المعتمدة قد تسري من شهر لاحق: لا يأخذها اسم قبل شهرها."""
+    later = (
+        ScaleDecision.objects.filter(
+            Q(lines__grade__in={row.grade_id for row in people})
+            | Q(lines__admin_position__in={row.admin_position_id for row in people} - {None})
+            | Q(cash_substitute__isnull=False),
+            status=PayRequestStatus.APPROVED,
+            effective_from__gt=start,
+        )
+        .order_by("-effective_from")
+        .first()
+    )
+    if later is not None:
+        month = months.label(months.of(later.effective_from))
+        message = f"مبالغ الدرجات المعتمدة تسري من {month}. اختر هذا الشهر أو ما بعده."
+        raise _field("SCALE_STARTS_LATER", "effective_from", message, 409)
+
+
 @transaction.atomic
 def submit(
     actor: User,
@@ -162,6 +182,7 @@ def submit(
             label = PayState(row.state).label
             message = f"{row.employee.name}: {label}، فلا يُرسل للاعتماد."
             raise _field("PAY_NOT_SENDABLE", "employees", message, 409)
+    _refuse_before_the_scale(people, effective_from)
     changed = [
         staff.NewLine(row.employee, part.component, part.before, part.after)
         for row in rows
@@ -193,7 +214,7 @@ def submit(
     notify.send_to_roles(
         [Role.FINANCE_MANAGER],
         kind="PAY_REQUESTED",
-        title="مرتبات تنتظر اعتمادك",
+        title="مرتبات أسماء تنتظر اعتمادك",
         body=f"قرار {decision_ref}، من {months.label(months.of(effective_from))}",
         link=LINK,
     )

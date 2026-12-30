@@ -1862,10 +1862,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
+        /** @description الدرجات العلمية والوظيفية: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
         get: operations["payroll_grades"];
         put?: never;
-        /** @description الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
+        /** @description الدرجات العلمية والوظيفية: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب. */
         post: operations["payroll_grade_create"];
         delete?: never;
         options?: never;
@@ -2045,6 +2045,39 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["payroll_pay_request_withdraw"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description مرتبات العاملين بأسمائهم، وما ينتظر الاعتماد منها. الهيكل نفسه بالدرجات. */
+        get: operations["payroll_people_pay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/pay/history/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_pay_history"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2300,9 +2333,91 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description قرارات الهيكل المعتمدة، ومعها قرارات البدلات. بلا أسماء. */
         get: operations["payroll_structure_history"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/structure/preview/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_scale_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/structure/requests/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description معدّ الرواتب يرسل مبالغ الدرجات، ولا تسري حتى يعتمدها المدير المالي (R30). */
+        post: operations["payroll_scale_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/structure/requests/{id}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_scale_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/structure/requests/{id}/return/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_scale_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payroll/structure/requests/{id}/withdraw/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["payroll_scale_withdraw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3926,10 +4041,11 @@ export interface components {
          *     * `BUDGET_ITEM` - بند موازنة
          *     * `POLICY` - السياسة المالية
          *     * `CUSTODY_PATH` - مسار تسوية العهدة
-         *     * `PAY_REQUEST` - مرتبات
+         *     * `SCALE_REQUEST` - الهيكل الراتبي
+         *     * `PAY_REQUEST` - مرتبات أسماء
          * @enum {string}
          */
-        ConfirmationKindEnum: "ROLE" | "PERMISSION" | "DELEGATION" | "BUDGET_ITEM" | "POLICY" | "CUSTODY_PATH" | "PAY_REQUEST";
+        ConfirmationKindEnum: "ROLE" | "PERMISSION" | "DELEGATION" | "BUDGET_ITEM" | "POLICY" | "CUSTODY_PATH" | "SCALE_REQUEST" | "PAY_REQUEST";
         ConfirmationMark: {
             /** Format: date-time */
             confirmed_at: string;
@@ -4413,11 +4529,10 @@ export interface components {
             /** Format: date */
             go_live_date: string;
         };
+        /** @description الدرجة بلا مبلغ: مبالغها في الهيكل الراتبي (السؤال 295). */
         Grade: {
-            amounts: components["schemas"]["GradeAmount"][];
             category: components["schemas"]["CategoryEnum"];
             category_label: string;
-            readonly groups: components["schemas"]["KindTotal"][];
             holders: number;
             id: number;
             is_active: boolean;
@@ -4429,12 +4544,7 @@ export interface components {
             amount: string;
             component: number;
         };
-        GradeAmountWriteRequest: {
-            amount: string;
-            component: number;
-        };
         GradeCreateRequest: {
-            amounts: components["schemas"]["GradeAmountWriteRequest"][];
             category: components["schemas"]["CategoryEnum"];
             name: string;
             position: number;
@@ -4446,7 +4556,6 @@ export interface components {
             name: string;
         };
         GradeUpdateRequest: {
-            amounts: components["schemas"]["GradeAmountWriteRequest"][];
             is_active: boolean;
             name: string;
             position: number;
@@ -4454,7 +4563,6 @@ export interface components {
         };
         Grades: {
             can_edit: boolean;
-            components: components["schemas"]["Component"][];
             rows: components["schemas"]["Grade"][];
         };
         Health: {
@@ -5498,6 +5606,19 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["RoleAssignment"][];
         };
+        PaginatedScaleDecisionList: {
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cD00ODY%3D"
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+             */
+            previous?: string | null;
+            results: components["schemas"]["ScaleDecision"][];
+        };
         PaginatedStructureChangeList: {
             /**
              * Format: uri
@@ -5859,6 +5980,21 @@ export interface components {
             name: string;
             source_label: string;
             source_type: string;
+        };
+        PeoplePay: {
+            can_decide: boolean;
+            can_prepare: boolean;
+            changes: components["schemas"]["StructureChange"][];
+            /** Format: date */
+            earliest_month: string;
+            /** Format: date */
+            last_paid_month: string | null;
+            /** Format: date */
+            month: string;
+            proposals: components["schemas"]["PayChange"][];
+            requests: components["schemas"]["SalaryRequest"][];
+            rows: components["schemas"]["StructureRow"][];
+            total: string;
         };
         /**
          * @description * `VOUCHER` - السند
@@ -6833,6 +6969,75 @@ export interface components {
          * @enum {string}
          */
         SalaryStatusEnum: "PENDING" | "APPROVED" | "RETURNED" | "WITHDRAWN";
+        ScaleAmountRequest: {
+            amount: string;
+            component: number;
+            grade: number;
+        };
+        /** @description ما يتغير وحده، وما لم يُذكر يبقى. */
+        ScaleAmountsRequest: {
+            grades: components["schemas"]["ScaleAmountRequest"][];
+        };
+        ScaleCell: {
+            after: string;
+            before: string;
+            component: number;
+        };
+        ScaleDecision: {
+            attachment: components["schemas"]["AttachmentRef"];
+            cash_substitute: boolean | null;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** Format: date-time */
+            decided_at: string | null;
+            decided_by: string;
+            decision_ref: string;
+            difference: string;
+            /** Format: date */
+            effective_from: string;
+            employees: number;
+            id: number;
+            items: components["schemas"]["Component"][];
+            kind: components["schemas"]["ScaleKindEnum"];
+            kind_label: string;
+            left_out: number;
+            note: string;
+            reason: string;
+            rows: components["schemas"]["ScaleRow"][];
+            stale: boolean;
+            status: components["schemas"]["SalaryStatusEnum"];
+            status_label: string;
+        };
+        /** @description عدد من يتغير مرتبه، والفرق الشهري، ومن لا يمسه حتى يُعتمد مرتبه. بلا أسماء. */
+        ScaleEffect: {
+            difference: string;
+            employees: number;
+            left_out: number;
+        };
+        /**
+         * @description * `PAY` - الراتب الأساسي والعلاوات
+         *     * `ALLOWANCES` - البدلات
+         * @enum {string}
+         */
+        ScaleKindEnum: "PAY" | "ALLOWANCES";
+        /** @description ما يتغير وحده، وما لم يُذكر يبقى. */
+        ScaleRequestRequest: {
+            attachment?: number | null;
+            decision_ref: string;
+            /** Format: date */
+            effective_from: string;
+            grades: components["schemas"]["ScaleAmountRequest"][];
+            /** @default  */
+            note: string;
+            version: string;
+        };
+        ScaleRow: {
+            category_label: string;
+            cells: components["schemas"]["ScaleCell"][];
+            grade: number | null;
+            name: string;
+        };
         ScheduleRequestRequest: {
             amount: string;
             /** Format: date */
@@ -7057,20 +7262,18 @@ export interface components {
          * @enum {string}
          */
         StepActionEnum: "SUBMIT" | "APPROVE" | "RETURN" | "HOLD" | "RELEASE" | "RECHECK" | "PAY" | "CONFIRM";
+        /** @description الهيكل الراتبي: الدرجات ومبالغها المعتمدة، بلا أسماء (السؤال 295). */
         Structure: {
             can_decide: boolean;
             can_prepare: boolean;
-            changes: components["schemas"]["StructureChange"][];
             /** Format: date */
             earliest_month: string;
+            grades: components["schemas"]["StructureGrade"][];
+            items: components["schemas"]["Component"][];
             /** Format: date */
             last_paid_month: string | null;
-            /** Format: date */
-            month: string;
-            proposals: components["schemas"]["PayChange"][];
-            requests: components["schemas"]["SalaryRequest"][];
-            rows: components["schemas"]["StructureRow"][];
-            total: string;
+            request: components["schemas"]["ScaleDecision"] | null;
+            version: string;
         };
         StructureAnnual: {
             amount: string;
@@ -7082,7 +7285,6 @@ export interface components {
             name: string;
         };
         StructureChange: {
-            allowances_only: boolean;
             attachment: components["schemas"]["AttachmentRef"];
             /** Format: date-time */
             created_at: string;
@@ -7094,12 +7296,28 @@ export interface components {
             lines: components["schemas"]["StructureChangeLine"][];
             note: string;
             prepared_by: string;
+            source: components["schemas"]["StructureSourceEnum"];
         };
         StructureChangeLine: {
             after: string;
             before: string;
             component: components["schemas"]["Component"];
             employee: components["schemas"]["EmployeeRef"];
+        };
+        StructureGrade: {
+            amounts: components["schemas"]["GradeAmount"][];
+            category: components["schemas"]["CategoryEnum"];
+            groups: components["schemas"]["KindTotal"][];
+            holders: number;
+            id: number;
+            is_active: boolean;
+            lines: components["schemas"]["StructureGradeLine"][];
+            name: string;
+            total: string;
+        };
+        StructureGradeLine: {
+            amount: string;
+            component: components["schemas"]["Component"];
         };
         StructureLine: {
             amount: string;
@@ -7130,13 +7348,20 @@ export interface components {
         };
         /**
          * @description * `UNGRADED` - غير مصنَّف
-         *     * `EMPTY` - درجته بلا راتب أساسي
+         *     * `EMPTY` - لا راتب معتمد لدرجته
          *     * `PENDING` - بانتظار المدير المالي
          *     * `DIFFERS` - لم يُرسل للاعتماد
          *     * `MATCHED` - كما في درجته
          * @enum {string}
          */
         StructureRowStateEnum: "UNGRADED" | "EMPTY" | "PENDING" | "DIFFERS" | "MATCHED";
+        /**
+         * @description * `PEOPLE` - مرتبات أسماء
+         *     * `SCALE` - الهيكل الراتبي
+         *     * `ALLOWANCES` - البدلات
+         * @enum {string}
+         */
+        StructureSourceEnum: "PEOPLE" | "SCALE" | "ALLOWANCES";
         /**
          * @description * `` - عادي
          *     * `group` - مجموعة
@@ -14559,7 +14784,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Structure"];
+                    "application/json": components["schemas"]["PeoplePay"];
                 };
             };
             400: {
@@ -14612,7 +14837,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Structure"];
+                    "application/json": components["schemas"]["PeoplePay"];
                 };
             };
             400: {
@@ -14669,7 +14894,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Structure"];
+                    "application/json": components["schemas"]["PeoplePay"];
                 };
             };
             400: {
@@ -14722,7 +14947,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Structure"];
+                    "application/json": components["schemas"]["PeoplePay"];
                 };
             };
             400: {
@@ -14755,6 +14980,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_people_pay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeoplePay"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_pay_history: {
+        parameters: {
+            query?: {
+                /** @description قيمة المؤشر للتقسيم. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStructureChangeList"];
                 };
             };
         };
@@ -15689,7 +15987,280 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedStructureChangeList"];
+                    "application/json": components["schemas"]["PaginatedScaleDecisionList"];
+                };
+            };
+        };
+    };
+    payroll_scale_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleAmountsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScaleEffect"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_scale_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScaleRequestRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_scale_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_scale_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryRequestReturnRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    payroll_scale_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Structure"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

@@ -33,12 +33,27 @@ def _basic(employee) -> Decimal:
     return line.amount
 
 
+def _promote(people, employee, **amounts) -> None:
+    """درجة أخرى بمبالغها المعتمدة: المرتب ينتظر طلبه."""
+    grade = set_grade(people, **amounts)
+    staff.update_employee(
+        people.payroll,
+        employee.pk,
+        staff_no=employee.staff_no,
+        hire_date=employee.hire_date,
+        is_active=True,
+        category="STAFF",
+        grade=grade.pk,
+    )
+    employee.refresh_from_db()
+
+
 # ---------- R30 ----------
 
 
 def test_R30_structure_changes_only_when_the_finance_manager_approves_a_decision(pair):
-    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
-    # مبالغ الدرجة تغيّرت، ومرتب صاحبتها كما هو.
+    _promote(pair, pair.sara, BASIC=65000, ALLOWANCE=20000)
+    # درجتها تغيّرت، ومرتبها كما هو.
     assert _basic(pair.sara) == D("60000")
     with refused("ATTACHMENT_REQUIRED"):
         send(pair, pair.sara, attachment=None)
@@ -71,7 +86,7 @@ def test_R30_earlier_lines_are_ended_and_never_erased(pair):
     assert (new.amount, new.effective_from, new.effective_to) == (D("65000"), month(1), None)
     [entry] = staff.change_rows(decision)
     assert (entry["before"], entry["after"]) == (D("60000"), D("65000"))
-    logged = AuditLog.objects.filter(action="STRUCTURE_CHANGED").latest("id")
+    logged = AuditLog.objects.filter(action="SCALE_APPROVED").latest("id")
     assert logged.after["lines"][0]["before"] == "60000.00"
     assert logged.after["attachment"] == decision.attachment_id
 
@@ -92,7 +107,7 @@ def test_R30_database_refuses_to_change_or_erase_a_structure_line(pair):
 
 
 def test_structure_change_starts_a_month_after_the_last_paid_run(pair):
-    set_grade(pair, pair.sara.grade, BASIC=61000, ALLOWANCE=20000)
+    _promote(pair, pair.sara, BASIC=61000, ALLOWANCE=20000)
     with refused("STRUCTURE_DATE_INVALID"):
         send(pair, pair.sara, on=month() + datetime.timedelta(days=1))
     waiting = send(pair, pair.sara)
@@ -103,10 +118,10 @@ def test_structure_change_starts_a_month_after_the_last_paid_run(pair):
     pay_requests.withdraw(pair.payroll, waiting.pk)
     with refused("STRUCTURE_MONTH_PAID", 409):
         send(pair, pair.sara)
+    pay_requests.approve(pair.fm, send(pair, pair.sara, on=month(1)).pk)
     change(pair, pair.sara, on=month(2), BASIC=65000)
     with refused("STRUCTURE_LATER_CHANGE", 409):
         change(pair, pair.sara, on=month(1), BASIC=66000)
-    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
     with refused("PAY_NOT_SENDABLE", 409):
         send(pair, pair.sara, on=month(3))
     # الصفر يُنهي المكوّن بلا سطر جديد.

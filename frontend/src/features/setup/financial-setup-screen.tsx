@@ -205,8 +205,9 @@ function StructureStep({ data }: { data: FinancialSetup }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-text-secondary">
-        معدّ الرواتب يُنشئ الدرجات ويسجّل الأسماء ويرسل مرتباتها، والمدير المالي يضع البدلات ويعتمد
-        المرتبات. ثم يُدخل الوكيل سقوف موازنة السنة بوثيقتها، والعميد يؤكدها.
+        معدّ الرواتب يُنشئ الدرجات العلمية والوظيفية، ثم يكتب مبالغها في الهيكل الراتبي، ثم يسجّل
+        الأسماء على درجاتها. والمدير المالي يضع البدلات ويعتمد الهيكل ومرتبات الأسماء. ثم يُدخل
+        الوكيل سقوف موازنة السنة بوثيقتها، والعميد يؤكدها.
       </p>
       <Progress
         done={data.salary_structure_set}
@@ -219,11 +220,17 @@ function StructureStep({ data }: { data: FinancialSetup }) {
         pending="الموازنة لم تُعتمد بعد، ولا سند يُصرف بلا موازنة معتمدة."
       />
       <div className="flex flex-wrap justify-end gap-2">
-        <Link href="/payroll/allowances/" className={buttonClass("secondary")}>
-          البدلات والبنود
+        <Link href="/payroll/grades/" className={buttonClass("secondary")}>
+          الدرجات
         </Link>
         <Link href="/payroll/structure/" className={buttonClass("secondary")}>
           الهيكل الراتبي
+        </Link>
+        <Link href="/payroll/allowances/" className={buttonClass("secondary")}>
+          البدلات والبنود
+        </Link>
+        <Link href="/payroll/employees/" className={buttonClass("secondary")}>
+          العاملون
         </Link>
         <Link href="/budget/" className={buttonClass("secondary")}>
           الموازنة

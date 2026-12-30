@@ -18,6 +18,7 @@ from tests.payroll.helpers import (
     month,
     new_run,
     paid_run,
+    propose,
     ready,
     send,
     set_grade,
@@ -102,7 +103,7 @@ def test_q294_an_item_in_use_keeps_its_name_and_who_deserves_it(pair):
     for grade in (pair.ahmed.grade, pair.sara.grade):
         decide(pair, grade, ALLOWANCE=0)
     allowances.save_item(pair.fm, bonus.pk, **same, is_active=False)
-    with refused("ALLOWANCE_INVALID"):
+    with refused("ITEM_INVALID"):
         decide(pair, pair.sara.grade, ALLOWANCE=100)
 
 
@@ -118,29 +119,11 @@ def test_q294_the_bases_do_not_change_under_a_run_being_approved(pair):
 
 
 def test_q294_the_payroll_clerk_does_not_write_an_allowance(pair):
-    from payroll import grades
-
-    grade = pair.sara.grade
-    grade.refresh_from_db()
-    with refused("COMPONENT_NOT_BASIC"):
-        grades.save_grade(
-            pair.payroll,
-            grade.pk,
-            name=grade.name,
-            position=0,
-            revision=grade.revision,
-            amounts=[{"component": component("ALLOWANCE").pk, "amount": D("9")}],
-        )
-    # وتعديله الدرجة لا يمس بدلها.
-    grades.save_grade(
-        pair.payroll,
-        grade.pk,
-        name="السابعة",
-        position=2,
-        revision=grade.revision,
-        amounts=[{"component": component("BASIC").pk, "amount": D("61000")}],
-    )
-    held = {row.component.code: row.amount for row in grade.amounts.all()}
+    with refused("ITEM_INVALID"):
+        propose(pair, pair.sara.grade, ALLOWANCE=9)
+    # وتعديله الهيكل لا يمس بدل الدرجة.
+    set_grade(pair, pair.sara.grade, BASIC=61000, ALLOWANCE=20000)
+    held = {row.component.code: row.amount for row in pair.sara.grade.amounts.all()}
     assert held == {"BASIC": D("61000"), "ALLOWANCE": D("20000")}
 
 
@@ -163,8 +146,8 @@ def test_q294_a_decision_changes_the_allowances_without_a_request(pair):
     # يُخطَر به من يعتمد الكشف ومن يراجعه، ويظهر في تغييرات الهيكل.
     for user in (pair.dean, pair.vice, pair.auditor):
         assert Notification.objects.filter(user=user, kind="ALLOWANCES_CHANGED").exists()
-    shown = present.structure_table()["changes"][0]
-    assert (shown["id"], shown["allowances_only"], shown["prepared_by"]) == (decision.pk, True, "")
+    shown = present.people_pay()["changes"][0]
+    assert (shown["id"], shown["source"], shown["prepared_by"]) == (decision.pk, "ALLOWANCES", "")
     logged = AuditLog.objects.filter(action="ALLOWANCES_CHANGED").latest("id")
     assert (logged.after["employees"], logged.after["difference"]) == (1, "10000.00")
     key = f"{grade.pk}:{component('ALLOWANCE').pk}"
@@ -196,9 +179,9 @@ def test_q294_a_decision_needs_its_document_and_an_unpaid_month(pair):
         attempt(seen="0" * 64)
     with refused("AMOUNT_INVALID"):
         attempt(grades=[{**grade, "amount": D("-1")}])
-    with refused("ALLOWANCE_DUPLICATE"):
+    with refused("AMOUNT_DUPLICATE"):
         attempt(grades=[{**grade, "amount": D("1")}, {**grade, "amount": D("2")}])
-    with refused("ALLOWANCE_INVALID"):
+    with refused("ITEM_INVALID"):
         basic = {**grade, "component": component("BASIC").pk, "amount": D("1")}
         attempt(grades=[basic])
     with refused("ALLOWANCES_UNCHANGED"):
@@ -215,7 +198,8 @@ def test_q294_a_decision_needs_its_document_and_an_unpaid_month(pair):
 
 
 def test_q294_no_decision_while_a_request_waits(pair):
-    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
+    higher = set_grade(pair, BASIC=65000, ALLOWANCE=20000)
+    _place(pair, pair.sara, grade=higher.pk)
     request = send(pair, pair.sara)
     with refused("PAY_REQUEST_WAITING", 409):
         decide(pair, pair.sara.grade, ALLOWANCE=1)
@@ -297,7 +281,8 @@ def test_q294_the_cash_substitute_is_months_of_the_basic_pay_over_twelve(office,
 
 
 def test_q294_the_cash_substitute_waits_for_an_unapproved_basic_pay(pair):
-    set_grade(pair, pair.sara.grade, BASIC=120000, ALLOWANCE=20000)
+    higher = set_grade(pair, BASIC=120000, ALLOWANCE=20000)
+    _place(pair, pair.sara, grade=higher.pk)
     decide(pair, cash=True)
     assert "CASH_SUBSTITUTE" not in _amounts(pair.sara)
     assert _amounts(pair.ahmed)["CASH_SUBSTITUTE"] == D("8333.33")

@@ -201,7 +201,13 @@ function ChangeLines({ change }: { change: StructureChange }) {
   )
 }
 
-/** قرارات الهيكل: ما كان وما صار لكل موظف ومكوّن، بمستند القرار (R30). */
+const CHANGE_SOURCES: Record<StructureChange["source"], string> = {
+  PEOPLE: "قرار مرتبات أسماء",
+  SCALE: "قرار الهيكل الراتبي",
+  ALLOWANCES: "قرار بدلات",
+}
+
+/** قرارات غيّرت مرتبات: ما كان وما صار لكل موظف ومكوّن، بمستند القرار (R30). */
 export function StructureChanges({ changes }: { changes: StructureChange[] }) {
   return (
     <ul className="flex flex-col divide-y divide-border text-sm">
@@ -209,8 +215,8 @@ export function StructureChanges({ changes }: { changes: StructureChange[] }) {
         <li key={change.id} className="flex flex-col gap-2 py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-semibold">
-              {change.allowances_only ? "قرار بدلات" : "قرار"} <Code>{change.decision_ref}</Code> ·
-              يسري من <MonthText value={change.effective_from} />
+              {CHANGE_SOURCES[change.source]} <Code>{change.decision_ref}</Code> · يسري من{" "}
+              <MonthText value={change.effective_from} />
             </span>
             <AttachmentLink attachment={change.attachment} />
           </div>

@@ -326,18 +326,31 @@ from decimal import Decimal
 from django.core.files.uploadedfile import SimpleUploadedFile
 from core import attachments, time
 from core.models import User
-from payroll import grades, pay_requests, staff
+from payroll import grades, pay_requests, scale, staff
 from payroll.models import Employee, Grade, SalaryComponent, StructureLine
 
 who = {u.username: u for u in User.objects.all()}
 clerk = who["e2e_payclerk"]
-grade = Grade.objects.filter(name="السابعة").first() or grades.save_grade(
-    clerk,
-    category="STAFF",
-    name="السابعة",
-    position=7,
-    amounts=[{"component": SalaryComponent.objects.get(code="BASIC").pk, "amount": Decimal("40000")}],
-)
+
+def decision(ref):
+    upload = SimpleUploadedFile("decision.pdf", b"%PDF-1.4 e2e " + ref.encode(), content_type="application/pdf")
+    return {
+        "effective_from": time.today().replace(day=1),
+        "decision_ref": ref,
+        "attachment_id": attachments.store(clerk, upload).pk,
+    }
+
+grade = Grade.objects.filter(name="السابعة").first()
+if grade is None:
+    grade = grades.save_grade(clerk, category="STAFF", name="السابعة", position=7)
+    basic = SalaryComponent.objects.get(code="BASIC").pk
+    request = scale.submit(
+        clerk,
+        grades=[{"grade": grade.pk, "component": basic, "amount": Decimal("40000")}],
+        seen=scale.version(allowances=False),
+        **decision("هـ/0"),
+    )
+    scale.approve(who["e2e_fm"], request.pk)
 hashim = Employee.objects.filter(staff_no="E2E-1").first() or staff.create_employee(
     clerk,
     staff_no="E2E-1",
@@ -347,14 +360,7 @@ hashim = Employee.objects.filter(staff_no="E2E-1").first() or staff.create_emplo
     hire_date=time.today().replace(month=1, day=1),
 )
 if os.environ["E2E_STRUCTURE"] == "1" and not StructureLine.objects.filter(employee=hashim).exists():
-    upload = SimpleUploadedFile("decision.pdf", b"%PDF-1.4 e2e decision 1", content_type="application/pdf")
-    request = pay_requests.submit(
-        clerk,
-        employees=[hashim.pk],
-        effective_from=time.today().replace(day=1),
-        decision_ref="ق/1",
-        attachment_id=attachments.store(clerk, upload).pk,
-    )
+    request = pay_requests.submit(clerk, employees=[hashim.pk], **decision("ق/1"))
     pay_requests.approve(who["e2e_fm"], request.pk)
 `,
     { E2E_STRUCTURE: structure ? "1" : "0" }

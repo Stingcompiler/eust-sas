@@ -25,7 +25,7 @@ export const KINDS: { value: ItemKind; label: string; hint: string }[] = [
   {
     value: "BASIC",
     label: "الراتب الأساسي",
-    hint: "يكتب مبالغه معدّ الرواتب في الدرجات، ويعتمد المدير المالي مرتباته.",
+    hint: "يكتب مبالغه معدّ الرواتب في الهيكل الراتبي، ويعتمدها المدير المالي.",
   },
   {
     value: "SOCIAL_ALLOWANCE",

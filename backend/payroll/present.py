@@ -5,20 +5,34 @@ from decimal import Decimal
 from core import authority, time
 from core.models import OrgSettings, User
 from core.roles import Role
-from payroll import advances, compute, matching, months, pay_requests, sources, staff
+from payroll import (
+    advances,
+    compute,
+    entitlement,
+    grades,
+    matching,
+    months,
+    pay_requests,
+    scale,
+    sources,
+    staff,
+)
 from payroll.extension import item_label
 from payroll.models import (
     AbsenceRecord,
     AdvanceInstallment,
+    AmountSource,
     ComponentKind,
     ItemKind,
     OvertimeOrder,
     PayRequestStatus,
     PayrollAdjustment,
     PayrollRun,
+    SalaryComponent,
     SourceType,
     StaffAdvance,
     StaffCategory,
+    StructureSource,
     VarianceKind,
     VarianceLevel,
 )
@@ -417,15 +431,17 @@ def structure_line(line) -> dict:
 
 def _prepared_by(change) -> str:
     """من أعدّ الطلب. فارغ لقرار سُجّل قبل طلبات الاعتماد."""
-    request = getattr(change, "request", None)
-    return request.created_by.full_name if request is not None else ""
+    request = getattr(change, "request", None) or getattr(change, "scale", None)
+    if request is None or change.allowances_only:
+        return ""
+    return request.created_by.full_name
 
 
 def structure_change(change) -> dict:
     return {
         "id": change.pk,
         "decision_ref": change.decision_ref,
-        "allowances_only": change.allowances_only,
+        "source": _source(change),
         "effective_from": change.effective_from,
         "note": change.note,
         "created_by": change.created_by.full_name,
@@ -496,8 +512,105 @@ def pay_request(request) -> dict:
     }
 
 
-def structure_table() -> dict:
-    """الهيكل الساري هذا الشهر لكل موظف نشط، وما تغيّر منذ آخر كشف."""
+def _source(change) -> str:
+    """من أين جاء القرار: بدلات، أو هيكل الدرجات، أو أسماء أُرسلت للاعتماد."""
+    if change.allowances_only:
+        return StructureSource.ALLOWANCES
+    return StructureSource.SCALE if hasattr(change, "scale") else StructureSource.PEOPLE
+
+
+def scale_decision(decision, current: entitlement.Scale | None = None) -> dict:
+    """قرار في الهيكل بالدرجات. `current`: الهيكل المعتمد الآن، لطلب ينتظر."""
+    rows: dict[tuple, dict] = {}
+    items: dict[int, object] = {}
+    for line in decision.lines.all():
+        items[line.component_id] = line.component
+        holder = line.grade or line.admin_position
+        row = rows.setdefault(
+            (line.grade_id, line.admin_position_id),
+            {
+                "grade": line.grade_id,
+                "name": holder.name,
+                "category_label": line.grade.get_category_display()
+                if line.grade
+                else "وظيفة إدارية",
+                "cells": [],
+            },
+        )
+        row["cells"].append(
+            {"component": line.component_id, "before": line.before, "after": line.after}
+        )
+    waiting = decision.status == PayRequestStatus.PENDING
+    if current is not None and waiting:
+        effect = entitlement.effect(current, scale.proposed(decision, current))
+        people, difference, left_out = effect.employees, effect.difference, len(effect.left_out)
+    elif decision.change is not None:
+        changed = staff.change_rows(decision.change)
+        people = len({row["employee"].pk for row in changed})
+        difference = sum((row["after"] - row["before"] for row in changed), ZERO)
+        left_out = 0
+    else:
+        people, difference, left_out = 0, ZERO, 0
+    return {
+        "id": decision.pk,
+        "kind": decision.kind,
+        "kind_label": decision.get_kind_display(),
+        "status": decision.status,
+        "status_label": decision.get_status_display(),
+        "decision_ref": decision.decision_ref,
+        "effective_from": decision.effective_from,
+        "note": decision.note,
+        "attachment": decision.attachment,
+        "created_by": decision.created_by.full_name,
+        "created_at": decision.created_at,
+        "decided_by": decision.decided_by.full_name if decision.decided_by else "",
+        "decided_at": decision.decided_at,
+        "reason": decision.reason,
+        "stale": current is not None and waiting and not scale.is_current(decision, current),
+        "cash_substitute": decision.cash_substitute,
+        "items": sorted(items.values(), key=lambda item: (item.position, item.pk)),
+        "rows": list(rows.values()),
+        "employees": people,
+        "difference": difference,
+        "left_out": left_out,
+    }
+
+
+def structure() -> dict:
+    """الهيكل الراتبي: مبالغ كل درجة المعتمدة، بلا أسماء (السؤال 295)."""
+    last, waiting = sources.last_paid_before(), scale.shown()
+    return {
+        "version": scale.version(allowances=False),
+        "last_paid_month": months.first_day(last) if last is not None else None,
+        "earliest_month": staff.earliest_open_month(),
+        "items": SalaryComponent.objects.filter(
+            is_active=True, amount_source=AmountSource.GRADE
+        ).exclude(kind=ComponentKind.ALLOWANCE),
+        "grades": [
+            {
+                "id": grade.pk,
+                "category": grade.category,
+                "name": grade.name,
+                "is_active": grade.is_active,
+                "holders": grade.holders,
+                "amounts": grade.amounts.all(),
+                "lines": [
+                    {"component": row.component, "amount": row.amount}
+                    for row in grade.amounts.all()
+                ],
+                "groups": by_kind((row.component, row.amount) for row in grade.amounts.all()),
+                "total": sum((row.amount for row in grade.amounts.all()), ZERO),
+            }
+            for grade in grades.catalog()
+        ],
+        "request": scale_decision(waiting, entitlement.current_scale())
+        if waiting is not None
+        else None,
+    }
+
+
+def people_pay() -> dict:
+    """المرتب الساري هذا الشهر لكل اسم نشط، وما لم يُعتمد منها، وما تغيّر منذ آخر كشف."""
     month = months.of(time.today())
     employees = list(staff.search(active=True))
     lines = staff.current_structure(employees, month)
@@ -534,7 +647,9 @@ def structure_table() -> dict:
         # من يختلف مرتبه عن درجته ولم يُرسل بعد، وما ينتظر المدير المالي أو أرجعه.
         "proposals": proposals,
         "requests": [pay_request(row) for row in pay_requests.shown()],
-        "changes": [structure_change(row) for row in staff.changes_since_last_run()],
+        "changes": [
+            structure_change(row) for row in staff.that_moved_pay(staff.changes_since_last_run())
+        ],
     }
 
 

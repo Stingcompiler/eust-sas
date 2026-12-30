@@ -6,16 +6,19 @@ import { ApiError, errorMessage, fieldErrors } from "@/api/client"
 import {
   payrollApi,
   useEmployees,
+  usePayHistory,
   usePayrollMutation,
+  usePeoplePay,
   type Employee,
   type Employees,
   type FamilyStatus,
+  type PersonPay,
   type GradeOption,
   type PositionOption,
   type StaffCategory,
 } from "@/api/payroll"
 import { ActionDialog } from "@/components/action-dialog"
-import { Code, DateText } from "@/components/amount"
+import { Amount, Code, DateText, MonthText } from "@/components/amount"
 import { DataTable, onePage, TwoLine, type Column } from "@/components/data-table"
 import { PageHeader } from "@/components/page"
 import { useOfflineReason } from "@/components/shell/connection"
@@ -26,11 +29,15 @@ import type { Option } from "@/components/ui/combobox"
 import { DisabledReason, InlineMessage, StatusBadge } from "@/components/ui/feedback"
 import { Checkbox, Field, Input, Select } from "@/components/ui/field"
 import { Detail, ListWithPanel } from "@/features/access-shared"
+import { HistoryCard } from "@/features/payroll/history-card"
+import { PayRequests, PayState, SendPay } from "@/features/payroll/pay-requests"
 import {
   CATEGORIES,
   CategoryFilter,
   EmployeeName,
   FAMILY,
+  PayLines,
+  StructureChanges,
   type CategoryChoice,
 } from "@/features/payroll/shared"
 import { PayeePicker } from "@/features/vouchers/line-table"
@@ -282,7 +289,7 @@ function AddEmployee({
       trigger="اسم جديد"
       triggerVariant="primary"
       title="اسم جديد"
-      description="موظف أو عضو هيئة تدريس بدرجته. مرتبه من مبالغ الدرجة، ويسري باعتماد المدير المالي."
+      description="موظف أو عضو هيئة تدريس على درجته. مرتبه من الهيكل الراتبي، ثم ترسله ويعتمده المدير المالي."
       confirmLabel="إضافة الاسم"
       mutation={create}
       canSubmit={
@@ -447,41 +454,72 @@ function EditEmployee({
   )
 }
 
-const columns: Column<Employee>[] = [
+const columnsOf = (paid: Map<number, PersonPay>): Column<Employee>[] => [
   { key: "name", header: "الموظف", cell: (row) => <EmployeeName employee={row} /> },
-  { key: "category", header: "التصنيف", cell: (row) => row.category_label },
   {
     key: "grade",
     header: "الدرجة",
-    cell: (row) => <TwoLine title={row.grade_name} sub={row.admin_position_name || undefined} />,
+    cell: (row) => (
+      <TwoLine
+        title={row.grade_name || "بلا درجة"}
+        sub={row.admin_position_name || row.category_label}
+      />
+    ),
   },
   { key: "family", header: "الحالة الاجتماعية", cell: (row) => row.family_status_label },
-  { key: "hired", header: "تاريخ التعيين", cell: (row) => <DateText value={row.hire_date} /> },
   {
-    key: "account",
-    header: "حساب المرتب",
-    cell: (row) => (
-      <>
-        <Code>{row.salary_account.code}</Code> {row.salary_account.name}
-      </>
-    ),
+    key: "pay",
+    header: "المرتب الشهري",
+    align: "end",
+    cell: (row) => {
+      const own = paid.get(row.id)
+      return own ? <Amount value={own.total} /> : null
+    },
   },
   {
     key: "state",
-    header: "الحالة",
-    cell: (row) => (
-      <StatusBadge tone={row.is_active ? "success" : "neutral"}>
-        {row.is_active ? "نشط" : "معطَّل"}
-      </StatusBadge>
-    ),
+    header: "الموقف",
+    cell: (row) => {
+      const own = paid.get(row.id)
+      if (!row.is_active) return <StatusBadge tone="neutral">معطَّل</StatusBadge>
+      return own ? <PayState row={own} /> : null
+    },
   },
 ]
 
-/** سجل الموظفين بلا مرتباتهم (الشاشة 6، القالب و). */
+/** مرتب الاسم الساري بمجموعاته وبنوده. */
+function OwnPay({ pay }: { pay: PersonPay }) {
+  return (
+    <div className="mb-5 flex flex-col gap-2 border-b border-border pb-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold">المرتب الشهري</span>
+        <Amount value={pay.total} className="font-semibold" />
+      </div>
+      {pay.groups.map((group) => (
+        <div key={group.kind} className="flex justify-between gap-4 text-text-secondary">
+          <span>{group.label}</span>
+          <Amount value={group.amount} />
+        </div>
+      ))}
+      <PayLines lines={pay.lines} />
+    </div>
+  )
+}
+
+/**
+ * العاملون بدرجاتهم ومرتباتهم (الشاشة 6، القالب و). اسم وُضع على درجة، أو رُقّي، يرسله معدّ الرواتب من
+ * هنا، ولا يدخل الكشف حتى يعتمده المدير المالي هنا (R30، السؤال 295).
+ */
 export function EmployeesScreen() {
   const [search, setSearch] = React.useState("")
   const text = useDebounced(search, SEARCH_DELAY_MS)
   const query = useEmployees(text)
+  const { data: pay } = usePeoplePay()
+  const paid = React.useMemo(
+    () => new Map(pay?.rows.map((row) => [row.employee.id, row] as const)),
+    [pay]
+  )
+  const [sent, setSent] = React.useState(false)
   const [selected, setSelected] = React.useState<number | null>(null)
   const current = query.data?.rows.find((row) => row.id === selected) ?? null
   const edits = query.data?.can_edit ?? false
@@ -490,80 +528,117 @@ export function EmployeesScreen() {
   const positions = query.data?.positions ?? []
   const [category, setCategory] = React.useState<CategoryChoice>("ALL")
   const rows = query.data?.rows.filter((row) => category === "ALL" || row.category === category)
+  const own = current ? paid.get(current.id) : undefined
+  const whole = !text.trim() && category === "ALL"
   return (
-    <>
+    <div className="flex flex-1 flex-col">
       <PageHeader
         title="العاملون"
-        description="الموظفون وهيئة التدريس بدرجاتهم. مرتباتهم في الهيكل الراتبي."
+        description="كل اسم على درجته، ومنها مرتبه. لا يدخل الكشف حتى يعتمده المدير المالي."
         actions={
           edits ? <AddEmployee accounts={accounts} grades={grades} positions={positions} /> : null
         }
       />
-      <ListWithPanel
-        list={
-          <Card>
-            <div className="mb-4 grid gap-4 md:grid-cols-2">
-              <Field label="بحث بالاسم أو الرقم الوظيفي">
-                {(props) => (
-                  <Input
-                    {...props}
-                    type="search"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                )}
-              </Field>
-              <CategoryFilter value={category} onChange={setCategory} />
-            </div>
-            <DataTable
-              caption="العاملون"
-              columns={columns}
-              query={onePage(query, query.data?.rows)}
-              rows={rows}
-              rowKey={(row) => row.id}
-              selected={selected}
-              onSelect={(row) => setSelected(row.id)}
-              empty={
-                text.trim() || category !== "ALL"
-                  ? { title: "لا اسم يطابق البحث", hint: "جرّب جزءاً من الاسم أو تصنيفاً آخر." }
-                  : { title: "لا أسماء بعد", hint: "يضيفهم معدّ الرواتب قبل أول كشف." }
-              }
-            />
-          </Card>
-        }
-        panel={
-          current ? (
-            <Card key={current.id} title={current.name}>
-              {edits ? (
-                <EditEmployee
-                  employee={current}
-                  accounts={accounts}
-                  grades={grades}
-                  positions={positions}
-                />
-              ) : (
-                <dl className="flex flex-col gap-4">
-                  <Detail label="الرقم الوظيفي">
-                    <Code>{current.staff_no}</Code>
-                  </Detail>
-                  <Detail label="التصنيف">{current.category_label}</Detail>
-                  {current.grade_name ? <Detail label="الدرجة">{current.grade_name}</Detail> : null}
-                  <Detail label="الحالة الاجتماعية">{current.family_status_label}</Detail>
-                  {current.admin_position_name ? (
-                    <Detail label="الوظيفة الإدارية">{current.admin_position_name}</Detail>
-                  ) : null}
-                  <Detail label="تاريخ التعيين">
-                    <DateText value={current.hire_date} />
-                  </Detail>
-                  <Detail label="حساب المرتب">
-                    <Code>{current.salary_account.code}</Code> {current.salary_account.name}
-                  </Detail>
-                </dl>
-              )}
+      <div className="flex flex-1 flex-col gap-5">
+        {sent ? (
+          <InlineMessage tone="success">أُرسلت المرتبات إلى المدير المالي.</InlineMessage>
+        ) : null}
+        {pay ? <PayRequests pay={pay} /> : null}
+        {pay?.can_prepare ? <SendPay pay={pay} onSent={() => setSent(true)} /> : null}
+        <ListWithPanel
+          list={
+            <Card>
+              <div className="mb-4 grid gap-4 md:grid-cols-2">
+                <Field label="بحث بالاسم أو الرقم الوظيفي">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      type="search"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                  )}
+                </Field>
+                <CategoryFilter value={category} onChange={setCategory} />
+              </div>
+              <DataTable
+                caption="العاملون"
+                columns={columnsOf(paid)}
+                query={onePage(query, query.data?.rows)}
+                rows={rows}
+                rowKey={(row) => row.id}
+                selected={selected}
+                onSelect={(row) => setSelected(row.id)}
+                empty={
+                  text.trim() || category !== "ALL"
+                    ? { title: "لا اسم يطابق البحث", hint: "جرّب جزءاً من الاسم أو تصنيفاً آخر." }
+                    : { title: "لا أسماء بعد", hint: "يضيفهم معدّ الرواتب قبل أول كشف." }
+                }
+              />
+              {/* المجموع كله: لا يُعرض تحت قائمة مصفّاة. */}
+              {pay && pay.rows.length > 0 && whole ? (
+                <p className="mt-4 flex flex-wrap justify-between gap-2 text-sm font-bold">
+                  <span>
+                    مجموع مرتبات <MonthText value={pay.month} />
+                  </span>
+                  <Amount value={pay.total} />
+                </p>
+              ) : null}
             </Card>
-          ) : null
-        }
-      />
-    </>
+          }
+          panel={
+            current ? (
+              <Card key={current.id} title={current.name}>
+                {own ? <OwnPay pay={own} /> : null}
+                {edits ? (
+                  <EditEmployee
+                    employee={current}
+                    accounts={accounts}
+                    grades={grades}
+                    positions={positions}
+                  />
+                ) : (
+                  <dl className="flex flex-col gap-4">
+                    <Detail label="الرقم الوظيفي">
+                      <Code>{current.staff_no}</Code>
+                    </Detail>
+                    <Detail label="التصنيف">{current.category_label}</Detail>
+                    {current.grade_name ? (
+                      <Detail label="الدرجة">{current.grade_name}</Detail>
+                    ) : null}
+                    <Detail label="الحالة الاجتماعية">{current.family_status_label}</Detail>
+                    {current.admin_position_name ? (
+                      <Detail label="الوظيفة الإدارية">{current.admin_position_name}</Detail>
+                    ) : null}
+                    <Detail label="تاريخ التعيين">
+                      <DateText value={current.hire_date} />
+                    </Detail>
+                    <Detail label="حساب المرتب">
+                      <Code>{current.salary_account.code}</Code> {current.salary_account.name}
+                    </Detail>
+                  </dl>
+                )}
+              </Card>
+            ) : null
+          }
+        />
+        {pay ? (
+          <Card title="ما تغيّر من المرتبات منذ آخر كشف">
+            {pay.changes.length > 0 ? (
+              <StructureChanges changes={pay.changes} />
+            ) : (
+              <p className="text-sm text-text-muted">لم يتغير مرتب منذ آخر كشف صُرف.</p>
+            )}
+          </Card>
+        ) : null}
+        <HistoryCard
+          title="كل قرارات المرتبات"
+          hint="كل قرار غيّر مرتب أحد، من الأحدث."
+          useRows={usePayHistory}
+        >
+          {(history) => <StructureChanges changes={history} />}
+        </HistoryCard>
+      </div>
+    </div>
   )
 }

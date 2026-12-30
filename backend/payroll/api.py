@@ -10,7 +10,6 @@ from drf_spectacular.utils import (
     OpenApiParameter,
     OpenApiResponse,
     extend_schema,
-    extend_schema_field,
 )
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
@@ -37,6 +36,7 @@ from payroll import (
     reading,
     records,
     runs,
+    scale,
     staff,
 )
 from payroll.extension import used_by_other_voucher
@@ -57,9 +57,11 @@ from payroll.models import (
     PayRequestStatus,
     PayrollAdjustment,
     SalaryComponent,
+    ScaleKind,
     SourceType,
     StaffAdvance,
     StaffCategory,
+    StructureSource,
     VarianceKind,
     VarianceLevel,
 )
@@ -261,6 +263,8 @@ class GradeAmountSerializer(serializers.Serializer):
 
 
 class GradeSerializer(serializers.Serializer):
+    """الدرجة بلا مبلغ: مبالغها في الهيكل الراتبي (السؤال 295)."""
+
     id = serializers.IntegerField()
     category = serializers.ChoiceField(choices=StaffCategory.choices)
     category_label = serializers.CharField(source="get_category_display")
@@ -268,60 +272,37 @@ class GradeSerializer(serializers.Serializer):
     position = serializers.IntegerField()
     is_active = serializers.BooleanField()
     revision = serializers.IntegerField()
-    amounts = GradeAmountSerializer(many=True)
-    groups = serializers.SerializerMethodField()
     # النشطون عليها الآن.
     holders = serializers.IntegerField()
-
-    @extend_schema_field(KindTotalSerializer(many=True))
-    def get_groups(self, grade) -> list[dict]:
-        rows = present.by_kind((row.component, row.amount) for row in grade.amounts.all())
-        return KindTotalSerializer(rows, many=True).data
 
 
 class GradesSerializer(serializers.Serializer):
     can_edit = serializers.BooleanField()
-    # ما يكتبه معدّ الرواتب: بنود الراتب الأساسي والعلاوات. البدلات في شاشتها.
-    components = ComponentSerializer(many=True)
     rows = GradeSerializer(many=True)
-
-
-class GradeAmountWriteSerializer(serializers.Serializer):
-    component = serializers.IntegerField(min_value=1)
-    # الصفر: الدرجة بلا هذا المكوّن.
-    amount = MoneyField()
 
 
 class GradeCreateSerializer(serializers.Serializer):
     category = serializers.ChoiceField(choices=StaffCategory.choices)
     name = serializers.CharField(max_length=100)
     position = serializers.IntegerField(min_value=0, max_value=999)
-    amounts = GradeAmountWriteSerializer(many=True, max_length=50)
 
 
 class GradeUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=100)
     position = serializers.IntegerField(min_value=0, max_value=999)
     is_active = serializers.BooleanField()
-    amounts = GradeAmountWriteSerializer(many=True, max_length=50)
     # مراجعة الدرجة كما قُرئت. حُفظت بعدها من نافذة أخرى: 409.
     revision = serializers.IntegerField(min_value=1)
 
 
 def _grades_body(user) -> dict:
     return GradesSerializer(
-        {
-            "can_edit": _is(user, Role.PAYROLL_CLERK),
-            "components": SalaryComponent.objects.filter(is_active=True).exclude(
-                kind=ComponentKind.ALLOWANCE
-            ),
-            "rows": grades.catalog(),
-        }
+        {"can_edit": _is(user, Role.PAYROLL_CLERK), "rows": grades.catalog()}
     ).data
 
 
 class GradesView(_WriteView):
-    """الدرجات بمبالغها: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب."""
+    """الدرجات العلمية والوظيفية: لمن يقرأ المرتبات. يُنشئها معدّ الرواتب."""
 
     @extend_schema(operation_id="payroll_grades", responses={200: GradesSerializer, **ERRORS})
     def get(self, request):
@@ -588,8 +569,8 @@ class StructureChangeSerializer(serializers.Serializer):
     decision_ref = serializers.CharField()
     effective_from = serializers.DateField()
     note = serializers.CharField(allow_blank=True)
-    # قرار بدلات من المدير المالي، بلا طلب من معدّ الرواتب.
-    allowances_only = serializers.BooleanField()
+    # قرار بدلات، أو هيكل الدرجات، أو مرتبات أسماء أُرسلت للاعتماد.
+    source = serializers.ChoiceField(choices=StructureSource.choices)
     # من اعتمده، ومعدّ الرواتب الذي أرسله (فارغ لقرار بدلات ولما قبل طلبات الاعتماد).
     created_by = serializers.CharField()
     prepared_by = serializers.CharField(allow_blank=True)
@@ -667,8 +648,8 @@ class StructureRowSerializer(EmployeeClassSerializer):
     total = MoneyField()
 
 
-class StructureSerializer(serializers.Serializer):
-    # أول يوم في الشهر الجاري: الهيكل المعروض هو الساري فيه.
+class PeoplePaySerializer(serializers.Serializer):
+    # أول يوم في الشهر الجاري: المرتبات المعروضة هي السارية فيه.
     month = serializers.DateField()
     last_paid_month = serializers.DateField(allow_null=True)
     earliest_month = serializers.DateField()
@@ -683,19 +664,247 @@ class StructureSerializer(serializers.Serializer):
     changes = StructureChangeSerializer(many=True)
 
 
+def _people_pay(user) -> dict:
+    return PeoplePaySerializer(
+        {
+            **present.people_pay(),
+            "can_prepare": _is(user, Role.PAYROLL_CLERK),
+            "can_decide": _is(user, Role.FINANCE_MANAGER),
+        }
+    ).data
+
+
+class PeoplePayView(_WriteView):
+    """مرتبات العاملين بأسمائهم، وما ينتظر الاعتماد منها. الهيكل نفسه بالدرجات."""
+
+    @extend_schema(
+        operation_id="payroll_people_pay", responses={200: PeoplePaySerializer, **ERRORS}
+    )
+    def get(self, request):
+        reading.require_records(request.user)
+        return Response(_people_pay(request.user))
+
+
+# ---------- الهيكل بالدرجات ----------
+
+
+class ScaleCellSerializer(serializers.Serializer):
+    component = serializers.IntegerField()
+    before = MoneyField()
+    after = MoneyField()
+
+
+class ScaleRowSerializer(serializers.Serializer):
+    # درجة، أو وظيفة إدارية في قرار بدلات (`grade` فارغة).
+    grade = serializers.IntegerField(allow_null=True)
+    name = serializers.CharField()
+    category_label = serializers.CharField()
+    cells = ScaleCellSerializer(many=True)
+
+
+class ScaleDecisionSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    kind = serializers.ChoiceField(choices=ScaleKind.choices)
+    kind_label = serializers.CharField()
+    status = serializers.ChoiceField(choices=PayRequestStatus.choices)
+    status_label = serializers.CharField()
+    decision_ref = serializers.CharField()
+    effective_from = serializers.DateField()
+    note = serializers.CharField(allow_blank=True)
+    attachment = AttachmentRefSerializer()
+    created_by = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    decided_by = serializers.CharField(allow_blank=True)
+    decided_at = serializers.DateTimeField(allow_null=True)
+    reason = serializers.CharField(allow_blank=True)
+    stale = serializers.BooleanField()
+    # فتح به صرف البديل النقدي أو أوقفه. فارغ: لم يمسّه.
+    cash_substitute = serializers.BooleanField(allow_null=True)
+    items = ComponentSerializer(many=True)
+    rows = ScaleRowSerializer(many=True)
+    # عدد من يتغير مرتبه، والفرق الشهري، ومن لا يمسه حتى يُعتمد مرتبه. بلا أسماء.
+    employees = serializers.IntegerField()
+    difference = MoneyField()
+    left_out = serializers.IntegerField()
+
+
+class StructureGradeLineSerializer(serializers.Serializer):
+    component = ComponentSerializer()
+    amount = MoneyField()
+
+
+class StructureGradeSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    category = serializers.ChoiceField(choices=StaffCategory.choices)
+    name = serializers.CharField()
+    is_active = serializers.BooleanField()
+    holders = serializers.IntegerField()
+    amounts = GradeAmountSerializer(many=True)
+    lines = StructureGradeLineSerializer(many=True)
+    groups = KindTotalSerializer(many=True)
+    total = MoneyField()
+
+
+class StructureSerializer(serializers.Serializer):
+    """الهيكل الراتبي: الدرجات ومبالغها المعتمدة، بلا أسماء (السؤال 295)."""
+
+    can_prepare = serializers.BooleanField()
+    can_decide = serializers.BooleanField()
+    # بصمة المبالغ المعروضة: تُرسل مع الطلب، فلا يُبنى على مبالغ قديمة.
+    version = serializers.CharField()
+    last_paid_month = serializers.DateField(allow_null=True)
+    earliest_month = serializers.DateField()
+    # ما يكتبه معدّ الرواتب: بنود الراتب الأساسي والعلاوات. البدلات في شاشتها.
+    items = ComponentSerializer(many=True)
+    grades = StructureGradeSerializer(many=True)
+    # ينتظر المدير المالي، أو أرجعه، أو سحبه معدّ الرواتب.
+    request = ScaleDecisionSerializer(allow_null=True)
+
+
+class ScaleAmountSerializer(serializers.Serializer):
+    grade = serializers.IntegerField(min_value=1)
+    component = serializers.IntegerField(min_value=1)
+    # الصفر: الدرجة بلا هذا البند.
+    amount = MoneyField()
+
+
+class ScaleAmountsSerializer(serializers.Serializer):
+    """ما يتغير وحده، وما لم يُذكر يبقى."""
+
+    grades = ScaleAmountSerializer(many=True, max_length=5000)
+
+
+class ScaleEffectSerializer(serializers.Serializer):
+    """عدد من يتغير مرتبه، والفرق الشهري، ومن لا يمسه حتى يُعتمد مرتبه. بلا أسماء."""
+
+    employees = serializers.IntegerField()
+    difference = MoneyField()
+    left_out = serializers.IntegerField()
+
+
+class ScaleRequestSerializer(ScaleAmountsSerializer):
+    version = serializers.CharField(max_length=64)
+    decision_ref = serializers.CharField(max_length=200)
+    effective_from = serializers.DateField()
+    note = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+    attachment = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
 def _structure_body(user) -> dict:
-    return {
-        **present.structure_table(),
-        "can_prepare": _is(user, Role.PAYROLL_CLERK),
-        "can_decide": _is(user, Role.FINANCE_MANAGER),
-    }
+    return StructureSerializer(
+        {
+            **present.structure(),
+            "can_prepare": _is(user, Role.PAYROLL_CLERK),
+            "can_decide": _is(user, Role.FINANCE_MANAGER),
+        }
+    ).data
 
 
 class StructureView(_WriteView):
     @extend_schema(operation_id="payroll_structure", responses={200: StructureSerializer, **ERRORS})
     def get(self, request):
         reading.require_reader(request.user)
-        return Response(StructureSerializer(_structure_body(request.user)).data)
+        return Response(_structure_body(request.user))
+
+
+class ScaleRequestsView(_WriteView):
+    """معدّ الرواتب يرسل مبالغ الدرجات، ولا تسري حتى يعتمدها المدير المالي (R30)."""
+
+    @extend_schema(
+        operation_id="payroll_scale_submit",
+        request=ScaleRequestSerializer,
+        responses={201: StructureSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(ScaleRequestSerializer, request)
+        scale.submit(
+            request.user,
+            grades=data["grades"],
+            effective_from=data["effective_from"],
+            decision_ref=data["decision_ref"],
+            attachment_id=data["attachment"],
+            seen=data["version"],
+            note=data["note"],
+            ip=audit.client_ip(request),
+        )
+        return Response(_structure_body(request.user), status=201)
+
+
+class ScalePreviewView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_scale_preview",
+        request=ScaleAmountsSerializer,
+        responses={200: ScaleEffectSerializer, **ERRORS},
+    )
+    def post(self, request):
+        data = _valid(ScaleAmountsSerializer, request)
+        effect = scale.preview(request.user, grades=data["grades"])
+        body = {
+            "employees": effect.employees,
+            "difference": effect.difference,
+            "left_out": len(effect.left_out),
+        }
+        return Response(ScaleEffectSerializer(body).data)
+
+
+class ScaleApproveView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_scale_approve",
+        request=None,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        scale.approve(request.user, pk, ip=audit.client_ip(request))
+        return Response(_structure_body(request.user))
+
+
+class ScaleReturnView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_scale_return",
+        request=SalaryRequestReturnSerializer,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        data = _valid(SalaryRequestReturnSerializer, request)
+        scale.send_back(request.user, pk, data["reason"], ip=audit.client_ip(request))
+        return Response(_structure_body(request.user))
+
+
+class ScaleWithdrawView(_WriteView):
+    @extend_schema(
+        operation_id="payroll_scale_withdraw",
+        request=None,
+        responses={200: StructureSerializer, **ERRORS},
+    )
+    def post(self, request, pk: int):
+        scale.withdraw(request.user, pk, ip=audit.client_ip(request))
+        return Response(_structure_body(request.user))
+
+
+class ScaleHistoryCursor(Cursor):
+    ordering = ("-id",)
+
+
+class ScaleHistoryView(ListAPIView):
+    """قرارات الهيكل المعتمدة، ومعها قرارات البدلات. بلا أسماء."""
+
+    serializer_class = ScaleDecisionSerializer
+    pagination_class = ScaleHistoryCursor
+
+    def get_queryset(self):
+        reading.require_reader(self.request.user)
+        return scale.history()
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        return [present.scale_decision(row) for row in page] if page is not None else None
+
+    @extend_schema(operation_id="payroll_structure_history")
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+
+# ---------- مرتبات الأسماء ----------
 
 
 class PayRequestsView(_WriteView):
@@ -704,7 +913,7 @@ class PayRequestsView(_WriteView):
     @extend_schema(
         operation_id="payroll_pay_request_submit",
         request=SalaryRequestWriteSerializer,
-        responses={201: StructureSerializer, **ERRORS},
+        responses={201: PeoplePaySerializer, **ERRORS},
     )
     def post(self, request):
         data = _valid(SalaryRequestWriteSerializer, request)
@@ -717,60 +926,60 @@ class PayRequestsView(_WriteView):
             note=data["note"],
             ip=audit.client_ip(request),
         )
-        return Response(StructureSerializer(_structure_body(request.user)).data, status=201)
+        return Response(_people_pay(request.user), status=201)
 
 
 class PayRequestApproveView(_WriteView):
     @extend_schema(
         operation_id="payroll_pay_request_approve",
         request=None,
-        responses={200: StructureSerializer, **ERRORS},
+        responses={200: PeoplePaySerializer, **ERRORS},
     )
     def post(self, request, pk: int):
         pay_requests.approve(request.user, pk, ip=audit.client_ip(request))
-        return Response(StructureSerializer(_structure_body(request.user)).data)
+        return Response(_people_pay(request.user))
 
 
 class PayRequestReturnView(_WriteView):
     @extend_schema(
         operation_id="payroll_pay_request_return",
         request=SalaryRequestReturnSerializer,
-        responses={200: StructureSerializer, **ERRORS},
+        responses={200: PeoplePaySerializer, **ERRORS},
     )
     def post(self, request, pk: int):
         data = _valid(SalaryRequestReturnSerializer, request)
         pay_requests.send_back(request.user, pk, data["reason"], ip=audit.client_ip(request))
-        return Response(StructureSerializer(_structure_body(request.user)).data)
+        return Response(_people_pay(request.user))
 
 
 class PayRequestWithdrawView(_WriteView):
     @extend_schema(
         operation_id="payroll_pay_request_withdraw",
         request=None,
-        responses={200: StructureSerializer, **ERRORS},
+        responses={200: PeoplePaySerializer, **ERRORS},
     )
     def post(self, request, pk: int):
         pay_requests.withdraw(request.user, pk, ip=audit.client_ip(request))
-        return Response(StructureSerializer(_structure_body(request.user)).data)
+        return Response(_people_pay(request.user))
 
 
-class StructureHistoryCursor(Cursor):
+class PayHistoryCursor(Cursor):
     ordering = ("-effective_from", "-id")
 
 
-class StructureHistoryView(ListAPIView):
+class PayHistoryView(ListAPIView):
     serializer_class = StructureChangeSerializer
-    pagination_class = StructureHistoryCursor
+    pagination_class = PayHistoryCursor
 
     def get_queryset(self):
-        reading.require_reader(self.request.user)
-        return staff.changes()
+        reading.require_records(self.request.user)
+        return staff.that_moved_pay(staff.changes())
 
     def paginate_queryset(self, queryset):
         page = super().paginate_queryset(queryset)
         return [present.structure_change(row) for row in page] if page is not None else None
 
-    @extend_schema(operation_id="payroll_structure_history")
+    @extend_schema(operation_id="payroll_pay_history")
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 

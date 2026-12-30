@@ -2,22 +2,27 @@
 
 import * as React from "react"
 
-import type { AttachmentRef } from "@/api/access"
 import { fieldErrors } from "@/api/client"
 import {
   payrollApi,
   usePayrollMutation,
   type PayChange,
   type PayRequest,
-  type Structure,
+  type PeoplePay,
+  type PersonPay,
 } from "@/api/payroll"
 import { ActionDialog } from "@/components/action-dialog"
 import { Amount, Code, DateTimeText, MonthText } from "@/components/amount"
-import { AttachmentInput, AttachmentLink } from "@/components/attachment"
-import { MonthSelect } from "@/components/typed-inputs"
+import { AttachmentLink } from "@/components/attachment"
 import { Card } from "@/components/ui/card"
 import { InlineMessage, StatusBadge } from "@/components/ui/feedback"
-import { Field, Input, Textarea } from "@/components/ui/field"
+import { Field, Textarea } from "@/components/ui/field"
+import {
+  decisionBody,
+  DecisionFields,
+  decisionGap,
+  newDecision,
+} from "@/features/payroll/grade-grid"
 import { EmployeeName, PayLines, td, tdEnd, th, thEnd } from "@/features/payroll/shared"
 import { employeeCount } from "@/lib/format"
 import { useUnsaved } from "@/lib/use-unsaved"
@@ -159,16 +164,16 @@ function Return({ request }: { request: PayRequest }) {
 }
 
 /** طلب ينتظر المدير المالي: يراه كاملاً ثم يعتمده أو يُرجعه، ولا يعدّل مبلغاً (R30، السؤال 294). */
-function PendingRequest({ request, structure }: { request: PayRequest; structure: Structure }) {
+function PendingRequest({ request, pay }: { request: PayRequest; pay: PeoplePay }) {
   const approve = usePayrollMutation(() => payrollApi.approvePay(request.id))
   const withdraw = usePayrollMutation(() => payrollApi.withdrawPay(request.id))
   const names = employeeCount(request.people.length)
   return (
     <Card
-      title="مرتبات تنتظر اعتماد المدير المالي"
+      title="مرتبات أسماء تنتظر اعتماد المدير المالي"
       actions={
         <div className="flex flex-wrap gap-2">
-          {structure.can_decide ? (
+          {pay.can_decide ? (
             <>
               <Return request={request} />
               <ActionDialog
@@ -190,7 +195,7 @@ function PendingRequest({ request, structure }: { request: PayRequest; structure
               />
             </>
           ) : null}
-          {structure.can_prepare ? (
+          {pay.can_prepare ? (
             <ActionDialog
               trigger="سحب الطلب"
               title={`سحب قرار ${request.decision_ref}`}
@@ -231,12 +236,12 @@ function PendingRequest({ request, structure }: { request: PayRequest; structure
   )
 }
 
-export function PayRequests({ structure }: { structure: Structure }) {
+export function PayRequests({ pay }: { pay: PeoplePay }) {
   return (
     <>
-      {structure.requests.map((request) =>
+      {pay.requests.map((request) =>
         request.status === "PENDING" ? (
-          <PendingRequest key={request.id} request={request} structure={structure} />
+          <PendingRequest key={request.id} request={request} pay={pay} />
         ) : (
           <InlineMessage key={request.id} tone="warning">
             أرجع {request.decided_by} قرار <Code>{request.decision_ref}</Code>: {request.reason}
@@ -248,13 +253,12 @@ export function PayRequests({ structure }: { structure: Structure }) {
 }
 
 const FORM_ID = "pay-request"
-const EMPTY = { ref: "", note: "", file: null as AttachmentRef | null }
 
 /** من يختلف مرتبه عن درجته: يُرسله معدّ الرواتب بقرار مرفق، لاسم أو لعدة أسماء معاً. */
-export function SendPay({ structure, onSent }: { structure: Structure; onSent: () => void }) {
-  const { proposals } = structure
+export function SendPay({ pay, onSent }: { pay: PeoplePay; onSent: () => void }) {
+  const { proposals } = pay
   const [left, setLeft] = React.useState<ReadonlySet<number>>(() => new Set())
-  const [draft, setDraft] = React.useState({ ...EMPTY, from: structure.earliest_month })
+  const [draft, setDraft] = React.useState(() => newDecision(pay.earliest_month))
   const chosen = proposals.filter((row) => !left.has(row.employee.id))
   const dirty = Boolean(draft.ref || draft.note || draft.file)
   useUnsaved(FORM_ID, dirty)
@@ -262,40 +266,25 @@ export function SendPay({ structure, onSent }: { structure: Structure; onSent: (
     () =>
       payrollApi.submitPay({
         employees: chosen.map((row) => row.employee.id),
-        decision_ref: draft.ref.trim(),
-        effective_from: draft.from,
-        note: draft.note.trim(),
-        attachment: draft.file?.id ?? null,
+        ...decisionBody(draft),
       }),
     () => {
-      setDraft({ ...EMPTY, from: structure.earliest_month })
+      setDraft(newDecision(pay.earliest_month))
       setLeft(new Set())
       onSent()
     }
   )
-  const errors = fieldErrors(send.error)
-  const change = (patch: Partial<typeof draft>) => {
-    send.reset()
-    setDraft((old) => ({ ...old, ...patch }))
-  }
   if (proposals.length === 0) return null
-  const reason =
-    chosen.length === 0
-      ? "اختر اسماً واحداً على الأقل."
-      : !draft.ref.trim()
-        ? "اكتب رقم القرار."
-        : !draft.file
-          ? "أرفق القرار."
-          : null
+  const reason = chosen.length === 0 ? "اختر اسماً واحداً على الأقل." : decisionGap(draft)
   return (
-    <Card title="مرتبات لم تُرسل للاعتماد">
+    <Card title="أسماء لم تُرسل مرتباتها للاعتماد">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-text-secondary">
           مرتب هؤلاء يختلف عما تحدده درجاتهم ووظائفهم وحالاتهم الاجتماعية. أرسلها إلى المدير المالي
           بقرارها، ولا يتغير مرتب أحد قبل اعتماده.
         </p>
         <PayTable
-          caption="مرتبات لم تُرسل للاعتماد"
+          caption="أسماء لم تُرسل مرتباتها للاعتماد"
           rows={proposals}
           pick={{
             chosen: (id) => !left.has(id),
@@ -309,52 +298,16 @@ export function SendPay({ structure, onSent }: { structure: Structure; onSent: (
             },
           }}
         />
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="رقم القرار" error={errors.decision_ref?.[0]}>
-            {(props) => (
-              <Input
-                {...props}
-                dir="auto"
-                maxLength={200}
-                value={draft.ref}
-                onChange={(event) => change({ ref: event.target.value })}
-              />
-            )}
-          </Field>
-          <Field
-            label="يسري من شهر"
-            error={errors.effective_from?.[0]}
-            hint="المرتب السابق يُنهى في آخر يوم قبله، ويبقى في التاريخ."
-          >
-            {(props) => (
-              <MonthSelect
-                {...props}
-                from={structure.earliest_month}
-                count={13}
-                placeholder={null}
-                value={draft.from}
-                onChange={(from) => change({ from })}
-              />
-            )}
-          </Field>
-          <Field label="ملاحظة (اختياري)" error={errors.note?.[0]}>
-            {(props) => (
-              <Textarea
-                {...props}
-                rows={2}
-                maxLength={500}
-                value={draft.note}
-                onChange={(event) => change({ note: event.target.value })}
-              />
-            )}
-          </Field>
-          <AttachmentInput
-            label="مستند القرار"
-            value={draft.file}
-            onChange={(file) => change({ file })}
-            error={errors.attachment?.[0]}
-          />
-        </div>
+        <DecisionFields
+          draft={draft}
+          earliest={pay.earliest_month}
+          monthHint="المرتب السابق يُنهى في آخر يوم قبله، ويبقى في التاريخ."
+          errors={fieldErrors(send.error)}
+          onChange={(patch) => {
+            send.reset()
+            setDraft((old) => ({ ...old, ...patch }))
+          }}
+        />
         <div className="flex justify-end">
           <ActionDialog
             trigger="إرسال للاعتماد"
@@ -384,6 +337,6 @@ const STATE_TONE = {
   MATCHED: "success",
 } as const
 
-export function PayState({ row }: { row: Structure["rows"][number] }) {
+export function PayState({ row }: { row: PersonPay }) {
   return <StatusBadge tone={STATE_TONE[row.state]}>{row.state_label}</StatusBadge>
 }

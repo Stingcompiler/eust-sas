@@ -204,6 +204,13 @@ _CATALOG = [
             ("assets", "الأصول الثابتة", "/assets/", "monitor", _assets),
             ("staff-grades", "الدرجات", "/payroll/grades/", "award", _payroll_records),
             (
+                "salary-structure",
+                "الهيكل الراتبي",
+                "/payroll/structure/",
+                "layers",
+                _payroll,
+            ),
+            (
                 "allowances",
                 "البدلات والبنود",
                 "/payroll/allowances/",
@@ -211,13 +218,6 @@ _CATALOG = [
                 _payroll_records,
             ),
             ("employees", "العاملون", "/payroll/employees/", "id-card", _payroll_records),
-            (
-                "salary-structure",
-                "الهيكل الراتبي",
-                "/payroll/structure/",
-                "layers",
-                _payroll,
-            ),
         ],
     ),
     (

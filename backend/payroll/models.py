@@ -78,8 +78,8 @@ class SalaryComponent(Timestamped):
 
 
 class Grade(Timestamped):
-    """درجة ومبالغها الشهرية (السؤال 293). بنود الراتب الأساسي والعلاوات من معدّ الرواتب،
-    ولا تغيّر مرتب أحد حتى تُعتمد بطلب. والبدلات بقرار المدير المالي (السؤال 294)."""
+    """درجة علمية أو وظيفية (السؤال 293). تُنشأ بلا مبلغ، ومبالغها المعتمدة من الهيكل الراتبي
+    (`ScaleDecision`، السؤال 295)."""
 
     category = models.CharField(max_length=8, choices=StaffCategory.choices)
     name = models.CharField(max_length=100)
@@ -292,6 +292,95 @@ class PayRequestLine(models.Model):
             models.CheckConstraint(
                 condition=Q(before__gte=0, after__gte=0) & ~Q(before=0, after=0),
                 name="payrequestline_amounts_valid",
+            ),
+        ]
+
+
+class StructureSource(models.TextChoices):
+    """من أين جاء قرار غيّر مرتبات (`StructureChange`)."""
+
+    PEOPLE = "PEOPLE", "مرتبات أسماء"
+    SCALE = "SCALE", "الهيكل الراتبي"
+    ALLOWANCES = "ALLOWANCES", "البدلات"
+
+
+class ScaleKind(models.TextChoices):
+    PAY = "PAY", "الراتب الأساسي والعلاوات"
+    ALLOWANCES = "ALLOWANCES", "البدلات"
+
+
+class ScaleDecision(Timestamped):
+    """قرار في الهيكل الراتبي بالدرجات، بلا أسماء (السؤال 295).
+
+    الراتب الأساسي والعلاوات يرسلها معدّ الرواتب ويعتمدها المدير المالي. والبدلات بقراره مباشرة،
+    فتُسجَّل معتمدة. `change` ما سرى به على من مرتبه معتمد على الدرجة.
+    """
+
+    kind = models.CharField(max_length=10, choices=ScaleKind.choices)
+    decision_ref = models.CharField(max_length=200)
+    attachment = models.OneToOneField("core.Attachment", on_delete=models.PROTECT, related_name="+")
+    effective_from = models.DateField()
+    note = models.CharField(max_length=500, blank=True, default="")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    status = models.CharField(
+        max_length=10, choices=PayRequestStatus.choices, default=PayRequestStatus.PENDING
+    )
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    # سبب الإرجاع.
+    reason = models.CharField(max_length=500, blank=True, default="")
+    # فتح به صرف البديل النقدي أو أوقفه. فارغ: لم يمسّه.
+    cash_substitute = models.BooleanField(null=True, blank=True)
+    change = models.OneToOneField(
+        StructureChange, null=True, blank=True, on_delete=models.PROTECT, related_name="scale"
+    )
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(effective_from__day=1), name="scaledecision_first_of_month"
+            ),
+            models.CheckConstraint(
+                condition=Q(status="APPROVED", change__isnull=False)
+                | ~Q(status="APPROVED") & Q(change__isnull=True),
+                name="scaledecision_approved_has_change",
+            ),
+            models.UniqueConstraint(
+                fields=["status"], condition=Q(status="PENDING"), name="scaledecision_one_pending"
+            ),
+        ]
+
+
+class ScaleLine(models.Model):
+    """بند في درجة، أو أعباء وظيفة: ما كان وما يصير."""
+
+    decision = models.ForeignKey(ScaleDecision, on_delete=models.CASCADE, related_name="lines")
+    grade = models.ForeignKey(
+        Grade, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    admin_position = models.ForeignKey(
+        AdminPosition, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="+")
+    before = models.DecimalField(max_digits=18, decimal_places=2)
+    after = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        ordering = ["-grade__category", "grade__position", "admin_position__position", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(grade__isnull=False, admin_position__isnull=True)
+                | Q(grade__isnull=True, admin_position__isnull=False),
+                name="scaleline_grade_or_position",
+            ),
+            models.CheckConstraint(
+                condition=Q(before__gte=0, after__gte=0) & ~Q(before=F("after")),
+                name="scaleline_amounts_valid",
             ),
         ]
 

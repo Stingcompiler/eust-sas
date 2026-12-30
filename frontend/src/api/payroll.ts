@@ -25,7 +25,12 @@ export type EmployeeRef = Schemas["EmployeeRef"]
 export type Employee = Schemas["Employee"]
 export type Employees = Schemas["Employees"]
 export type Structure = Schemas["Structure"]
-export type StructureRow = Schemas["StructureRow"]
+export type StructureGrade = Schemas["StructureGrade"]
+export type ScaleAmounts = Schemas["ScaleAmountsRequest"]
+export type ScaleDecision = Schemas["ScaleDecision"]
+export type SalaryComponent = Schemas["Component"]
+export type PeoplePay = Schemas["PeoplePay"]
+export type PersonPay = Schemas["StructureRow"]
 export type StructureChange = Schemas["StructureChange"]
 export type StaffCategory = Schemas["PayrollGroup"]["category"] & ("STAFF" | "FACULTY")
 export type Grade = Schemas["Grade"]
@@ -91,21 +96,30 @@ export const useAllowances = () =>
   usePayrollRead<Allowances>(["allowances"], "/api/payroll/allowances/")
 export const useStructure = () =>
   usePayrollRead<Structure>(["structure"], "/api/payroll/structure/")
+/** مرتبات العاملين بأسمائهم، وما ينتظر الاعتماد منها. */
+export const usePeoplePay = () => usePayrollRead<PeoplePay>(["pay"], "/api/payroll/pay/")
 export const useStructureAnnual = (year: number, enabled: boolean) =>
   usePayrollRead<StructureAnnual[]>(
     ["structure", "annual", year],
     `/api/payroll/structure/annual/?year=${year}`,
     { enabled }
   )
-export function useStructureHistory(enabled: boolean) {
+function useHistory<T>(key: string, path: string, enabled: boolean) {
   return useInfiniteQuery({
-    queryKey: [...root, "structure", "history"],
-    initialPageParam: "/api/payroll/structure/history/",
-    queryFn: ({ pageParam, signal }) => apiRequest<Page<StructureChange>>(pageParam, { signal }),
+    queryKey: [...root, key, "history"],
+    initialPageParam: path,
+    queryFn: ({ pageParam, signal }) => apiRequest<Page<T>>(pageParam, { signal }),
     getNextPageParam: (last) => (last.next ? pathOf(last.next) : undefined),
     enabled,
   })
 }
+
+/** قرارات الهيكل بالدرجات، ومعها قرارات البدلات. */
+export const useStructureHistory = (enabled: boolean) =>
+  useHistory<ScaleDecision>("structure", "/api/payroll/structure/history/", enabled)
+/** كل قرار غيّر مرتبات، بأسماء أصحابها. */
+export const usePayHistory = (enabled: boolean) =>
+  useHistory<StructureChange>("pay", "/api/payroll/pay/history/", enabled)
 
 export function useEmployees(search: string) {
   const text = search.trim()
@@ -165,12 +179,12 @@ export function useSchedulePreview(body: string | null) {
   })
 }
 
-/** أثر قرار بدلات قبل تسجيله، بحسبة الخادم. */
-export function useAllowanceEffect(body: string) {
+/** أثر مبالغ قبل حفظها، بحسبة الخادم. */
+function useEffectOf<T>(path: string, body: string) {
   return useQuery({
-    queryKey: [...root, "allowance-effect", body],
+    queryKey: [...root, path, body],
     queryFn: ({ signal }) =>
-      apiRequest<Schemas["AllowanceEffect"]>("/api/payroll/allowances/preview/", {
+      apiRequest<T>(path, {
         method: "POST",
         body: JSON.parse(body) as unknown,
         signal,
@@ -179,6 +193,11 @@ export function useAllowanceEffect(body: string) {
     gcTime: 0,
   })
 }
+
+export const useAllowanceEffect = (body: string) =>
+  useEffectOf<Schemas["AllowanceEffect"]>("/api/payroll/allowances/preview/", body)
+export const useScaleEffect = (body: string) =>
+  useEffectOf<Schemas["ScaleEffect"]>("/api/payroll/structure/preview/", body)
 
 // ---------- الكتابة ----------
 
@@ -210,12 +229,18 @@ export const payrollApi = {
     post<Allowances>("/api/payroll/positions/", body),
   updatePosition: (id: number, body: Schemas["PositionUpdateRequest"]) =>
     put<Allowances>(`/api/payroll/positions/${id}/`, body),
+  submitScale: (body: Schemas["ScaleRequestRequest"]) =>
+    post<Structure>("/api/payroll/structure/requests/", body),
+  approveScale: (id: number) => post<Structure>(`/api/payroll/structure/requests/${id}/approve/`),
+  returnScale: (id: number, reason: string) =>
+    post<Structure>(`/api/payroll/structure/requests/${id}/return/`, { reason }),
+  withdrawScale: (id: number) => post<Structure>(`/api/payroll/structure/requests/${id}/withdraw/`),
   submitPay: (body: Schemas["SalaryRequestWriteRequest"]) =>
-    post<Structure>("/api/payroll/pay-requests/", body),
-  approvePay: (id: number) => post<Structure>(`/api/payroll/pay-requests/${id}/approve/`),
+    post<PeoplePay>("/api/payroll/pay-requests/", body),
+  approvePay: (id: number) => post<PeoplePay>(`/api/payroll/pay-requests/${id}/approve/`),
   returnPay: (id: number, reason: string) =>
-    post<Structure>(`/api/payroll/pay-requests/${id}/return/`, { reason }),
-  withdrawPay: (id: number) => post<Structure>(`/api/payroll/pay-requests/${id}/withdraw/`),
+    post<PeoplePay>(`/api/payroll/pay-requests/${id}/return/`, { reason }),
+  withdrawPay: (id: number) => post<PeoplePay>(`/api/payroll/pay-requests/${id}/withdraw/`),
   defer: (installment: number, body: Schemas["DeferRequest"]) =>
     post<Advance>(`/api/payroll/installments/${installment}/defer/`, body),
   recordAbsence: (body: Schemas["AbsenceWriteRequest"]) =>

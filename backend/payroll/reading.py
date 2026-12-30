@@ -52,6 +52,7 @@ def _attachment_policy(user: User, attachment: Attachment) -> bool:
 for _label in (
     "payroll.structurechange",
     "payroll.payrequest",
+    "payroll.scaledecision",
     "payroll.absencerecord",
     "payroll.overtimeorder",
     "payroll.payrolladjustment",

@@ -586,7 +586,8 @@ CONFIRMATION_KINDS = [
     ("POLICY", "السياسة المالية"),
     ("CUSTODY_PATH", "مسار تسوية العهدة"),
     # يُفتح في شاشة الهيكل بمبالغه، ولا يُبت فيه من هنا.
-    ("PAY_REQUEST", "مرتبات"),
+    ("SCALE_REQUEST", "الهيكل الراتبي"),
+    ("PAY_REQUEST", "مرتبات أسماء"),
 ]
 
 
@@ -675,25 +676,35 @@ def _financial_requests() -> list[dict]:
 
 
 def _pay_requests() -> list[dict]:
-    """مرتبات أرسلها معدّ الرواتب: يعتمدها المدير المالي (R30، السؤال 294)."""
-    from payroll.models import PayRequest, PayRequestStatus
+    """ما أرسله معدّ الرواتب ويعتمده المدير المالي (R30): هيكل الدرجات، ثم مرتبات الأسماء."""
+    from payroll.models import PayRequest, PayRequestStatus, ScaleDecision
 
-    rows = PayRequest.objects.select_related("created_by", "attachment").annotate(
-        people=Count("lines__employee", distinct=True)
-    )
-    return [
-        {
-            "kind": "PAY_REQUEST",
+    def item(kind: str, title: str, row, count: str) -> dict:
+        return {
+            "kind": kind,
             "id": row.pk,
-            "title": "مرتبات",
+            "title": title,
             "subject": f"قرار {row.decision_ref}",
-            "detail": f"عدد الأسماء: {row.people}. تسري من {row.effective_from:%m/%Y}.",
+            "detail": f"{count}. يسري من {row.effective_from:%m/%Y}.",
             "requested_by": row.created_by.full_name,
             "created_at": row.created_at,
             "attachment": row.attachment,
             "awaiting_other": False,
         }
-        for row in rows.filter(status=PayRequestStatus.PENDING)
+
+    waiting = {"status": PayRequestStatus.PENDING}
+    scales = ScaleDecision.objects.select_related("created_by", "attachment").annotate(
+        grades=Count("lines__grade", distinct=True)
+    )
+    people = PayRequest.objects.select_related("created_by", "attachment").annotate(
+        people=Count("lines__employee", distinct=True)
+    )
+    return [
+        item("SCALE_REQUEST", "الهيكل الراتبي", row, f"عدد الدرجات: {row.grades}")
+        for row in scales.filter(**waiting)
+    ] + [
+        item("PAY_REQUEST", "مرتبات أسماء", row, f"عدد الأسماء: {row.people}")
+        for row in people.filter(**waiting)
     ]
 
 

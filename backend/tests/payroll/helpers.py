@@ -5,7 +5,7 @@ import itertools
 from decimal import Decimal
 
 from core import attachments, time
-from payroll import allowances, grades, months, pay_requests, runs, staff
+from payroll import allowances, grades, months, pay_requests, runs, scale, staff
 from payroll.models import (
     ComponentKind,
     Employee,
@@ -13,6 +13,7 @@ from payroll.models import (
     PayRequest,
     PayrollRun,
     SalaryComponent,
+    ScaleDecision,
     StaffAdvance,
     StructureChange,
 )
@@ -37,11 +38,6 @@ def document(user) -> int:
 
 def component(code: str) -> SalaryComponent:
     return SalaryComponent.objects.get(code=code)
-
-
-def allowances_of(grade: Grade) -> dict[str, Decimal]:
-    rows = grade.amounts.filter(component__kind=ComponentKind.ALLOWANCE)
-    return {row.component.code: row.amount for row in rows}
 
 
 def decide(
@@ -72,38 +68,48 @@ def decide(
     )
 
 
-def set_grade(people, grade=None, *, on=None, **fields) -> Grade:
-    """درجة بمبالغها: `BASIC=100000, ALLOWANCE=50000`. الأساسي من معدّ الرواتب، والبدلات بقرار."""
-    known = {row.code: row.kind for row in SalaryComponent.objects.all()}
-    amounts = {code: fields.pop(code) for code in list(fields) if code in known}
-    bonus = {c: a for c, a in amounts.items() if known[c] == ComponentKind.ALLOWANCE}
-    grade = _basic(people, grade, **fields, **{c: a for c, a in amounts.items() if c not in bonus})
-    held = allowances_of(grade)
-    bonus = {c: Decimal(0) for c in held} | bonus
-    if any(held.get(code, 0) != amount for code, amount in bonus.items()):
-        decide(people, grade, on=on, **bonus)
+def set_grade(
+    people, grade=None, *, on=None, name="", category="STAFF", position=0, **amounts
+) -> Grade:
+    """درجة بمبالغها المعتمدة: `BASIC=100000, ALLOWANCE=50000`. ما لم يُذكر يُرفع عنها.
+
+    الأساسي والعلاوات بطلب هيكل يعتمده المدير المالي، والبدلات بقراره.
+    """
+    kinds = dict(SalaryComponent.objects.values_list("code", "kind"))
+    if grade is None:
+        grade = grades.save_grade(
+            people.payroll,
+            name=name or f"الدرجة {next(_serial)}",
+            category=category,
+            position=position,
+        )
+    held = {row.component.code: row.amount for row in grade.amounts.all()}
+    changed = {
+        code: Decimal(amounts.get(code, 0))
+        for code in held.keys() | amounts.keys()
+        if held.get(code, 0) != Decimal(amounts.get(code, 0))
+    }
+    pay = {c: a for c, a in changed.items() if kinds[c] != ComponentKind.ALLOWANCE}
+    if pay:
+        scale.approve(people.fm, propose(people, grade, on=on, **pay).pk)
+    if len(changed) > len(pay):
+        decide(people, grade, on=on, **{c: a for c, a in changed.items() if c not in pay})
+    grade.refresh_from_db()
     return grade
 
 
-def _basic(people, grade, *, name="", category="STAFF", position=0, **amounts) -> Grade:
-    rows = [
-        {"component": component(code).pk, "amount": Decimal(amount)}
-        for code, amount in amounts.items()
-    ]
-    if grade is None:
-        name = name or f"الدرجة {next(_serial)}"
-        return grades.save_grade(
-            people.payroll, name=name, category=category, position=position, amounts=rows
-        )
-    grade.refresh_from_db()
-    return grades.save_grade(
+def propose(people, grade: Grade, *, on=None, **amounts) -> ScaleDecision:
+    """طلب هيكل من معدّ الرواتب لدرجة، قبل اعتماده."""
+    return scale.submit(
         people.payroll,
-        grade.pk,
-        name=name or grade.name,
-        position=grade.position,
-        is_active=grade.is_active,
-        revision=grade.revision,
-        amounts=rows,
+        grades=[
+            {"grade": grade.pk, "component": component(code).pk, "amount": Decimal(amount)}
+            for code, amount in amounts.items()
+        ],
+        effective_from=on or month(),
+        decision_ref=f"قرار هيكل {next(_serial)}",
+        attachment_id=document(people.payroll),
+        seen=scale.version(allowances=False),
     )
 
 
@@ -121,7 +127,7 @@ def send(people, *employees: Employee, on: datetime.date | None = None, **fields
 def change(people, employee: Employee, *, on: datetime.date | None = None, **amounts):
     """مرتب جديد لصاحب الدرجة. ما لم يُذكر يبقى.
 
-    البدلات تسري بقرارها على من له مرتب معتمد، وما بقي يُرسل ويعتمده المدير المالي.
+    الهيكل والبدلات يسريان على من له مرتب معتمد، ومن لا مرتب له بعد يُرسل ويعتمده المدير المالي.
     """
     employee.refresh_from_db()
     kept = {row.component.code: row.amount for row in employee.grade.amounts.all()}

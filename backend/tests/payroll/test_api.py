@@ -57,6 +57,9 @@ def test_viewer_with_details_only_opens_no_payroll_attachment_or_export(pair):
         f"/api/payroll/runs/{run.pk}/insurance/export/",
         "/api/payroll/runs/",
         "/api/payroll/structure/",
+        "/api/payroll/structure/history/",
+        "/api/payroll/pay/",
+        "/api/payroll/pay/history/",
         "/api/payroll/employees/",
         "/api/payroll/advances/",
         "/api/payroll/records/",
@@ -308,10 +311,23 @@ def test_advance_and_its_repayment_through_the_api(pair):
     assert deferred.json()["schedule"][0]["deferred_to"] == str(month(3))
 
 
-def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pair):
+def test_q295_names_are_sent_and_approved_from_the_employees_screen(pair):
     clerk, manager = client_for(pair.payroll), client_for(pair.fm)
-    set_grade(pair, pair.sara.grade, BASIC=65000, ALLOWANCE=20000)
-    screen = clerk.get("/api/payroll/structure/").json()
+    higher = set_grade(pair, BASIC=65000, ALLOWANCE=20000)
+    body = {
+        "staff_no": pair.sara.staff_no,
+        "hire_date": str(pair.sara.hire_date),
+        "is_active": True,
+        "category": "STAFF",
+        "grade": higher.pk,
+        "family_status": pair.sara.family_status,
+        "admin_position": None,
+    }
+    saved = clerk.put(
+        f"/api/payroll/employees/{pair.sara.pk}/", body, content_type="application/json"
+    )
+    assert saved.status_code == 200, saved.content
+    screen = clerk.get("/api/payroll/pay/").json()
     assert (screen["can_prepare"], screen["can_decide"]) == (True, False)
     [proposal] = screen["proposals"]
     assert (proposal["before"], proposal["after"]) == ("80000.00", "85000.00")
@@ -323,23 +339,23 @@ def test_structure_screen_shows_changes_since_the_last_run_and_annual_totals(pai
     }
     sent = post(clerk, "/api/payroll/pay-requests/", body)
     assert sent.status_code == 201, sent.content
-    # لم يتغير الهيكل بعد.
+    # لم يتغير المرتب بعد.
     assert (sent.json()["total"], sent.json()["proposals"]) == ("230000.00", [])
-    [request] = manager.get("/api/payroll/structure/").json()["requests"]
+    [request] = manager.get("/api/payroll/pay/").json()["requests"]
     assert (request["difference"], request["stale"]) == ("5000.00", False)
     [listed] = manager.get("/api/confirmations/").json()["items"]
     assert (listed["kind"], listed["id"]) == ("PAY_REQUEST", request["id"])
     approved = post(manager, f"/api/payroll/pay-requests/{request['id']}/approve/")
     assert approved.status_code == 200, approved.content
     assert approved.json()["total"] == "235000.00" and approved.json()["can_decide"]
-    [_, *_] = approved.json()["changes"]
-    assert approved.json()["changes"][0]["prepared_by"] == pair.payroll.full_name
+    latest = approved.json()["changes"][0]
+    assert (latest["prepared_by"], latest["source"]) == (pair.payroll.full_name, "PEOPLE")
     paid_run(pair)
-    screen = client_for(pair.auditor).get("/api/payroll/structure/").json()
+    screen = client_for(pair.auditor).get("/api/payroll/pay/").json()
     assert (screen["changes"], screen["last_paid_month"]) == ([], str(month()))
     assert screen["earliest_month"] == str(month(1))
-    history = client_for(pair.auditor).get("/api/payroll/structure/history/").json()
-    assert [row["allowances_only"] for row in history["results"]].count(False) == 3
+    history = client_for(pair.auditor).get("/api/payroll/pay/history/").json()
+    assert history["results"][0]["source"] == "PEOPLE"
     url = f"/api/payroll/structure/annual/?year={month().year}"
     assert client_for(pair.vice).get(url).json()[0]["item"]["code"] == "1-01"
     assert client_for(pair.clerk).get(url).status_code == 403

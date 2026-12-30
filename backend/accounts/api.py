@@ -27,7 +27,7 @@ from core.permissions import FinancialWrite
 from core.roles import FINANCIAL_ROLES, OVERSIGHT_ROLES, Permission, Role
 from custody.models import Custodian
 from ledger.models import JournalEntry, JournalLine
-from payroll.models import StructureLine
+from payroll.models import PayRequestStatus, ScaleDecision, ScaleKind, StructureLine
 from vouchers import opening
 from vouchers.models import VoucherStatus
 
@@ -396,7 +396,10 @@ class FinancialSetupView(APIView):
             "can_set_deductions": Permission.SET_DEDUCTION_RULES in permissions,
             "deductions_reviewed_at": policy.deductions_reviewed_at,
             "opening_status": saved.status if saved is not None else None,
-            "salary_structure_set": StructureLine.objects.exists(),
+            "salary_structure_set": ScaleDecision.objects.filter(
+                kind=ScaleKind.PAY, status=PayRequestStatus.APPROVED
+            ).exists()
+            or StructureLine.objects.exists(),
             "budget_submitted": Budget.objects.exclude(status=BudgetStatus.DRAFT).exists(),
             "budget_approved": Budget.objects.filter(status=BudgetStatus.APPROVED).exists(),
             "custodians": Custodian.objects.filter(is_active=True).count(),

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 
 from accounts import payee_service
 from accounts.models import Account, FiscalYear, Payee, PayeeKind
@@ -373,7 +373,9 @@ def change_rows(change: StructureChange) -> list[dict]:
 
 
 def changes(*, after: months.Month | None = None, until: months.Month | None = None):
-    rows = StructureChange.objects.select_related("attachment", "created_by", "request__created_by")
+    rows = StructureChange.objects.select_related(
+        "attachment", "created_by", "request__created_by", "scale__created_by"
+    )
     if after is not None:
         rows = rows.filter(effective_from__gt=months.first_day(after))
     if until is not None:
@@ -384,6 +386,12 @@ def changes(*, after: months.Month | None = None, until: months.Month | None = N
 def changes_since_last_run(month: months.Month | None = None):
     """تغييرات الهيكل منذ آخر كشف صُرف (القسم 10.1). بـ `month`: ما دخل منها كشف ذلك الشهر."""
     return changes(after=sources.last_paid_before(month), until=month)
+
+
+def that_moved_pay(rows):
+    """ما غيّر مرتب أحد من قرارات الهيكل. قرار غيّر مبالغ درجات وحدها مكانه تاريخ الهيكل."""
+    own = StructureLine.objects.filter(Q(change=OuterRef("pk")) | Q(ended_by=OuterRef("pk")))
+    return rows.filter(Exists(own))
 
 
 def annual_totals(year: int) -> list[dict]:
